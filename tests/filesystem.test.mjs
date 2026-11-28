@@ -164,13 +164,19 @@ test("missing parents and sources return structured native errors", nativeMac, a
   await assert.rejects(() => files.trash(missing), /Cannot move this item to the Trash/);
 });
 
+function describeSettled(label, results) {
+  const outcomes = results.map((result, index) => `#${index} ${result.status === "fulfilled" ? "fulfilled" : `rejected: ${result.reason?.message ?? result.reason}`}`);
+  return `${label}\n${outcomes.join("\n")}`;
+}
+
 test("exclusive creation has exactly one winner under concurrent requests", nativeMac, async t => {
   const root = await fixture(t), files = createFilesystem(executor);
   for (const action of ["createFile", "createFolder"]) {
     const results = await Promise.allSettled(Array.from({ length: 6 }, () => files[action](root, action)));
-    assert.equal(results.filter(result => result.status === "fulfilled").length, 1, action);
+    const detail = describeSettled(action, results);
+    assert.equal(results.filter(result => result.status === "fulfilled").length, 1, detail);
     for (const result of results.filter(result => result.status === "rejected")) {
-      assert.match(result.reason.message, action === "createFile" ? /Cannot create this file/ : /Cannot create this folder/);
+      assert.match(result.reason.message, action === "createFile" ? /Cannot create this file/ : /Cannot create this folder/, detail);
     }
   }
 });
@@ -181,8 +187,9 @@ test("exclusive rename has exactly one winner and preserves the losing source", 
   await writeFile(join(root, "two"), "two");
   const sources = ["one", "two"];
   const results = await Promise.allSettled(sources.map(name => files.rename(join(root, name), "destination")));
-  assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
-  assert.match(results.find(result => result.status === "rejected").reason.message, /Cannot rename this item/);
+  const detail = describeSettled("rename", results);
+  assert.equal(results.filter(result => result.status === "fulfilled").length, 1, detail);
+  assert.match(results.find(result => result.status === "rejected").reason.message, /Cannot rename this item/, detail);
   const winning = sources[results.findIndex(result => result.status === "fulfilled")];
   const losing = sources[results.findIndex(result => result.status === "rejected")];
   assert.equal(await readFile(join(root, "destination"), "utf8"), winning);
