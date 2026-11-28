@@ -29,7 +29,10 @@ function fixtureExecute({ remote = false, branch = pr().headRefName, details = f
   const execute = async (program, args, options) => {
     calls.push({ program, args, options });
     if (fail) throw fail;
-    if (program === "env") { assert.deepEqual(args.slice(0, 3), ["-u", "GH_REPO", "gh"]); program = "gh"; args = args.slice(3); }
+    if (program === "env") {
+      if (args[0] === "-u") { assert.deepEqual(args.slice(0, 3), ["-u", "GH_REPO", "gh"]); program = "gh"; args = args.slice(3); }
+      else { assert.deepEqual(args.slice(0, 2), ["LC_ALL=C", "git"]); program = "git"; args = args.slice(2); }
+    }
     if (program === "git") return { code: 0, stdout: branch + "\n", stderr: "" };
     if (args[0] === "repo") return reply(repo);
     if (args[0] === "pr" && args[1] === "list") return reply(args.includes("--head") ? [pr()] : [pr(2), pr()]);
@@ -117,7 +120,7 @@ test("remote reads preserve on/cwd for every operation and never fall back to a 
   await api.list(remote);
   assert(f.calls.every(call => call.options.on === "fixture-remote" && call.options.cwd === context.root && call.options.timeout === 12000));
   assert(f.calls.every(call => call.program !== "node"));
-  assert(f.calls.filter(call => call.program !== "git").every(call => call.program === "env" && JSON.stringify(call.args.slice(0, 3)) === JSON.stringify(["-u", "GH_REPO", "gh"])));
+  assert(f.calls.every(call => call.program === "env" && (JSON.stringify(call.args.slice(0, 3)) === JSON.stringify(["-u", "GH_REPO", "gh"]) || JSON.stringify(call.args.slice(0, 2)) === JSON.stringify(["LC_ALL=C", "git"]))));
   const missing = fixtureExecute({ fail: new Error("remote machine unreachable") });
   await assert.rejects(client.createGithubClient({ execute: missing.execute, home: "/fixture" }).list(remote), /unreachable/);
   assert.equal(missing.calls.length, 1);
@@ -165,8 +168,13 @@ function harness(api = {}) {
   const calls = [], tasks = [], overlays = [], opened = [], copied = []; let rendering = false;
   const cx = { focus_handle: () => ({ focus() {} }), notify() { assert(!rendering); }, stop_propagation() {}, open_url: url => opened.push(url), write_to_clipboard: text => copied.push(text),
     spawn(callback) { const task = callback(cx); tasks.push(task); return { cancel() {} }; }, timer: { every() { throw new Error("GitHub must not poll"); }, after() { throw new Error("GitHub must not schedule reads during render"); } } };
-  const deps = { ...model, div: element, svg: element, h_flex: element, v_flex: element, Editor: { new: element }, EditorState: { new: options => ({ options, release() { this.released = true; } }) },
+  const makeEditor = options => {
+    let val = options?.value || "";
+    return { options, value: () => val, set_value: next => { val = String(next ?? ""); }, release() { this.released = true; } };
+  };
+  const deps = { ...model, div: element, svg: element, h_flex: element, v_flex: element, Editor: { new: element }, EditorState: { new: makeEditor },
     exec() { throw new Error("No real programs in production UI tests"); }, appHome: () => "/fixture/herdr", settings: () => ({}), theme: () => ({}), openOverlay: spec => overlays.push(spec), closeOverlay() {}, readTextFile: async () => "{}",
+    run() {}, spaces: () => [], panes: () => [], focused: () => null,
     createGithubClient: () => ({ list: async (context, repo) => { calls.push(["list", { ...context }, repo]); return api.list ? api.list(context, repo) : list(); }, detail: async (context, repo, number) => { calls.push(["detail", { ...context }, repo, number]); return api.detail ? api.detail(context, repo, number) : detail(number); }, log: async (...args) => { calls.push(["log", ...args]); return { text: "fixture log", head, truncated: false }; } }) };
   const source = readFileSync(new URL("../mods/files-plus/github.js", import.meta.url), "utf8").replace(/^import .*;\n/gm, "").replace("export default class", "return class");
   const Github = uiFunction(...Object.keys(deps), source)(...Object.values(deps));
@@ -177,7 +185,7 @@ function harness(api = {}) {
 test("production panel reads once, renders nonempty data without polling and queues only an explicit preview", async () => {
   const f = harness(); await f.settle(); f.render(); f.render(); assert.deepEqual(f.calls.map(call => call[0]), ["list", "detail"]);
   assert(find(f.render(), "github-check-0")); assert(find(f.render(), "github-thread-0"));
-  assert.match(find(f.render(),'github-refresh').attrs.tooltip,/Read only · manual refresh/);assert(!nodes(f.render()).some(node=>node.childNodes.some(child=>typeof child==='string'&&child.includes('Read only · manual refresh'))));
+  assert.match(find(f.render(),'github-refresh').attrs.tooltip,/Manual refresh/);assert(!nodes(f.render()).some(node=>node.childNodes.some(child=>typeof child==='string'&&child.includes('Manual refresh'))));
   f.click("github-copy-summary"); assert(f.copied[0].includes("src/a'b.js:12"));
   f.click("github-queue"); await f.settle(); assert.equal(f.overlays.length, 1); assert.equal(f.overlays[0].props.role, "prompt-queue");
   assert.equal(f.overlays[0].props.on, null); assert(f.overlays[0].props.text.includes("$(never)")); assert(f.overlays[0].props.text.length < 12000);
@@ -256,6 +264,8 @@ test("remote fixed env prefix removes a real inherited repository sentinel witho
   };
   const result = await client.createGithubClient({ execute, home: "/never-used-local-helper" }).list({ root: f.root, on: "fixture-posix" });
   assert.equal(result.repo.nameWithOwner, "captured/right-repo");
-  assert.deepEqual(calls.map(call => call.program), ["env", "git", "env"]);
-  for (const call of calls.filter(call => call.program === "env")) assert.deepEqual(call.args.slice(0, 3), ["-u", "GH_REPO", "gh"]);
+  assert.deepEqual(calls.map(call => call.program), ["env", "env", "env"]);
+  assert.deepEqual(calls[0].args.slice(0, 3), ["-u", "GH_REPO", "gh"]);
+  assert.deepEqual(calls[1].args.slice(0, 2), ["LC_ALL=C", "git"]);
+  assert.deepEqual(calls[2].args.slice(0, 3), ["-u", "GH_REPO", "gh"]);
 });

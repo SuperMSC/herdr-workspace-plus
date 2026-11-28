@@ -1,22 +1,34 @@
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
-import { exec, appHome, theme, settings, readTextFile, openOverlay, closeOverlay } from "herdr";
+import { exec, appHome, theme, settings, readTextFile, openOverlay, closeOverlay, run, spaces, panes, focused } from "herdr";
 import { createGithubClient } from "./github-client.js";
-import { GITHUB_LIMITS, githubContext, githubRepo, githubPr, githubCounts, githubUrl, githubLogTarget, githubSummary, githubError } from "./github-model.js";
+import { GITHUB_LIMITS, GITHUB_CONFIRM_MS, githubContext, githubRepo, githubPr, githubCounts, githubUrl, githubLogTarget, githubSummary, githubError, githubActionError, githubCommentBody, createConfirmGate } from "./github-model.js";
+
+const WORKTREE_SPLIT_RETRIES = 20;
 
 export default class GithubPanel {
   init(p, cx) {
     this.p = p; this.width = 850; this.prs = []; this.details = new Map(); this.error = ""; this.detailError = "";
-    this.generation = 0; this.detailGeneration = 0; this.logGeneration = 0;
+    this.actionBusy = ""; this.actionError = ""; this.actionStatus = "";
+    this.generation = 0; this.detailGeneration = 0; this.logGeneration = 0; this.actionGeneration = 0;
+    this.confirm = createConfirmGate(GITHUB_CONFIRM_MS);
+    this.worktreeTimer = null;
+    this.replyTarget = null; this.replyEditor = null;
+    this.reviewEditor = EditorState.new({ value: "", language: "markdown", line_numbers: false, folding: false, soft_wrap: true, readonly: false });
+    this.commentEditor = EditorState.new({ value: "", language: "markdown", line_numbers: false, folding: false, soft_wrap: true, readonly: false });
     this.handle = cx.focus_handle(); this.handle.focus();
     this.client = createGithubClient({ execute: exec, home: appHome(), node: p.node || "node" });
     try { this.context = githubContext(p.context || p); this.refresh(cx); }
     catch (error) { this.error = githubError(error); }
   }
+  clearConfirm() { this.confirm?.clear?.(); }
+  clearReply() { this.replyEditor?.release?.(); this.replyEditor = null; this.replyTarget = null; }
+  clearWorktreeTimer() { this.worktreeTimer?.cancel?.(); this.worktreeTimer = null; }
   refresh(cx) {
     if (!this.context || this.loading || this.disposed) return;
     const generation = ++this.generation; ++this.detailGeneration; ++this.logGeneration;
+    this.clearConfirm();
     this.loading = true; this.detailLoading = false; this.logLoading = false; this.error = ""; cx.notify();
     const context = { ...this.context }, repo = this.repo;
     cx.spawn(async cx => {
@@ -31,7 +43,7 @@ export default class GithubPanel {
         this.repo = nextRepo; this.prs = prs; this.branch = result.branch; this.limited = result.limited === true; this.fetched = result.fetched; this.stale = false;
         const selected = prs.find(pr => pr.number === this.selected) || prs[0];
         if (selected) this.choose(selected.number, cx, true);
-        else { this.selected = null; this.detail = null; this.clearLog(); }
+        else { this.selected = null; this.detail = null; this.clearLog(); this.clearReply(); }
       } catch (error) {
         if (!this.disposed && this.generation === generation) { this.error = githubError(error); this.stale = Boolean(this.repo); this.detailStale = Boolean(this.detail); }
       } finally { if (!this.disposed && this.generation === generation) { this.loading = false; cx.notify(); } }
@@ -39,8 +51,14 @@ export default class GithubPanel {
   }
   choose(number, cx, force = false) {
     if (this.disposed || !this.repo || !this.prs.some(pr => pr.number === number) || !force && this.selected === number && this.detail) return;
+    const switched = this.selected !== number;
     const generation = ++this.detailGeneration, repo = this.repo, context = { ...this.context };
-    ++this.logGeneration; this.clearLog(); this.selected = number; this.detail = this.details.get(number) || null;
+    ++this.logGeneration; this.clearLog(); this.clearConfirm();
+    if (switched) {
+      this.clearReply(); this.actionError = ""; this.actionStatus = "";
+      this.reviewEditor?.set_value?.(""); this.commentEditor?.set_value?.("");
+    }
+    this.selected = number; this.detail = this.details.get(number) || null;
     this.detailStale = Boolean(this.detail); this.detailLoading = true; this.detailError = ""; cx.notify();
     cx.spawn(async cx => {
       try {
@@ -54,7 +72,7 @@ export default class GithubPanel {
       finally { if (!this.disposed && this.detailGeneration === generation) { this.detailLoading = false; cx.notify(); } }
     });
   }
-  clearLog() { this.logEditor?.release(); this.logEditor = null; this.log = null; this.logError = ""; this.logLoading = false; }
+  clearLog() { this.logEditor?.release?.(); this.logEditor = null; this.log = null; this.logError = ""; this.logLoading = false; }
   logs(check, cx) {
     const detail = this.detail, repo = this.repo;
     if (!detail || this.logLoading || !githubLogTarget(check, repo)) return;
@@ -69,6 +87,181 @@ export default class GithubPanel {
         this.log = { ...result, name: check.name };
       } catch (error) { if (!this.disposed && this.logGeneration === generation) this.logError = githubError(error); }
       finally { if (!this.disposed && this.logGeneration === generation) { this.logLoading = false; cx.notify(); } }
+    });
+  }
+  startReply(thread, cx) {
+    if (!thread?.commentId || this.actionBusy || this.disposed) return;
+    if (this.replyTarget?.commentId === thread.commentId) {
+      this.clearReply(); this.clearConfirm(); this.actionError = ""; cx.notify(); return;
+    }
+    this.clearReply(); this.clearConfirm(); this.actionError = "";
+    this.replyTarget = { index: thread.index, commentId: thread.commentId, path: thread.path, line: thread.line };
+    this.replyEditor = EditorState.new({ value: "", language: "markdown", line_numbers: false, folding: false, soft_wrap: true, readonly: false });
+    cx.notify();
+  }
+  submitReply(cx) {
+    if (!this.detail || !this.repo || !this.replyTarget || this.actionBusy || this.disposed) return;
+    let body;
+    try { body = githubCommentBody(this.replyEditor?.value?.() ?? "", { required: true, label: "reply" }); }
+    catch (error) { this.actionError = error.message; this.clearConfirm(); cx.notify(); return; }
+    const number = this.detail.pr.number, commentId = this.replyTarget.commentId;
+    const key = `reply:${number}:${commentId}`;
+    if (!this.confirm.click(key, cx, nextCx => { if (!this.disposed) nextCx.notify(); })) {
+      this.actionError = ""; cx.notify(); return;
+    }
+    const generation = ++this.actionGeneration, repo = this.repo, context = { ...this.context };
+    this.actionBusy = "reply"; this.actionError = ""; this.actionStatus = ""; cx.notify();
+    cx.spawn(async cx => {
+      try {
+        await this.client.reply(context, repo, number, commentId, body);
+        if (this.disposed || this.actionGeneration !== generation) return;
+        this.actionStatus = `Reply posted on PR #${number}.`;
+        if (this.selected === number) {
+          if (this.replyTarget?.commentId === commentId && (this.replyEditor?.value?.() ?? "").trim() === body) this.clearReply();
+          this.choose(number, cx, true);
+        } else {
+          this.details.delete(number);
+        }
+      } catch (error) {
+        if (!this.disposed && this.actionGeneration === generation) {
+          const msg = githubActionError(error);
+          this.actionError = this.selected === number ? msg : `PR #${number}: ${msg}`;
+        }
+      } finally {
+        if (!this.disposed && this.actionGeneration === generation) { this.actionBusy = ""; cx.notify(); }
+      }
+    });
+  }
+  submitComment(cx) {
+    if (!this.detail || !this.repo || this.actionBusy || this.disposed) return;
+    let body;
+    try { body = githubCommentBody(this.commentEditor?.value?.() ?? "", { required: true, label: "comment" }); }
+    catch (error) { this.actionError = error.message; this.clearConfirm(); cx.notify(); return; }
+    const number = this.detail.pr.number;
+    const key = `comment:${number}`;
+    if (!this.confirm.click(key, cx, nextCx => { if (!this.disposed) nextCx.notify(); })) {
+      this.actionError = ""; cx.notify(); return;
+    }
+    const generation = ++this.actionGeneration, repo = this.repo, context = { ...this.context };
+    this.actionBusy = "comment"; this.actionError = ""; this.actionStatus = ""; cx.notify();
+    cx.spawn(async cx => {
+      try {
+        await this.client.comment(context, repo, number, body);
+        if (this.disposed || this.actionGeneration !== generation) return;
+        this.actionStatus = `Comment posted on PR #${number}.`;
+        if (this.selected === number) {
+          if ((this.commentEditor?.value?.() ?? "").trim() === body) this.commentEditor?.set_value?.("");
+          this.choose(number, cx, true);
+        } else {
+          this.details.delete(number);
+        }
+      } catch (error) {
+        if (!this.disposed && this.actionGeneration === generation) {
+          const msg = githubActionError(error);
+          this.actionError = this.selected === number ? msg : `PR #${number}: ${msg}`;
+        }
+      } finally {
+        if (!this.disposed && this.actionGeneration === generation) { this.actionBusy = ""; cx.notify(); }
+      }
+    });
+  }
+  submitReview(event, cx) {
+    if (!this.detail || !this.repo || this.actionBusy || this.disposed) return;
+    if (this.loading || this.detailLoading || this.detailStale || this.stale) {
+      this.actionError = "Wait for fresh PR details before submitting a review."; this.clearConfirm(); cx.notify(); return;
+    }
+    if (this.detail.pr.state !== "OPEN") {
+      this.actionError = "Only open pull requests can be reviewed."; this.clearConfirm(); cx.notify(); return;
+    }
+    let body;
+    try { body = githubCommentBody(this.reviewEditor?.value?.() ?? "", { required: event === "request-changes", label: "review note" }); }
+    catch (error) { this.actionError = error.message; this.clearConfirm(); cx.notify(); return; }
+    const number = this.detail.pr.number, head = this.detail.pr.headRefOid;
+    const key = `review:${event}:${number}:${head}`;
+    if (!this.confirm.click(key, cx, nextCx => { if (!this.disposed) nextCx.notify(); })) {
+      this.actionError = ""; cx.notify(); return;
+    }
+    const generation = ++this.actionGeneration, repo = this.repo, context = { ...this.context };
+    this.actionBusy = event; this.actionError = ""; this.actionStatus = ""; cx.notify();
+    cx.spawn(async cx => {
+      try {
+        await this.client.review(context, repo, number, event, body, head);
+        if (this.disposed || this.actionGeneration !== generation) return;
+        this.actionStatus = event === "approve" ? `Approved PR #${number}.` : `Requested changes on PR #${number}.`;
+        if (this.selected === number) {
+          if ((this.reviewEditor?.value?.() ?? "").trim() === body) this.reviewEditor?.set_value?.("");
+          this.refresh(cx);
+        } else {
+          this.details.delete(number);
+        }
+      } catch (error) {
+        if (!this.disposed && this.actionGeneration === generation) {
+          const msg = githubActionError(error);
+          this.actionError = this.selected === number ? msg : `PR #${number}: ${msg}`;
+        }
+      } finally {
+        if (!this.disposed && this.actionGeneration === generation) { this.actionBusy = ""; cx.notify(); }
+      }
+    });
+  }
+  discoverWorktreePane(spaceId, beforeTabs, worktreePath, machine, cx, attempt = 0) {
+    if (this.disposed) return;
+    const currentSpace = (spaces() || []).find(item => item.id === spaceId);
+    const allPanes = panes() || [];
+    const norm = value => typeof value === "string" ? value.replace(/[\\/]+$/, "") : "";
+    const targetCwd = norm(worktreePath);
+    const added = (currentSpace?.tabs || []).filter(tab => !beforeTabs.includes(tab.id)).flatMap(tab => {
+      const found = allPanes.filter(pane => pane.tab === tab.id && pane.terminal !== null && norm(pane.cwd) === targetCwd);
+      return found.length === 1 ? [{ tab: tab.id, pane: found[0].pane }] : [];
+    });
+    if (added.length === 1) {
+      this.clearWorktreeTimer();
+      run("pane.split", { direction: "right", pane: added[0].pane, mod: "files-plus", props: { role: "changes", source: { cwd: worktreePath, on: machine } } });
+      if (this.p.overlay) closeOverlay(this.p.overlay);
+      return;
+    }
+    if (attempt >= WORKTREE_SPLIT_RETRIES || !cx?.timer?.after) {
+      this.clearWorktreeTimer();
+      this.actionStatus = `Worktree ready at ${worktreePath}.`;
+      cx.notify();
+      return;
+    }
+    this.clearWorktreeTimer();
+    this.worktreeTimer = cx.timer.after(100, nextCx => this.discoverWorktreePane(spaceId, beforeTabs, worktreePath, machine, nextCx, attempt + 1));
+  }
+  openWorktree(cx) {
+    if (!this.detail || !this.repo || this.actionBusy || this.disposed) return;
+    const number = this.detail.pr.number, head = this.detail.pr.headRefOid;
+    const key = `worktree:${number}:${head}`;
+    if (!this.confirm.click(key, cx, nextCx => { if (!this.disposed) nextCx.notify(); })) {
+      this.actionError = ""; cx.notify(); return;
+    }
+    const generation = ++this.actionGeneration, repo = this.repo, context = { ...this.context };
+    this.actionBusy = "worktree"; this.actionError = ""; this.actionStatus = ""; cx.notify();
+    cx.spawn(async cx => {
+      try {
+        const result = await this.client.worktree(context, repo, number, head);
+        if (this.disposed || this.actionGeneration !== generation) return;
+        const allSpaces = spaces() || [];
+        const currentSpace = allSpaces.find(item => item.id === focused()?.space) || allSpaces.find(item => item.active) || null;
+        const targetMachine = context.on ?? null;
+        const spaceMachine = currentSpace ? (currentSpace.machine ?? null) : undefined;
+        if (!currentSpace || spaceMachine !== targetMachine) {
+          this.actionStatus = `Worktree ready at ${result.path} (active space is on a different machine; open it manually).`;
+          return;
+        }
+        const beforeTabs = (currentSpace.tabs || []).map(tab => tab.id);
+        this.actionStatus = result.reused ? `Opened existing worktree ${result.path}` : `Created worktree ${result.path}`;
+        run("tab.new", { space: currentSpace.id, name: `PR #${number}`, folder: result.path });
+        this.discoverWorktreePane(currentSpace.id, beforeTabs, result.path, targetMachine, cx, 0);
+      } catch (error) {
+        if (!this.disposed && this.actionGeneration === generation) {
+          const msg = githubActionError(error, "git");
+          this.actionError = this.selected === number ? msg : `PR #${number}: ${msg}`;
+        }
+      } finally {
+        if (!this.disposed && this.actionGeneration === generation) { this.actionBusy = ""; cx.notify(); }
+      }
     });
   }
   open(url, cx) {
@@ -114,11 +307,19 @@ export default class GithubPanel {
       },
     });
   }
-  close() { this.disposed = true; ++this.generation; ++this.detailGeneration; ++this.logGeneration; this.clearLog(); }
+  close() {
+    this.disposed = true; ++this.generation; ++this.detailGeneration; ++this.logGeneration; ++this.actionGeneration;
+    this.clearConfirm(); this.clearWorktreeTimer(); this.clearLog(); this.clearReply();
+    this.reviewEditor?.release?.(); this.reviewEditor = null;
+    this.commentEditor?.release?.(); this.commentEditor = null;
+  }
   render(cx) {
-    const t = theme(), busy = this.loading;
-    const button = (id, label, callback, disabled = false) => div().id(id).px(8).py(5).flex_none().rounded(5).bg(t.raised).text_color(disabled ? t.dim : t.foreground)
-      .when(!disabled, el => el.cursor_pointer().hover(row => row.bg(t.hover))).on_click((_event, cx) => { cx.stop_propagation(); if (!disabled) callback(cx); }).child(label);
+    const t = theme(), busy = this.loading, writing = Boolean(this.actionBusy);
+    const button = (id, label, callback, disabled = false, tone = null) => div().id(id).h(28).px(8).flex_none().flex().items_center().rounded(5).text_size(TYPE.sm)
+      .bg(tone || t.raised).text_color(disabled ? t.dim : tone ? (t.solid_foreground || t.background) : t.foreground)
+      .when(Boolean(tone), el => el.font_medium())
+      .when(!disabled, el => el.cursor_pointer().hover(row => row.bg(tone || t.hover)))
+      .on_click((_event, cx) => { cx.stop_propagation(); if (!disabled) callback(cx); }).child(label);
     const tone = status => status === "failed" ? t.ansi1 : status === "passed" ? t.ansi2 : status === "pending" ? t.working : t.muted;
     const statusText = pr => `${pr.isDraft ? "Draft" : pr.state === "MERGED" ? "Merged" : pr.state === "CLOSED" ? "Closed" : "Open"} · ${pr.reviewDecision.replace(/_/g, " ").toLowerCase() || "No review decision"}`;
     const list = v_flex().id("github-pr-list").min_h(0).gap(5).overflow_y_scrollbar().pr(16).children(this.prs.map(pr => div().id(`github-pr-${pr.number}`).p(8).rounded(5).bg(this.selected === pr.number ? t.selected : t.raised).cursor_pointer().hover(row => row.bg(t.hover))
@@ -129,17 +330,24 @@ export default class GithubPanel {
     let preview = v_flex().id("github-pr-detail").flex_1().min_w(0).min_h(0).gap(8);
     if (detail) {
       const { pr, checks, counts, threads } = detail;
+      const worktreeArmed = this.confirm.isArmed(`worktree:${pr.number}:${pr.headRefOid}`);
+      const approveArmed = this.confirm.isArmed(`review:approve:${pr.number}:${pr.headRefOid}`);
+      const changesArmed = this.confirm.isArmed(`review:request-changes:${pr.number}:${pr.headRefOid}`);
+      const commentArmed = this.confirm.isArmed(`comment:${pr.number}`);
+      const canReview = pr.state === "OPEN" && !writing && !this.loading && !this.detailLoading && !this.detailStale && !this.stale;
       preview = preview.child(h_flex().gap(6).items_center().flex_wrap()
         .child(button("github-open-pr", "Open GitHub", cx => this.open(pr.url, cx)))
         .child(button("github-copy-pr", "Copy link", cx => cx.write_to_clipboard(pr.url)))
         .child(button("github-copy-summary", "Copy summary", cx => cx.write_to_clipboard(githubSummary(this.repo, detail, this.stale || this.detailStale))))
         .child(button("github-queue", "Add to pending prompts…", cx => this.queue(cx), this.referenceBusy))
-        .child(button("github-tour", "Tour these changes", () => this.tour())))
+        .child(button("github-tour", "Tour these changes", () => this.tour()))
+        .child(button("github-worktree", this.actionBusy === "worktree" ? "Opening worktree…" : worktreeArmed ? "Confirm worktree" : "Review in worktree", cx => this.openWorktree(cx), writing, worktreeArmed ? (t.solid || t.accent) : null)))
         .child(div().font_semibold().text_size(TYPE.lg).child(`#${pr.number} ${pr.title}`))
         .child(div().text_size(TYPE.sm).text_color(t.muted).child(statusText(pr)))
         .child(div().text_size(TYPE.xs).text_color(t.dim).child(`${pr.headRefName} → ${pr.baseRefName}`))
         .child(div().text_size(TYPE.xs).text_color(t.dim).tooltip(pr.headRefOid).child(`Head ${pr.headRefOid.slice(0, 12)} · ${pr.mergeStateStatus || "Merge state unavailable"}`))
         .when(this.detailStale || this.stale, el => el.child(div().text_color(t.ansi3).child("Stale snapshot · refresh failed or newer data is loading")))
+        .when(Boolean(this.actionStatus), el => el.child(div().id("github-action-status").text_size(TYPE.sm).text_color(t.ansi2).child(this.actionStatus)))
         .child(div().font_semibold().child(checks.length ? `${counts.passed} passed · ${counts.failed} failed · ${counts.pending} pending` : "No checks reported"))
         .when(Boolean(counts.skipped || counts.cancelled || counts.unknown), el => el.child(div().text_size(TYPE.xs).text_color(t.muted).child(`${counts.skipped} skipped · ${counts.cancelled} cancelled · ${counts.unknown} unknown`)));
       const contents = v_flex().id("github-detail-scroll").flex_1().min_h(0).gap(7).overflow_y_scrollbar().pr(16)
@@ -148,13 +356,36 @@ export default class GithubPanel {
           .when(Boolean(check.url), el => el.child(button(`github-check-open-${check.index}`, "Open", cx => this.open(check.url, cx))))
           .when(Boolean(githubLogTarget(check, this.repo)), el => el.child(button(`github-check-log-${check.index}`, "Failed log", cx => this.logs(check, cx), this.logLoading)))))
         .when(detail.checksLimited, el => el.child(div().text_size(TYPE.xs).text_color(t.ansi3).child("Only the first 150 checks are shown.")))
+        .child(v_flex().id("github-review-box").flex_none().gap(6).pt(8)
+          .child(div().font_semibold().child("Review"))
+          .child(div().h(64).border_1().border_color(t.border).rounded(5).bg(t.surface).child(Editor.new(this.reviewEditor).size_full()))
+          .child(h_flex().gap(6).items_center().flex_wrap()
+            .child(button("github-approve", this.actionBusy === "approve" ? "Approving…" : approveArmed ? "Confirm approve" : "Approve", cx => this.submitReview("approve", cx), !canReview, approveArmed ? t.ansi2 : null))
+            .child(button("github-request-changes", this.actionBusy === "request-changes" ? "Submitting…" : changesArmed ? "Confirm request changes" : "Request changes", cx => this.submitReview("request-changes", cx), !canReview, changesArmed ? t.ansi1 : null))
+            .when(pr.state !== "OPEN", el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child("Reviews are available for open pull requests only.")))))
         .child(div().pt(8).font_semibold().child(`Unresolved review threads (${threads.length}${detail.threadsLimited ? "+" : ""})`))
         .when(detail.threadsLimited, el => el.child(div().text_size(TYPE.xs).text_color(t.ansi3).child("Only the first 50 review threads were inspected; more unresolved threads may exist.")))
-        .children(threads.map(thread => v_flex().id(`github-thread-${thread.index}`).flex_none().gap(4).p(8).rounded(5).bg(t.raised)
-          .child(div().text_size(TYPE.sm).font_semibold().child(`${thread.path}${thread.line ? ":" + thread.line : ""}${thread.outdated ? " · Outdated position" : ""}`))
-          .child(div().text_size(TYPE.sm).child(thread.body || "No comment text available."))
-          .when(thread.truncated, el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child("Comment excerpt limited to 2,000 characters.")))
-          .when(Boolean(thread.url), el => el.child(button(`github-thread-open-${thread.index}`, "Open thread", cx => this.open(thread.url, cx))))))
+        .children(threads.map(thread => {
+          const replying = Boolean(thread.commentId && this.replyTarget?.commentId === thread.commentId);
+          const replyArmed = replying && this.confirm.isArmed(`reply:${pr.number}:${thread.commentId}`);
+          return v_flex().id(`github-thread-${thread.index}`).flex_none().gap(4).p(8).rounded(5).bg(t.raised)
+            .child(div().text_size(TYPE.sm).font_semibold().child(`${thread.path}${thread.line ? ":" + thread.line : ""}${thread.outdated ? " · Outdated position" : ""}`))
+            .child(div().text_size(TYPE.sm).child(thread.body || "No comment text available."))
+            .when(thread.truncated, el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child("Comment excerpt limited to 2,000 characters.")))
+            .child(h_flex().gap(6).items_center().flex_wrap()
+              .when(Boolean(thread.url), el => el.child(button(`github-thread-open-${thread.index}`, "Open thread", cx => this.open(thread.url, cx))))
+              .when(Boolean(thread.commentId), el => el.child(button(`github-thread-reply-${thread.index}`, replying ? "Close reply" : "Reply", cx => this.startReply(thread, cx), writing))))
+            .when(replying && Boolean(this.replyEditor), el => el.child(v_flex().id(`github-reply-box-${thread.index}`).gap(6).pt(4)
+              .child(div().h(64).border_1().border_color(t.border).rounded(5).bg(t.surface).child(Editor.new(this.replyEditor).size_full()))
+              .child(h_flex().gap(6).items_center()
+                .child(button("github-reply-submit", this.actionBusy === "reply" ? "Posting…" : replyArmed ? "Confirm reply" : "Post reply", cx => this.submitReply(cx), writing, replyArmed ? (t.solid || t.accent) : null))
+                .child(button("github-reply-cancel", "Cancel", cx => { this.clearReply(); this.clearConfirm(); cx.notify(); }, writing)))));
+        }))
+        .child(v_flex().id("github-comment-box").flex_none().gap(6).pt(8)
+          .child(div().font_semibold().child("Comment on PR"))
+          .child(div().h(64).border_1().border_color(t.border).rounded(5).bg(t.surface).child(Editor.new(this.commentEditor).size_full()))
+          .child(h_flex().gap(6).items_center()
+            .child(button("github-comment-submit", this.actionBusy === "comment" ? "Posting…" : commentArmed ? "Confirm comment" : "Comment", cx => this.submitComment(cx), writing, commentArmed ? (t.solid || t.accent) : null))))
         .when(Boolean(pr.body), el => el.child(div().pt(8).font_semibold().child("Description")).child(div().text_size(TYPE.sm).child(pr.body.slice(0, 4000))))
         .when(pr.bodyTruncated || pr.body.length > 4000, el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child("Description excerpt · open GitHub for the full text.")));
       preview = preview.child(contents);
@@ -166,9 +397,14 @@ export default class GithubPanel {
     const body = this.width >= 680 ? h_flex().flex_1().min_h(0).min_w(0).gap(10).child(list.w(260).flex_none()).child(preview) : v_flex().flex_1().min_h(0).gap(8).child(list.max_h(175).flex_none()).child(preview);
     return v_flex().id("github-panel").size_full().min_h(0).min_w(0).p(14).gap(8).bg(t.background).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
       .on_size_change((size, cx) => { if (Math.abs(this.width - size.width) > 1) { this.width = size.width; cx.notify(); } })
-      .on_key_down((event, cx) => { if (event.key === "escape" && this.p.overlay) { closeOverlay(this.p.overlay); cx.stop_propagation(); } })
+      .on_key_down((event, cx) => {
+        if (event.key === "escape") {
+          if (this.confirm.key) { this.clearConfirm(); cx.notify(); cx.stop_propagation(); return; }
+          if (this.p.overlay) { closeOverlay(this.p.overlay); cx.stop_propagation(); }
+        }
+      })
       .child(h_flex().gap(7).items_center().flex_none().child(svg("mods/files-plus/github.svg").size(16).text_color(t.muted)).child(div().flex_1().font_semibold().text_size(TYPE.lg).child("Pull requests / CI"))
-        .child(div().id("github-refresh").w(26).h(26).flex_none().rounded(5).flex().items_center().justify_center().text_color(t.muted).tooltip([busy ? "Reading GitHub…" : "Refresh captured repository", `Read only · manual refresh · ${this.fetched ? new Date(this.fetched).toLocaleString() : "No successful read yet"}`].join("\n")).accessibility_label("Refresh pull requests")
+        .child(div().id("github-refresh").w(26).h(26).flex_none().rounded(5).flex().items_center().justify_center().text_color(t.muted).tooltip([busy ? "Reading GitHub…" : "Refresh captured repository", `Manual refresh · ${this.fetched ? new Date(this.fetched).toLocaleString() : "No successful read yet"}`].join("\n")).accessibility_label("Refresh pull requests")
           .when(!busy && Boolean(this.context), el => el.cursor_pointer().hover(row => row.bg(t.hover))).on_click((_event, cx) => { if (!busy) this.refresh(cx); }).child(svg("mods/files-plus/refresh.svg").size(14).when(busy, el => el.spin(850)))))
       .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(this.context ? `${this.context.on || "This computer"} · ${this.context.root}` : "").child(this.repo ? `${this.repo.nameWithOwner} · ${this.context.on || "This computer"}` : this.context ? `${this.context.on || "This computer"} · ${this.context.root}` : "No captured repository"))
       .when(Boolean(this.error), el => el.child(div().text_color(t.ansi1).child(this.error)))
@@ -177,7 +413,7 @@ export default class GithubPanel {
       .child(body)
       .when(this.detailLoading && Boolean(detail), el => el.child(div().text_size(TYPE.xs).text_color(t.muted).child("Refreshing PR details…")))
       .when(this.logLoading, el => el.child(div().text_size(TYPE.xs).text_color(t.muted).child("Reading failed-step log…")))
-      .when(Boolean(this.detailError || this.logError), el => el.child(div().max_h(75).overflow_y_scrollbar().text_size(TYPE.sm).text_color(t.ansi1).pr(16).child(this.detailError || this.logError)))
+      .when(Boolean(this.actionError || this.detailError || this.logError), el => el.child(div().id("github-error-box").max_h(75).overflow_y_scrollbar().text_size(TYPE.sm).text_color(t.ansi1).pr(16).child(this.actionError || this.detailError || this.logError)))
       .when(this.limited, el => el.child(div().text_size(TYPE.xs).text_color(t.ansi3).child("List limited to 40 pull requests, with the current branch first.")));
   }
 }

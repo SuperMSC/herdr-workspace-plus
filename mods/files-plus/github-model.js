@@ -1,5 +1,9 @@
-// Bounded GitHub snapshots. This module never starts a program or changes a repository.
+// Bounded GitHub snapshots and validated PR write actions. This module never starts a program or changes a repository.
 export const GITHUB_LIMITS = { prs: 40, checks: 150, threads: 50, json: 1200000, body: 12000, log: 64000 };
+export const GITHUB_CONFIRM_MS = 3000;
+export const GITHUB_CONFIRM_MIN_MS = 400;
+export const GITHUB_WRITE_LIMIT = 12000;
+export const GITHUB_UNKNOWN_OUTCOME = "Outcome unknown — check GitHub before retrying.";
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const sha = value => typeof value === "string" && /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/i.test(value);
 const text = (value, limit, label, optional = false) => {
@@ -72,9 +76,13 @@ export function githubThreads(value, repo, pr) {
   return { limited: value.hasNextPage, threads: value.threads.filter(thread => {
     if (!object(thread) || typeof thread.isResolved !== "boolean" || typeof thread.isOutdated !== "boolean") throw new Error("GitHub returned an incomplete review thread.");
     return !thread.isResolved;
-  }).map((thread, index) => ({ index, path: text(thread.path, 2000, "thread path"), line: Number.isSafeInteger(thread.line) && thread.line > 0 ? thread.line : null,
-    outdated: thread.isOutdated, body: text(thread.body, 2000, "thread excerpt", true), truncated: thread.bodyTruncated === true,
-    author: text(thread.author, 100, "thread author", true), url: githubUrl(thread.url, repo) })) };
+  }).map((thread, index) => {
+    const url = githubUrl(thread.url, repo);
+    return { index, commentId: parseCommentId(thread.commentId, url),
+      path: text(thread.path, 2000, "thread path"), line: Number.isSafeInteger(thread.line) && thread.line > 0 ? thread.line : null,
+      outdated: thread.isOutdated, body: text(thread.body, 2000, "thread excerpt", true), truncated: thread.bodyTruncated === true,
+      author: text(thread.author, 100, "thread author", true), url };
+  }) };
 }
 export function githubLogTarget(check, repo) {
   if (check?.status !== "failed" || !githubUrl(check.url, repo)) return null;
@@ -100,4 +108,166 @@ export function githubError(error, program = "gh") {
   if (/auth login|not logged|authentication|bad credentials|HTTP 401|token.*invalid/i.test(message)) return "GitHub CLI is not authenticated on the captured machine. Use its existing login when you choose to configure it; this panel does not start login.";
   if (/timed? out|timeout/i.test(message)) return "GitHub read timed out. Previous data was retained; use Refresh to try again.";
   return message.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ").slice(0, 500);
+}
+export function parseCommentId(value, url = null) {
+  if (typeof value === "string" && /^[1-9]\d{0,29}$/.test(value)) return value;
+  if (Number.isSafeInteger(value) && value > 0) return String(value);
+  if (typeof url === "string") {
+    const match = /#discussion_r([1-9]\d{0,29})(?:$|[?#&])/.exec(url);
+    if (match) return match[1];
+  }
+  return null;
+}
+export function githubActionError(error, program = "gh", timeoutMessage = null) {
+  const message = String(error?.message || error || "");
+  if (error?.code === "ENOENT" || /program not found|not installed|not recognized|cannot start .*no such file/i.test(message)) return `${program === "git" ? "Git" : program === "node" ? "Node.js" : "GitHub CLI (gh)"} is unavailable on the captured machine. No installation or login was started.`;
+  if (/timed? out|timeout/i.test(message)) return timeoutMessage || (program === "git" ? "Timed out running the local Git operation." : GITHUB_UNKNOWN_OUTCOME);
+  return message.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ").trim().slice(0, 1000) || (timeoutMessage || (program === "git" ? "Local Git operation failed." : GITHUB_UNKNOWN_OUTCOME));
+}
+export function githubSha(value, label = "PR head SHA") {
+  if (!sha(value)) throw new Error(`A valid ${label} is required.`);
+  return value;
+}
+export function githubCommentBody(value, { required = true, label = "comment" } = {}) {
+  if (value == null) {
+    if (required) throw new Error(`Enter a ${label} before submitting.`);
+    return "";
+  }
+  if (typeof value !== "string" || value.includes("\0")) throw new Error(`Invalid ${label} text.`);
+  const trimmed = value.trim();
+  if (required && !trimmed) throw new Error(`Enter a ${label} before submitting.`);
+  if (trimmed.length > GITHUB_WRITE_LIMIT) throw new Error(`The ${label} exceeds the ${GITHUB_WRITE_LIMIT.toLocaleString()}-character limit.`);
+  return trimmed;
+}
+export function githubReviewEvent(event) {
+  if (event !== "approve" && event !== "request-changes") throw new Error("Only Approve and Request changes reviews are supported.");
+  return event;
+}
+export function githubCommentId(id) {
+  const parsed = parseCommentId(id);
+  if (!parsed) throw new Error("Choose a review thread comment to reply to.");
+  return parsed;
+}
+export function githubMainWorktree(porcelainOutput) {
+  const blocks = String(porcelainOutput || "").trim().split(/\r?\n\r?\n/);
+  for (const block of blocks) {
+    const lines = block.split(/\r?\n/);
+    if (lines.some(line => line.trim() === "bare")) continue;
+    const wtLine = lines.find(line => line.startsWith("worktree "));
+    if (!wtLine) continue;
+    const target = wtLine.slice("worktree ".length).trim();
+    if (/^(?:\/|[A-Za-z]:[\\/])/.test(target) && !/[\x00-\x1f\x7f]/.test(target) && !/[\\/]\.git[\\/]modules(?:[\\/]|$)/.test(target)) return target;
+  }
+  return null;
+}
+export function githubWorktreeEntry(porcelainOutput, targetPath) {
+  if (typeof targetPath !== "string" || !targetPath) return null;
+  const norm = value => value.replace(/[\\/]+$/, "");
+  const needle = norm(targetPath);
+  for (const block of String(porcelainOutput || "").trim().split(/\r?\n\r?\n/)) {
+    const lines = block.split(/\r?\n/);
+    const wtLine = lines.find(line => line.startsWith("worktree "));
+    if (!wtLine) continue;
+    const entryPath = wtLine.slice("worktree ".length).trim();
+    if (norm(entryPath) !== needle) continue;
+    const lockLine = lines.find(line => line === "locked" || line.startsWith("locked "));
+    return {
+      path: entryPath,
+      locked: Boolean(lockLine),
+      lockReason: lockLine ? (lockLine.startsWith("locked ") ? lockLine.slice("locked ".length).trim() : "") : null,
+    };
+  }
+  return null;
+}
+export function githubWorktreeRegistered(porcelainOutput, targetPath) {
+  return Boolean(githubWorktreeEntry(porcelainOutput, targetPath));
+}
+function parseRemoteSpec(url) {
+  if (typeof url !== "string") return null;
+  const trimmed = url.trim();
+  let match = /^(?:https?|ssh):\/\/(?:[^/@]+@)?([^/:?#]+)(?::\d{1,5})?\/([^?#]+?)(?:\.git)?\/?$/i.exec(trimmed);
+  if (match) return { host: match[1].toLowerCase(), path: match[2].toLowerCase() };
+  match = /^[^/@\s]+@([^:\s]+):([^?#]+?)(?:\.git)?\/?$/i.exec(trimmed);
+  if (match) return { host: match[1].toLowerCase(), path: match[2].toLowerCase() };
+  return null;
+}
+export function githubRemoteForRepo(remotesOutput, repo) {
+  const targetHost = repo.host.toLowerCase();
+  const targetPath = repo.nameWithOwner.toLowerCase();
+  const exactMatches = [];
+  const pathMatches = [];
+  for (const line of String(remotesOutput || "").split(/\r?\n/)) {
+    const m = /^(\S+)\s+(\S+)(?:\s+\((fetch|push)\))?$/.exec(line.trim());
+    if (!m || (m[3] && m[3] !== "fetch")) continue;
+    const name = m[1];
+    if (name.startsWith("-")) continue;
+    const parsed = parseRemoteSpec(m[2]);
+    if (!parsed || parsed.path !== targetPath) continue;
+    if (parsed.host === targetHost) exactMatches.push(name);
+    else pathMatches.push(name);
+  }
+  if (exactMatches.includes("origin")) return "origin";
+  if (exactMatches.length) return exactMatches[0];
+  if (pathMatches.includes("origin")) return "origin";
+  if (pathMatches.length) return pathMatches[0];
+  return `https://${repo.host}/${repo.nameWithOwner}.git`;
+}
+export function githubWorktreePath(repoRoot, prNumber) {
+  if (typeof repoRoot !== "string" || !/^(?:\/|[A-Za-z]:[\\/])/.test(repoRoot) || repoRoot.length > 4096 || /[\x00-\x1f\x7f]/.test(repoRoot)) throw new Error("A valid absolute repository path is required.");
+  if (!Number.isSafeInteger(prNumber) || prNumber < 1) throw new Error("Choose a pull request number.");
+  const sep = repoRoot.includes("\\") && /^[A-Za-z]:\\/.test(repoRoot) ? "\\" : "/";
+  const cleaned = repoRoot.replace(/[\\/]+$/, "");
+  if (!cleaned || /^[A-Za-z]:$/.test(cleaned)) throw new Error("Cannot create a sibling worktree for a filesystem root.");
+  const lastSep = Math.max(cleaned.lastIndexOf("/"), cleaned.lastIndexOf("\\"));
+  const base = cleaned.slice(lastSep + 1);
+  if (!base || base === "." || base === "..") throw new Error("Cannot determine the repository folder name.");
+  const parent = lastSep <= 0 ? (cleaned.startsWith("/") ? "/" : cleaned.slice(0, lastSep + 1)) : cleaned.slice(0, lastSep);
+  const prefix = parent === "/" || parent.endsWith(sep) ? parent : `${parent}${sep}`;
+  return `${prefix}${base}-pr-${prNumber}`;
+}
+export function createConfirmGate(timeoutMs = GITHUB_CONFIRM_MS, { minDelayMs = GITHUB_CONFIRM_MIN_MS, now = () => Date.now() } = {}) {
+  let activeKey = null;
+  let armedAt = 0;
+  let timer = null;
+  const clear = () => {
+    timer?.cancel?.();
+    timer = null;
+    activeKey = null;
+    armedAt = 0;
+  };
+  return {
+    get key() {
+      if (activeKey && now() - armedAt > timeoutMs) { clear(); return null; }
+      return activeKey;
+    },
+    isArmed(key) {
+      if (activeKey !== key) return false;
+      if (now() - armedAt > timeoutMs) { clear(); return false; }
+      return true;
+    },
+    clear,
+    click(key, cx, onReset) {
+      const current = now();
+      if (activeKey === key) {
+        const elapsed = current - armedAt;
+        if (elapsed < minDelayMs) return false;
+        if (elapsed <= timeoutMs) {
+          clear();
+          return true;
+        }
+      }
+      clear();
+      activeKey = key;
+      armedAt = current;
+      timer = cx?.timer?.after?.(timeoutMs, nextCx => {
+        if (activeKey === key && armedAt === current) {
+          activeKey = null;
+          armedAt = 0;
+          timer = null;
+          onReset?.(nextCx);
+        }
+      }) || null;
+      return false;
+    },
+  };
 }
