@@ -4,6 +4,7 @@ import { h_flex } from "gpui-base";
 import { appHome, home, checking, exec, shared, setShared, spaces, agents, terminals, panes, machines, theme, run, window, keys, nextCommand, openOverlay, layout } from "herdr";
 import StatusBar from "./statusbar.js";
 import Resources from "./resources.js";
+import Ports from "./ports.js";
 import { argvIdentity, liveKey, NAMES } from "./model.js";
 import { privacyEnabled } from "./privacy.js";
 import { LIVE_KEY, LIVE_LIMITS, updateLive } from "./live-model.js";
@@ -104,6 +105,8 @@ export default class Footer {
     this.status.init({ ...p, embedded: true }, cx);
     this.resources = new Resources();
     this.resources.init(p, cx);
+    this.ports = typeof Ports === "function" ? new Ports() : null;
+    this.ports?.init(p, cx);
     this.live = new LiveSessions((items, identities, uncertain) => this.updateWorkspaces(items, identities, uncertain));
     cx.spawn(async cx => this.live.init(p, cx));
     cx.spawn(async cx => {
@@ -124,7 +127,7 @@ export default class Footer {
   }
 
   launcher() { openOverlay({ mod: "sessions-plus", kind: "dialog", width: 760, height: 620, props: { role: "launcher", node: this.p.node } }); }
-  close() { this.disposed = true; this.live.close(); }
+  close() { this.disposed = true; this.live.close(); this.resources?.close?.(); this.ports?.close?.(); }
 
   updateWorkspaces(items, probed, uncertain) {
     const ready = localLayoutReady(machines());
@@ -207,6 +210,7 @@ export default class Footer {
           .child(`${list.length} agents`)
           .when(blocked > 0, el => el.child(div().text_color(t.blocked).child(`· ${blocked} needs you`)))))
       .child(div().id("workspace-quota-inline").flex_1().min_w(0).h_full().flex().items_center().child(this.status.render()))
+      .when(Boolean(this.ports), el => el.child(div().id("workspace-ports").h(24).line_height("16px").flex_none().flex().items_center().child(this.ports.render())))
       .child(div().id("workspace-resources").h(24).line_height("16px").flex_none().flex().items_center().child(this.resources.render()))
       .child(shortcut("workspace-launcher-button", "Launch", this.launcherLabel()).tooltip("Quick launcher · Search agents, projects and commands").on_click(() => this.launcher()))
       .child(shortcut("workspace-commands", "Commands", this.commandLabel()).tooltip("Command palette").on_click(() => run("app.palette")));
