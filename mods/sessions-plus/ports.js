@@ -195,7 +195,7 @@ export default class Ports {
       .when(stoppable && !busy && !confirming, el => el.text_color(t.muted).cursor_pointer().hover(h => h.bg(t.hover).text_color(t.ansi1))
         .tooltip(`Send SIGTERM to PID ${pidLabel}`)
         .on_click((_e, cx) => this.armConfirm(key, cx)))
-      .when(stoppable && !busy && confirming, el => el.bg(t.ansi1).text_color(t.surface).font_medium().cursor_pointer()
+      .when(stoppable && !busy && confirming, el => el.bg(t.selected).text_color(t.ansi1).font_medium().cursor_pointer().hover(h => h.bg(t.hover))
         .tooltip("Click again within 3s to confirm SIGTERM")
         .on_click((_e, cx) => this.stopPort(entry, cx)))
       .child(busy ? "…" : (confirming ? "Confirm" : "Stop"));

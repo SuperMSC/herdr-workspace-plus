@@ -315,10 +315,10 @@ export default class GithubPanel {
   }
   render(cx) {
     const t = theme(), busy = this.loading, writing = Boolean(this.actionBusy);
-    const button = (id, label, callback, disabled = false, tone = null) => div().id(id).h(28).px(8).flex_none().flex().items_center().rounded(5).text_size(TYPE.sm)
-      .bg(tone || t.raised).text_color(disabled ? t.dim : tone ? (t.solid_foreground || t.background) : t.foreground)
-      .when(Boolean(tone), el => el.font_medium())
-      .when(!disabled, el => el.cursor_pointer().hover(row => row.bg(tone || t.hover)))
+    const button = (id, label, callback, disabled = false, armedTone = null) => div().id(id).h(28).px(9).flex_none().flex().items_center().justify_center().rounded(5).text_size(TYPE.sm)
+      .bg(armedTone ? t.selected : t.raised).text_color(disabled ? t.dim : armedTone || t.foreground)
+      .when(Boolean(armedTone), el => el.font_medium())
+      .when(!disabled, el => el.cursor_pointer().hover(row => row.bg(t.hover)))
       .on_click((_event, cx) => { cx.stop_propagation(); if (!disabled) callback(cx); }).child(label);
     const tone = status => status === "failed" ? t.ansi1 : status === "passed" ? t.ansi2 : status === "pending" ? t.working : t.muted;
     const statusText = pr => `${pr.isDraft ? "Draft" : pr.state === "MERGED" ? "Merged" : pr.state === "CLOSED" ? "Closed" : "Open"} · ${pr.reviewDecision.replace(/_/g, " ").toLowerCase() || "No review decision"}`;
@@ -341,7 +341,7 @@ export default class GithubPanel {
         .child(button("github-copy-summary", "Copy summary", cx => cx.write_to_clipboard(githubSummary(this.repo, detail, this.stale || this.detailStale))))
         .child(button("github-queue", "Add to pending prompts…", cx => this.queue(cx), this.referenceBusy))
         .child(button("github-tour", "Tour these changes", () => this.tour()))
-        .child(button("github-worktree", this.actionBusy === "worktree" ? "Opening worktree…" : worktreeArmed ? "Confirm worktree" : "Review in worktree", cx => this.openWorktree(cx), writing, worktreeArmed ? (t.solid || t.accent) : null)))
+        .child(button("github-worktree", this.actionBusy === "worktree" ? "Opening worktree…" : worktreeArmed ? "Confirm worktree" : "Review in worktree", cx => this.openWorktree(cx), writing, worktreeArmed ? t.accent : null)))
         .child(div().font_semibold().text_size(TYPE.lg).child(`#${pr.number} ${pr.title}`))
         .child(div().text_size(TYPE.sm).text_color(t.muted).child(statusText(pr)))
         .child(div().text_size(TYPE.xs).text_color(t.dim).child(`${pr.headRefName} → ${pr.baseRefName}`))
@@ -378,14 +378,14 @@ export default class GithubPanel {
             .when(replying && Boolean(this.replyEditor), el => el.child(v_flex().id(`github-reply-box-${thread.index}`).gap(6).pt(4)
               .child(div().h(64).border_1().border_color(t.border).rounded(5).bg(t.surface).child(Editor.new(this.replyEditor).size_full()))
               .child(h_flex().gap(6).items_center()
-                .child(button("github-reply-submit", this.actionBusy === "reply" ? "Posting…" : replyArmed ? "Confirm reply" : "Post reply", cx => this.submitReply(cx), writing, replyArmed ? (t.solid || t.accent) : null))
+                .child(button("github-reply-submit", this.actionBusy === "reply" ? "Posting…" : replyArmed ? "Confirm reply" : "Post reply", cx => this.submitReply(cx), writing, replyArmed ? t.accent : null))
                 .child(button("github-reply-cancel", "Cancel", cx => { this.clearReply(); this.clearConfirm(); cx.notify(); }, writing)))));
         }))
         .child(v_flex().id("github-comment-box").flex_none().gap(6).pt(8)
           .child(div().font_semibold().child("Comment on PR"))
           .child(div().h(64).border_1().border_color(t.border).rounded(5).bg(t.surface).child(Editor.new(this.commentEditor).size_full()))
           .child(h_flex().gap(6).items_center()
-            .child(button("github-comment-submit", this.actionBusy === "comment" ? "Posting…" : commentArmed ? "Confirm comment" : "Comment", cx => this.submitComment(cx), writing, commentArmed ? (t.solid || t.accent) : null))))
+            .child(button("github-comment-submit", this.actionBusy === "comment" ? "Posting…" : commentArmed ? "Confirm comment" : "Comment", cx => this.submitComment(cx), writing, commentArmed ? t.accent : null))))
         .when(Boolean(pr.body), el => el.child(div().pt(8).font_semibold().child("Description")).child(div().text_size(TYPE.sm).child(pr.body.slice(0, 4000))))
         .when(pr.bodyTruncated || pr.body.length > 4000, el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child("Description excerpt · open GitHub for the full text.")));
       preview = preview.child(contents);

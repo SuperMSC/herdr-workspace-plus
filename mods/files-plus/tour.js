@@ -360,9 +360,10 @@ export default class TourDialog {
     const masked = privacyEnabled();
     const btn = (id, label, callback, { active = false, disabled = false, primary = false, tooltip = "" } = {}) =>
       div().id(id).h(28).px(9).rounded(5).flex_none().flex().items_center().justify_center().text_size(TYPE.sm)
-        .bg(primary ? (disabled ? t.raised : t.solid) : active ? t.selected : t.raised)
-        .text_color(primary ? (disabled ? t.dim : t.solid_foreground) : disabled ? t.dim : t.foreground)
-        .when(!disabled, el => el.cursor_pointer().hover(row => row.bg(primary ? t.solid : t.hover)))
+        .bg(active ? t.selected : t.raised)
+        .text_color(disabled ? t.dim : t.foreground)
+        .when(primary && !disabled, el => el.font_medium())
+        .when(!disabled, el => el.cursor_pointer().hover(row => row.bg(t.hover)))
         .when(Boolean(tooltip), el => el.tooltip(tooltip))
         .on_click((_event, cx) => { cx.stop_propagation(); if (!disabled) callback(cx); })
         .child(label);

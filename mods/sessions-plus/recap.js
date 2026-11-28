@@ -235,7 +235,7 @@ export default class Recap {
     const input = item.canReply ? this.inputs.get(item.address) : null;
 
     const focusBtn = div().id(`recap-focus-${item.address}`).h(24).px(8).flex_none().flex().items_center().justify_center().rounded(5)
-      .bg(t.surface).border_1().border_color(t.border).text_size(TYPE.xs).text_color(t.foreground).cursor_pointer()
+      .bg(t.surface).text_size(TYPE.xs).text_color(t.foreground).cursor_pointer()
       .hover(el => el.bg(t.hover))
       .on_click((_e, innerCx) => { innerCx?.stop_propagation?.(); this.focusAgent(item); })
       .child("Focus");
@@ -276,11 +276,11 @@ export default class Recap {
           .child(div().id(`recap-input-box-${item.address}`).flex_1().min_w(0).h(28).px(7).rounded(5)
             .border_1().border_color(t.input || t.border).bg(t.background)
             .child(Input.new(input).w_full().h_full()))
-          .child(div().id(`recap-send-${item.address}`).h(28).px(10).flex_none().flex().items_center().justify_center().rounded(5)
-            .bg(sending ? t.surface : (t.solid || t.accent))
-            .text_color(sending ? t.dim : (t.solid_foreground || t.accent_foreground || t.surface))
-            .text_size(TYPE.sm).font_medium()
-            .when(!sending, btn => btn.cursor_pointer().hover(h => h.opacity(0.9)))
+          .child(div().id(`recap-send-${item.address}`).h(28).px(9).flex_none().flex().items_center().justify_center().rounded(5)
+            .bg(t.surface)
+            .text_color(sending ? t.dim : t.foreground)
+            .text_size(TYPE.sm)
+            .when(!sending, btn => btn.font_medium().cursor_pointer().hover(h => h.bg(t.hover)))
             .on_click((_e, innerCx) => { innerCx?.stop_propagation?.(); this.sendReply(item, innerCx || cx); })
             .child(sending ? "Sending…" : "Send"))
       ))
