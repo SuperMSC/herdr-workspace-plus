@@ -20,8 +20,10 @@ export const TOUR_DEPTHS = ["overview", "normal", "deep"];
 export const TOUR_SCOPES = ["branch", "commit", "pr", "pr-delta"];
 
 const DEPTH_LABELS = { overview: "Overview", normal: "Normal", deep: "Deep" };
-const encoder = new TextEncoder();
-const decoder = new TextDecoder("utf-8", { fatal: false });
+// Herdr's mod runtime has no TextEncoder/TextDecoder, so UTF-8 sizes are computed by hand.
+function utf8Size(codePoint) {
+  return codePoint < 0x80 ? 1 : codePoint < 0x800 ? 2 : codePoint < 0x10000 ? 3 : 4;
+}
 
 const isPlainObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const validSha = value => typeof value === "string" && /^[a-f0-9]{7,64}(?:\.\.[a-f0-9]{7,64})?(?:\+dirty-[a-f0-9]{8,64})?$/i.test(value);
@@ -92,19 +94,21 @@ export function normalizeScope(scope = {}) {
 export function truncateDiff(diffText, maxBytes = TOUR_LIMITS.diffBytes) {
   const source = typeof diffText === "string" ? diffText : "";
   const limit = Number.isSafeInteger(maxBytes) && maxBytes > 0 ? maxBytes : TOUR_LIMITS.diffBytes;
-  const bytes = encoder.encode(source);
-  if (bytes.length <= limit) {
-    return { text: source, truncated: false, originalBytes: bytes.length, keptBytes: bytes.length };
+  let total = 0;
+  for (const char of source) total += utf8Size(char.codePointAt(0));
+  if (total <= limit) {
+    return { text: source, truncated: false, originalBytes: total, keptBytes: total };
   }
-  // Cut at byte limit and step back to the nearest UTF-8 boundary, then nearest newline if close.
-  let cut = limit;
-  while (cut > 0 && (bytes[cut] & 0xc0) === 0x80) cut--;
-  const newlineWindow = Math.max(0, cut - 1024);
-  for (let i = cut - 1; i >= newlineWindow; i--) {
-    if (bytes[i] === 0x0a) { cut = i + 1; break; }
+  // Keep whole characters up to the byte limit, then back up to the nearest newline if close.
+  let kept = 0, index = 0, newlineBytes = -1, newlineIndex = -1;
+  for (const char of source) {
+    const size = utf8Size(char.codePointAt(0));
+    if (kept + size > limit) break;
+    kept += size; index += char.length;
+    if (char === "\n") { newlineBytes = kept; newlineIndex = index; }
   }
-  const sliced = decoder.decode(bytes.subarray(0, cut));
-  return { text: sliced, truncated: true, originalBytes: bytes.length, keptBytes: cut };
+  if (newlineBytes >= 0 && kept - newlineBytes <= 1023) { kept = newlineBytes; index = newlineIndex; }
+  return { text: source.slice(0, index), truncated: true, originalBytes: total, keptBytes: kept };
 }
 
 function unquoteGitPath(raw) {

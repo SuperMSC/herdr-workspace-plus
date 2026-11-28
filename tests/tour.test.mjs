@@ -116,6 +116,16 @@ test("JSON validation enforces schema, required fields, line bounds, and stop ce
   assert.equal(validateTourPlan({ title: "Too many", stops: makeStops(TOUR_LIMITS.maxStops + 1) }, { depth: "deep" }).stops.length, TOUR_LIMITS.maxStops);
 });
 
+test("tour model loads and truncates without TextEncoder, which Herdr's mod runtime lacks", () => {
+  const modelUrl = new URL("../mods/files-plus/tour-model.js", import.meta.url).href;
+  const script = `delete globalThis.TextEncoder; delete globalThis.TextDecoder;
+    const { truncateDiff } = await import(${JSON.stringify(modelUrl)});
+    const result = truncateDiff("中😀\\nend", 6);
+    process.stdout.write(JSON.stringify(result));`;
+  const output = execFileSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
+  assert.deepEqual(JSON.parse(output), { text: "中", truncated: true, originalBytes: 11, keptBytes: 3 });
+});
+
 test("diff truncation respects byte limits without splitting UTF-8 characters and parses hunks", () => {
   const short = "diff --git a/a.js b/a.js\n@@ -1,1 +1,2 @@\n line1\n+line2\n";
   const unchanged = truncateDiff(short, 1024);
