@@ -63,6 +63,9 @@ export default class ProjectSpaces extends View {
     this.queryText = ""; this.projectFilter = "all";
     this.queryInput = InputState.new({ placeholder: this.unifiedView ? "Search projects, tasks or folders…" : "Search projects, folders or branches…" });
     this.queryInput.on("change", (_event, cx) => { this.queryText = this.queryInput.value(); cx.notify(); });
+    // The unified sidebar keeps search behind a toolbar icon; an empty field folds away on blur.
+    this.searchOpen = false;
+    this.queryInput.on("blur", (_event, cx) => { if (this.unifiedView && !String(this.queryText || "").trim()) { this.searchOpen = false; cx.notify(); } });
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
     this.checked = {};
     this.unsure = new Set();

@@ -329,6 +329,7 @@ export default class UnifiedSidebar {
     };
     const viewControl = normalButton("unified-view", div().child(view === "status" ? "Status" : "Projects"), null).accessibility_label("Workspace view").child(svg(chrome("chevron-down")).size(10));
     const filterControl = normalButton("unified-filter", div().child("Filter"), null).accessibility_label("Filter workspaces and tasks").when(frame.filter !== "all", el => el.text_color(t.accent)).child(svg(chrome("chevron-down")).size(10));
+    const searching = Boolean(owner.searchOpen || String(frame.query || "").trim());
     const allMode = this.foldMode === "collapse" ? "expand" : "collapse";
     const railRows = collapsed ? rows.filter(row => row.target && row.kind !== "record") : [], focus = this.snapshots(frame).focus;
     const selectable = row => !row.target.disabled;
@@ -342,18 +343,22 @@ export default class UnifiedSidebar {
         .child(iconButton("unified-expand-sidebar", chrome("panel-left"), "Expand sidebar", () => owner.expandSidebar()).size(28).rounded(7))
         .child(iconButton("unified-new-space", chrome("plus"), "New space", () => run("space.new")).size(28).rounded(7))
         .child(div().w(20).h(1).mt(3).bg(t.border))))
-      .when(!collapsed, el => el.child(v_flex().id(this.tooltipKey("unified-controls")).flex_none().px(7).pt(8).pb(5).gap(4)
-        .child(div().id("unified-search").h(28).min_w(0).flex_none().px(7).bg(t.surface).border_1().border_color(t.input).rounded(6).child(Input.new(owner.queryInput).w_full().h_full()))
-        .child(h_flex().id("unified-toolbar").w_full().min_w(0).h(28).gap(3).items_center()
+      .when(!collapsed, el => el.child(v_flex().id(this.tooltipKey("unified-controls")).flex_none().px(7).pb(5).gap(4)
+        // 31px matches the pane border plus pane header beside it, so the controls share its center line.
+        .child(h_flex().id("unified-toolbar").w_full().min_w(0).h(31).gap(3).items_center()
           .child(dropdown("unified-view-menu", viewControl, [["project", "Projects"], ["status", "Status"]], view, changeView))
           .child(div().flex_1())
           .child(dropdown("unified-filter-menu", filterControl, [["all", "All"], ["active", "Active"], ["attention", "Needs attention"]], frame.filter, changeFilter))
+          .child(iconButton("unified-search-toggle", "mods/files-plus/icons/search.svg", "Search projects, tasks or folders", cx => this.toggleSearch(owner, searching, cx)).when(searching, el => el.text_color(t.accent)))
           .child(iconButton("unified-toggle-all", `mods/files-plus/icons/${allMode}-all.svg`, allMode === "expand" ? "Expand all" : "Collapse all", cx => this.foldAll(this.foldMode === "collapse" ? "expand" : "collapse", cx)))
           .child(iconButton("unified-new-space", chrome("plus"), "New space", () => run("space.new")))
           .child(iconButton("unified-settings", "mods/files-plus/icons/more.svg", "Workspace actions", () => owner.viewMenu())))
         .when(frame.filter !== "all", el => el.child(h_flex().id("unified-filter-chip").min_w(0).h(22).px(5).gap(4).items_center().text_size(TYPE.xs).text_color(t.accent)
           .child(div().truncate().child(frame.filter === "active" ? "Active" : "Needs attention"))
-          .child(iconButton("unified-clear-filter", chrome("x"), "Clear filter", cx => changeFilter("all", cx)))))))
+          .child(iconButton("unified-clear-filter", chrome("x"), "Clear filter", cx => changeFilter("all", cx)))))
+        .when(searching, el => el.child(div().id("unified-search").h(28).min_w(0).flex_none().px(7).bg(t.surface).border_1().border_color(t.input).rounded(5)
+          .on_key_down((event, cx) => { if (String(event.key || "").toLowerCase() === "escape") { cx.stop_propagation(); this.closeSearch(owner, cx); } })
+          .child(Input.new(owner.queryInput).w_full().h_full())))))
       .child(v_flex().id("unified-sidebar-rows").flex_1().min_h(0).min_w(0).px(collapsed ? 2 : 6).gap(ROW_GAP).overflow_y_scrollbar()
         .on_mouse_up("left", (_event, cx) => { if (owner.drag) { owner.drag = owner.over = null; cx.notify(); } }).children(body)
         .when(!rows.length && !collapsed, el => el.child(div().px(8).py(12).text_size(TYPE.sm).text_color(t.dim).child(this.result ? "No matching workspaces or agents" : "Preparing workspace…")))
@@ -366,6 +371,14 @@ export default class UnifiedSidebar {
         .child(iconButton("unified-next", chrome("chevron-right"), "Next page", cx => { this.page++; this.cacheKey = null; cx.notify(); }, this.page + 1 >= result.pages))))
       .when(Boolean(this.error), el => el.child(div().px(8).py(5).max_h(70).overflow_y_scrollbar().text_size(TYPE.xs).text_color(t.ansi1).child(this.error)))
       .when(Boolean(result.warnings?.length) && !collapsed, el => el.child(div().px(8).py(5).max_h(60).overflow_y_scrollbar().text_size(TYPE.xs).text_color(t.dim).child(result.warnings.join("\n"))));
+  }
+  toggleSearch(owner, searching, cx) {
+    if (searching && !String(owner.queryText || "").trim()) { owner.searchOpen = false; cx.notify(); return; }
+    owner.searchOpen = true; cx.notify();
+    cx.timer.after(0, () => { if (!this.closed && owner.searchOpen) owner.queryInput?.focus?.(); });
+  }
+  closeSearch(owner, cx) {
+    owner.queryInput?.set_value?.(""); owner.queryText = ""; owner.searchOpen = false; this.page = 0; this.cacheKey = null; this.handle?.focus?.(); cx.notify();
   }
   close() { this.closed = true; this.handle?.release?.(); }
 }

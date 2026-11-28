@@ -34,7 +34,7 @@ export default class WorkspaceBrowser {
     this.children = next; this.main = next.values().next().value;
     this.main.workspaceTitle = this.roots.length > 1 ? "Workspace" : this.roots[0].name;
     this.main.onWorkspaceManage = cx => this.manage(cx);
-    this.main.onWorkspaceSearch = cx => this.search(cx);
+    this.main.onWorkspaceSearch = (cx, query) => this.search(cx, query);
     this.main.onWorkspaceFold = cx => this.fold(cx);
     this.main.onWorkspaceFoldState = () => this.foldState();
     this.applyPaused(cx);
@@ -51,10 +51,10 @@ export default class WorkspaceBrowser {
   manage() {
     openOverlay({ mod: "files-plus", kind: "dialog", width: 620, height: 460, props: { role: "workspace-roots", context: { ...this.context } } });
   }
-  search() {
+  search(_cx, query = "") {
     const viewport = globalThis.window.viewport_size(), zoom = settings().zoom || 1;
     openOverlay({ mod: "files-plus", kind: "dialog", width: Math.min(1050, viewport.width / zoom * .92), height: Math.min(800, viewport.height / zoom * .88),
-      props: { role: "search", root: this.roots[0]?.path, on: this.context.on ?? null, roots: this.roots.map(root => ({ root: root.path, name: root.name, on: this.context.on ?? null })) } });
+      props: { role: "search", root: this.roots[0]?.path, on: this.context.on ?? null, roots: this.roots.map(root => ({ root: root.path, name: root.name, on: this.context.on ?? null })), ...(query ? { query } : {}) } });
   }
   foldState() {
     const states = [...this.children.values()].map(browser => { browser.mode = this.main.mode; return browser.foldState(true); });

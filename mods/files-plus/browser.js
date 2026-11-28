@@ -49,6 +49,7 @@ export default class Browser {
     this.filterInput = InputState.new({ placeholder: "Filter files…" });
     this.filterInput.on("change", (_event, cx) => { this.filterQuery = String(this.filterInput.value()).slice(0, 300); this.filterOpen = this.filterFocused || Boolean(this.filterQuery.trim()); cx.notify(); });
     this.filterInput.on("focus", () => { this.filterFocused = true; });
+    this.filterInput.on("submit", (_event, cx) => { if (this.root) this.search(cx, this.filterQuery); });
     this.filterInput.on("blur", (_event, cx) => { this.filterFocused = false; this.filterOpen = Boolean(this.filterQuery.trim()); cx.notify(); });
     this.lastChange = shared(CHANGE_KEY)?.revision;
     this.folderRequests = new Map();
@@ -162,10 +163,12 @@ export default class Browser {
     cx.notify();
   }
 
-  search(cx) {
-    if (this.onWorkspaceSearch) return this.onWorkspaceSearch(cx);
+  /** Content search opens as a dialog; a filter query carries over as its first search. */
+  search(cx, query = "") {
+    query = String(query || "").trim().slice(0, 300);
+    if (this.onWorkspaceSearch) return this.onWorkspaceSearch(cx, query);
     const viewport = globalThis.window.viewport_size(), zoom = settings().zoom || 1;
-    openOverlay({ mod: "files-plus", kind: "dialog", width: Math.min(1050, viewport.width / zoom * 0.92), height: Math.min(800, viewport.height / zoom * 0.88), props: { role: "search", root: this.root, on: this.on } });
+    openOverlay({ mod: "files-plus", kind: "dialog", width: Math.min(1050, viewport.width / zoom * 0.92), height: Math.min(800, viewport.height / zoom * 0.88), props: { role: "search", root: this.root, on: this.on, ...(query ? { query } : {}) } });
   }
 
   menu(relative, dir, cx, preferences = false) {
@@ -372,6 +375,12 @@ export default class Browser {
       .child(svg(`mods/files-plus/icons/${icon}.svg`).size(13).flex_none());
   }
 
+  // The search icon toggles the inline filter, like the sidebar's; an active query keeps it shown.
+  toggleFilter(cx) {
+    if (this.filterOpen && !this.filterQuery.trim()) { this.filterOpen = false; this.filterFocused = false; this.handle.focus(); cx.notify(); return; }
+    this.openFilter(cx);
+  }
+
   openFilter(cx) {
     this.filterOpen = true; cx.notify();
     cx.timer.after(0, () => { if (!this.disposed && this.filterOpen) this.filterInput?.focus?.(); });
@@ -379,7 +388,9 @@ export default class Browser {
 
   filterKey(event, cx) {
     const key = String(event.key || "").toLowerCase(), modifiers = event.modifiers || {};
-    if (key === "f" && (modifiers.platform || modifiers.control) && !modifiers.alt && !modifiers.shift) {
+    if (key === "f" && (modifiers.platform || modifiers.control) && !modifiers.alt && modifiers.shift) {
+      cx.stop_propagation(); if (this.root) this.search(cx, this.filterQuery);
+    } else if (key === "f" && (modifiers.platform || modifiers.control) && !modifiers.alt) {
       cx.stop_propagation(); this.openFilter(cx);
     } else if (key === "escape" && (this.filterOpen || this.filterQuery)) {
       cx.stop_propagation(); this.filterQuery = ""; this.filterInput.set_value(""); this.filterOpen = false; this.filterFocused = false; this.handle.focus(); cx.notify();
@@ -437,13 +448,12 @@ export default class Browser {
       .on_key_down((event, cx) => this.filterKey(event, cx))
       .on_size_change((size, cx) => { if (Math.abs(this.width - size.width) > 1) { this.width = size.width; cx.notify(); } })
       // The root shares the toolbar; only a deeper path or an open filter adds another row.
-      .child(v_flex().id("files-header").flex_none().px(8).pt(5).pb(7).gap(4)
+      .child(v_flex().id("files-header").flex_none().px(8).pt(2).pb(2).gap(4)
         .child(h_flex().h(26).gap(3).items_center()
           .child(this.modePicker(t))
           .child((fold => iconButton("files-fold-all", fold.open ? "collapse-all" : "expand-all", this.expanding ? "Expanding folders…" : fold.open ? "Collapse all folders" : this.mode === "tree" ? "Expand folders (4 levels; skips node_modules, .git and build folders)" : "Expand all groups", (_e, cx) => this.foldAll(cx), t, false, !fold.usable || this.expanding))(this.foldState()))
           .when(Boolean(this.onWorkspaceManage), el => el.child(iconButton("files-workspace-folders", "folder-plus", "Workspace folders", (_e, cx) => this.onWorkspaceManage(cx), t, false, !this.root)))
-          .child(iconButton("files-filter", "filter", "Filter files (Cmd+F)", (_e, cx) => this.openFilter(cx), t, Boolean(this.filterOpen || this.filterQuery.trim()), !this.root))
-          .child(iconButton("files-search", "search", "Search project", (_e, cx) => this.search(cx), t, false, !this.root))
+          .child(iconButton("files-search", "search", "Filter files (Cmd+F)", (_e, cx) => this.toggleFilter(cx), t, Boolean(this.filterOpen || this.filterQuery.trim()), !this.root))
           .child(iconButton("files-plus-root-menu", "more", "File actions", (_e, cx) => this.menu(this.file ?? this.browseFolder, !this.file, cx, true), t)))
         .when(Boolean(crumbPath), el => el.child(h_flex().id("files-breadcrumbs").h(20).flex_none().gap(4).min_w(0).overflow_hidden().items_center()
           // Each crumb is as wide as its name, up to an even share of the row; longer names truncate.
@@ -454,8 +464,12 @@ export default class Browser {
               .when(crumb.dir, el => el.cursor_pointer().hover(s => s.text_color(t.accent))).on_click((_e, cx) => { if (crumb.dir) this.navigate(crumb.path, cx); }).child(crumb.label))))
           .child(div().flex_1())
           .when(Boolean(this.file), el => el.child(iconButton("files-pin-current", "pin", library.pinned.includes(this.file) ? "Unpin file" : "Pin file", (_e, cx) => { this.updateLibrary("pin", this.file); cx.notify(); }, t, library.pinned.includes(this.file))))))
-        .when(Boolean(this.filterOpen || this.filterQuery.trim()), el => el.child(div().id("files-local-filter").h(28).px(7).min_w(0).flex_none().rounded(5).border_1().border_color(t.input || t.border).bg(t.surface)
-          .tooltip("Filter the current tree. Search project searches all folders.").child(Input.new(this.filterInput).w_full().h_full().text_size(TYPE.md)))))
+        .when(Boolean(this.filterOpen || this.filterQuery.trim()), el => el.child(h_flex().id("files-local-filter").h(28).pl(7).pr(2).gap(2).min_w(0).flex_none().items_center().rounded(5).border_1().border_color(t.input || t.border).bg(t.surface)
+          .child(div().flex_1().min_w(0).h_full().tooltip("Filter the current tree. Enter searches file contents.").child(Input.new(this.filterInput).w_full().h_full().text_size(TYPE.md)))
+          // Mouse down, not click: an empty field folds on blur before a click would land.
+          .child(div().id("files-search-contents").h(22).px(5).flex_none().flex().items_center().rounded(4).cursor_pointer().text_size(TYPE.xs).text_color(t.dim)
+            .hover(el => el.bg(t.hover).text_color(t.foreground)).tooltip("Search in files (Enter, Cmd+Shift+F)").accessibility_label("Search in files")
+            .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.search(cx, this.filterQuery); }).child("In files ↗")))))
       .child(div().id("files-header-divider").h(1).flex_none().mx(8).bg(t.border))
       .child(h_flex().id("files-content").flex_1().min_h(0).min_w(0).items_stretch().overflow_hidden()
         .child(tree));

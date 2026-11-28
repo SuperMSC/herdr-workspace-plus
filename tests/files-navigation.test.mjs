@@ -239,8 +239,10 @@ test("the compact toolbar keeps keyboard mode changes, exact remote context and 
   f.browser.filterInput.set_value("before-switch"); f.browser.filterInput.events.change({}, f.cx);
   f.switchTo({ cwd: "/remote-project", on: "server", space: "remote" }); f.render(); await f.flush(); tree = f.render();
   assert.equal(f.browser.filterQuery, ""); assert(!find(tree, "files-breadcrumbs")); assert.match(find(tree, "files-mode-picker").attrs.tooltip, /@server\n\/remote-project/);
-  find(tree, "files-search").events.on_click({}, f.cx);
+  f.browser.search(f.cx);
   assert.deepEqual(f.overlays.at(-1).props, { role: "search", root: "/remote-project", on: "server" });
+  f.browser.search(f.cx, "  needle ");
+  assert.deepEqual(f.overlays.at(-1).props, { role: "search", root: "/remote-project", on: "server", query: "needle" });
   f.browser.mode = "tree"; const entry = f.browser.visibleEntries()[0];
   assert.equal(f.browser.row(entry, {}).attrs.h, 28);
   f.state["project-spaces.density.v1"] = "compact"; f.render(); assert.equal(f.browser.row(entry, {}).attrs.h, 26);
@@ -252,11 +254,14 @@ test('Files merges the root into its view picker and keeps one divider and deepe
 });
 
 test('local filter opens from its icon or Cmd+F and closes on Escape or empty blur without hiding an active query',async()=>{
- const f=harness();await f.flush();assert(!find(f.render(),'files-local-filter'));find(f.render(),'files-filter').events.on_click({},f.cx);assert(find(f.render(),'files-local-filter'));await f.flush();assert.equal(f.browser.filterInput.focused,true);
+ const f=harness();await f.flush();assert(!find(f.render(),'files-local-filter'));assert(!find(f.render(),'files-filter'));find(f.render(),'files-search').events.on_click({},f.cx);assert(find(f.render(),'files-local-filter'));await f.flush();assert.equal(f.browser.filterInput.focused,true);
  f.browser.filterInput.set_value('src');f.browser.filterInput.events.change({},f.cx);f.browser.filterInput.events.blur({},f.cx);assert(find(f.render(),'files-local-filter'));assert.equal(f.browser.filterQuery,'src');
  f.render().events.on_key_down({key:'escape'},f.cx);assert.equal(f.browser.filterQuery,'');assert(!find(f.render(),'files-local-filter'));
  f.render().events.on_key_down({key:'f',modifiers:{platform:true}},f.cx);await f.flush();assert(find(f.render(),'files-local-filter'));f.browser.filterInput.set_value('');f.browser.filterInput.events.change({},f.cx);assert(find(f.render(),'files-local-filter'));f.browser.filterInput.events.blur({},f.cx);assert(!find(f.render(),'files-local-filter'));
- f.render().events.on_key_down({key:'f',modifiers:{platform:true,shift:true}},f.cx);assert(!find(f.render(),'files-local-filter'));find(f.render(),'files-search').events.on_click({},f.cx);assert.equal(f.overlays.at(-1).props.role,'search');
+ find(f.render(),'files-search').events.on_click({},f.cx);assert(find(f.render(),'files-local-filter'));find(f.render(),'files-search').events.on_click({},f.cx);assert(!find(f.render(),'files-local-filter'));
+ const before=f.overlays.length;f.render().events.on_key_down({key:'f',modifiers:{platform:true,shift:true}},f.cx);assert(!find(f.render(),'files-local-filter'));assert.equal(f.overlays.length,before+1);assert.equal(f.overlays.at(-1).props.role,'search');assert(!('query' in f.overlays.at(-1).props));
+ f.browser.openFilter(f.cx);f.browser.filterInput.set_value('needle');f.browser.filterInput.events.change({},f.cx);find(f.render(),'files-search-contents').events.on_mouse_down({},f.cx);assert.equal(f.overlays.at(-1).props.query,'needle');
+ f.browser.filterInput.events.submit?.({},f.cx);assert.equal(f.overlays.at(-1).props.query,'needle');
 });
 
 test('a pending filter focus is cancelled when its browser closes',async()=>{

@@ -16,11 +16,12 @@ export default class Search {
     this.roots = (Array.isArray(props.roots) && props.roots.length ? props.roots : [{ root: this.root, on: this.on }]).slice(0, 8).filter(source => typeof source.root === 'string' && source.root && !/[\x00-\x1f\x7f]/.test(source.root)).map(source => ({ ...source, on: Object.hasOwn(source, 'on') ? source.on : this.on }));
     if (this.roots.length) { this.root = this.roots[0].root; this.on = this.roots[0].on ?? null; }
     this.mode = 'content'; this.options = { caseSensitive: false, wholeWord: false, regex: false, hidden: false };
-    this.query = InputState.new({ placeholder: 'Search project…' }); this.include = InputState.new({ placeholder: 'Include: *.js, src/**' }); this.exclude = InputState.new({ placeholder: 'Exclude: vendor/**, *.lock' });
+    const initial = typeof props.query === 'string' ? props.query.slice(0, 300) : '';
+    this.query = InputState.new({ placeholder: 'Search project…', ...(initial ? { value: initial } : {}) }); this.include = InputState.new({ placeholder: 'Include: *.js, src/**' }); this.exclude = InputState.new({ placeholder: 'Exclude: vendor/**, *.lock' });
     this.preview = new Preview(); this.matches = []; this.collapsed = new Set(); this.revision = 0;
     for (const input of [this.query, this.include, this.exclude]) { input.on('change', (_e, cx) => this.schedule(cx)); input.on('submit', (_e, cx) => this.run(cx)); }
     if (!checking()) this.refreshTimer = cx.timer.every(10000, cx => this.preview.refresh(cx));
-    cx.timer.after(0, () => { if (!this.disposed) this.query.focus(); });
+    cx.timer.after(0, cx => { if (this.disposed) return; this.query.focus(); if (initial) this.run(cx); });
   }
   schedule(cx) {
     const revision = ++this.revision; this.loading = false;

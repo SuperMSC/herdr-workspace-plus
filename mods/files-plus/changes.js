@@ -413,7 +413,7 @@ export default class Changes {
       const visible = this.listMode === "tree" ? fileTree(group, this.collapsed) : group;
       rows.push(...visible.map(file => this.fileRow(file, t)));
     }
-    return v_flex().id("changes-list").flex_1().min_h(0).overflow_y_scrollbar().p(5).border_b(1).border_color(t.border).pr(16).children(rows)
+    return v_flex().id("changes-list").flex_1().min_h(0).overflow_y_scrollbar().p(5).pr(16).children(rows)
       .when(!files.length, e => e.child(div().px(8).py(5).text_color(t.dim).child(this.error || (this.page === "history" ? this.commitLoading ? "Loading commit files…" : this.selectedCommit ? "No file changes in this commit" : "Select a commit" : this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder"))));
   }
 
@@ -469,9 +469,9 @@ export default class Changes {
     return v_flex().flex_none()
       .when(Boolean(this.note || this.error), e => e.child(div().px(10).py(5).text_size(TYPE.sm).text_color(t.ansi1).child(this.note || this.error)))
       .when(this.page === "changes", e => e
-        .child(h_flex().flex_none().p(8).gap(6).border_t(1).border_color(t.border)
-          .child(div().id("commit-message").flex_1().min_w(0).h(32).px(8).flex().items_center().rounded(7).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.input).h_full().text_size(TYPE.md).text_color(t.foreground)))
-          .child(div().id("commit").h(32).px(10).flex_none().flex().items_center().rounded(7).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(TYPE.sm).tooltip(this.on || window()?.platform !== "macos" ? "Index actions and commits require local macOS." : "Commit uses staged changes. Right-click a file to stage or unstage.").when(enabled, e => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy ? "Committing…" : "Commit Staged"))));
+        .child(h_flex().flex_none().p(8).gap(6)
+          .child(div().id("commit-message").flex_1().min_w(0).h(28).px(7).flex().items_center().rounded(5).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.input).h_full().text_size(TYPE.md).text_color(t.foreground)))
+          .child(div().id("commit").h(28).px(8).flex_none().flex().items_center().rounded(5).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(TYPE.sm).tooltip(this.on || window()?.platform !== "macos" ? "Index actions and commits require local macOS." : "Commit uses staged changes. Right-click a file to stage or unstage.").when(enabled, e => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy ? "Committing…" : "Commit Staged"))));
   }
 
   headerItems(kind) {
