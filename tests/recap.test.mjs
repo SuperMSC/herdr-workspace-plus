@@ -1,0 +1,479 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { uiFunction } from "./helpers/ui-function.mjs";
+import * as model from "../mods/sessions-plus/recap-model.js";
+import { launcherRows } from "../mods/sessions-plus/launcher-model.js";
+import { TYPE } from "../mods/sessions-plus/type-scale.js";
+
+function element() {
+  const value = { nodes: [], attributes: {}, events: {} };
+  const proxy = new Proxy(value, {
+    get(target, name) {
+      if (name === "child" || name === "trigger" || name === "content") {
+        return child => { target.nodes.push(child); return proxy; };
+      }
+      if (name === "children") {
+        return list => { for (const child of list) target.nodes.push(child); return proxy; };
+      }
+      if (name === "when") return (condition, callback) => condition ? callback(proxy) : proxy;
+      if (name === "hover") return callback => { callback(element()); return proxy; };
+      if (name.startsWith("on_")) return (...args) => { target.events[name] = args.at(-1); return proxy; };
+      if (name in target) return target[name];
+      return argument => { target.attributes[name] = argument; return proxy; };
+    },
+  });
+  return proxy;
+}
+
+const Popover = { new: id => element().id(id) };
+const descendants = node => !node || typeof node !== "object" ? [] : [node, ...(node.nodes ?? []).flatMap(descendants)];
+const find = (tree, id) => descendants(tree).find(node => node.attributes?.id === id);
+const text = node => typeof node === "string" ? node : (node?.nodes ?? []).map(text).join(" ");
+
+function recapFixture({
+  agentsList = [],
+  terminalsList = [],
+  spacesList = [],
+  privacy = false,
+  isChecking = false,
+  hcImpl = async () => ({ code: 0, stdout: "", stderr: "" }),
+} = {}) {
+  const state = { agentsList, terminalsList, spacesList, privacy, isChecking };
+  const hcCalls = [];
+  const runCalls = [];
+  const closedOverlays = [];
+  const inputs = new Map();
+  const timers = { every: [] };
+  const tasks = [];
+  let handleFocused = true;
+  let scrolledTo = null;
+  let stopped = 0;
+
+  const cx = {
+    notify() {},
+    stop_propagation() { stopped++; },
+    focus_handle: () => ({
+      focus() { handleFocused = true; },
+      is_focused() { return handleFocused; },
+    }),
+    timer: {
+      every(ms, fn) {
+        const handle = { ms, fn };
+        timers.every.push(handle);
+        return handle;
+      },
+    },
+    spawn(fn) {
+      const promise = Promise.resolve().then(() => fn(cx));
+      tasks.push(promise);
+      return promise;
+    },
+  };
+
+  let inputCounter = 0;
+  const InputState = {
+    new(options = {}) {
+      let value = options.value || "";
+      let released = false;
+      const events = {};
+      const id = ++inputCounter;
+      const input = {
+        id,
+        value: () => value,
+        set_value(next) { value = next; },
+        on(name, fn) { events[name] = fn; },
+        focus() { handleFocused = false; },
+        release() { released = true; },
+        isReleased: () => released,
+        type(next) { value = next; events.change?.({}, cx); },
+        submit() { events.submit?.({}, cx); },
+      };
+      inputs.set(id, input);
+      return input;
+    },
+  };
+
+  const deps = {
+    TYPE,
+    ...model,
+    div: element,
+    svg: element,
+    image: element,
+    h_flex: element,
+    v_flex: element,
+    Input: { new: input => element().id(`input-${input.id}`) },
+    InputState,
+    ScrollHandle: { new: () => ({ scroll_to_item(index) { scrolledTo = index; } }) },
+    agents: () => state.agentsList,
+    terminals: () => state.terminalsList,
+    spaces: () => state.spacesList,
+    hc: async args => {
+      hcCalls.push(args);
+      return hcImpl(args);
+    },
+    theme: () => ({
+      surface: "surface", raised: "raised", background: "bg", hover: "hover", selected: "selected",
+      border: "border", input: "input", foreground: "fg", muted: "muted", dim: "dim",
+      accent: "accent", solid: "solid", solid_foreground: "solid_fg",
+      blocked: "blocked", working: "working", done: "done", idle: "idle", ansi1: "red",
+    }),
+    run: (...args) => runCalls.push(args),
+    closeOverlay: id => closedOverlays.push(id),
+    checking: () => state.isChecking,
+    privacyEnabled: () => state.privacy,
+  };
+
+  const source = readFileSync(new URL("../mods/sessions-plus/recap.js", import.meta.url), "utf8")
+    .replace(/^import[\s\S]*?;\n/gm, "")
+    .replace("export default class", "return class");
+  const Recap = uiFunction(...Object.keys(deps), source)(...Object.values(deps));
+  const view = new Recap();
+  view.init({ overlay: "recap-overlay" }, cx);
+
+  return {
+    view,
+    state,
+    cx,
+    hcCalls,
+    runCalls,
+    closedOverlays,
+    inputs,
+    timers,
+    setHandleFocused(v) { handleFocused = v; },
+    getScrolledTo: () => scrolledTo,
+    getStopped: () => stopped,
+    render: () => view.render(cx),
+    async settle() {
+      while (tasks.length) {
+        const batch = tasks.splice(0);
+        await Promise.all(batch);
+      }
+    },
+  };
+}
+
+test("buildRecapGroups groups agents by Needs you / Working / Done / Idle and sorts by pinned then seq", () => {
+  const now = 1_800_000_000_000;
+  const result = model.buildRecapGroups({
+    now,
+    spaces: [
+      {
+        id: "s1",
+        name: "Alpha",
+        tabs: [
+          { id: "tab1", name: "API", changed_at: now - 125_000, working_since: now - 420_000 },
+          { id: "tab2", name: "UI", changed_at: now - 3_900_000 },
+        ],
+      },
+    ],
+    terminals: [
+      { address: "t-idle", state: "live", created_ms: now - 30_000 },
+      { address: "t-work", state: "live", created_ms: now - 600_000 },
+      { address: "t-block-1", state: "live", created_ms: now - 200_000 },
+      { address: "t-block-2", state: "live", created_ms: now - 100_000 },
+      { address: "t-done", state: "live", created_ms: now - 90_000 },
+      { address: "t-dead", state: "finished", created_ms: now - 500_000 },
+    ],
+    agents: [
+      { address: "t-idle", title: "Shell agent", space: "s1", space_name: "Alpha", tab_name: "Alpha", status: "idle", seq: 1 },
+      { address: "t-work", title: "Refactor", space: "s1", tab: "tab1", space_name: "Alpha", tab_name: "API", status: "working", seq: 3 },
+      { address: "t-block-1", title: "Approve PR", space: "s1", tab: "tab2", space_name: "Alpha", tab_name: "UI", status: "blocked", seq: 2, pinned: false },
+      { address: "t-block-2", title: "Pinned ask", space: "s1", space_name: "Alpha", status: "blocked", seq: 1, pinned: true },
+      { address: "t-done", title: "Tests passed", space: "s1", space_name: "Alpha", status: "done", seq: 5 },
+      { address: "t-dead", title: "Exited", space: "s1", space_name: "Alpha", status: "blocked", seq: 99 },
+    ],
+  });
+
+  assert.deepEqual(result.groups.map(g => [g.status, g.label]), [
+    ["blocked", "Needs you"],
+    ["working", "Working"],
+    ["done", "Done"],
+    ["idle", "Idle"],
+  ]);
+  assert.deepEqual(result.items.map(item => item.address), [
+    "t-block-2",
+    "t-block-1",
+    "t-work",
+    "t-done",
+    "t-idle",
+  ]);
+  assert.equal(result.counts.total, 5);
+  assert.equal(result.counts.blocked, 2);
+
+  const working = result.items.find(item => item.address === "t-work");
+  assert.equal(working.location, "Alpha / API");
+  assert.equal(working.durationLabel, "for 7m");
+  assert.equal(working.canReply, false);
+
+  const blocked1 = result.items.find(item => item.address === "t-block-1");
+  assert.equal(blocked1.durationLabel, "1h 5m");
+  assert.equal(blocked1.canReply, true);
+
+  const idle = result.items.find(item => item.address === "t-idle");
+  assert.equal(idle.location, "Alpha");
+  assert.equal(idle.durationLabel, "30s");
+  assert.equal(idle.canReply, false);
+});
+
+test("extractRecentLines strips ANSI/control characters, skips blank lines, and truncates lines and count", () => {
+  const longLine = "x".repeat(200);
+  const raw = [
+    "\x1b]0;Window Title\x07line 1",
+    "\x1b[32mline 2\x1b[0m",
+    "   ",
+    "line 3\r",
+    "line 4\twith\x07bell",
+    "line 5",
+    longLine,
+    "",
+  ].join("\n");
+
+  const lines = model.extractRecentLines(raw, { maxLines: 4, maxLineLength: 40 });
+  assert.equal(lines.length, 4);
+  assert.equal(lines[0], "line 3");
+  assert.equal(lines[1], "line 4\twithbell");
+  assert.equal(lines[2], "line 5");
+  assert.equal(lines[3].length, 40);
+  assert.ok(lines[3].endsWith("…"));
+
+  // Clamp maxLines within 3..5
+  assert.equal(model.extractRecentLines("a\nb\nc\nd\ne\nf", { maxLines: 1 }).length, 3);
+  assert.equal(model.extractRecentLines("a\nb\nc\nd\ne\nf", { maxLines: 10 }).length, 5);
+  assert.deepEqual(model.visibleSnippet(lines, true), []);
+});
+
+test("buildReplyArgs and readScreenArgs construct exact hc commands and reject invalid inputs", () => {
+  assert.deepEqual(model.readScreenArgs("t1"), ["read", "--lines", "0", "t1"]);
+  assert.deepEqual(model.readScreenArgs("remote/t2"), ["read", "--lines", "0", "remote/t2"]);
+  assert.throws(() => model.readScreenArgs("bad address"), /valid terminal address/);
+
+  assert.deepEqual(model.buildReplyArgs("t1", "  yes, proceed  "), [
+    "send", "--json", "--force", "t1", "yes, proceed",
+  ]);
+  assert.throws(() => model.buildReplyArgs("t1", "   \n  "), /Enter a reply/);
+  assert.throws(() => model.buildReplyArgs("t1", "a".repeat(4001)), /at most 4000/);
+});
+
+test("Recap UI shows inline reply (h28 rounded5) only for blocked agents and sends with exact hc args", async () => {
+  const f = recapFixture({
+    agentsList: [
+      { address: "t-blocked", title: "Need approval", space_name: "Repo", tab_name: "PR", status: "blocked", seq: 2 },
+      { address: "t-working", title: "Running tests", space_name: "Repo", tab_name: "CI", status: "working", seq: 1 },
+      { address: "t-done", title: "Finished", space_name: "Repo", tab_name: "Docs", status: "done", seq: 1 },
+      { address: "t-idle", title: "Waiting", space_name: "Repo", tab_name: "Main", status: "idle", seq: 1 },
+    ],
+    terminalsList: [
+      { address: "t-blocked", state: "live", created_ms: 100 },
+      { address: "t-working", state: "live", created_ms: 200 },
+      { address: "t-done", state: "live", created_ms: 300 },
+      { address: "t-idle", state: "live", created_ms: 400 },
+    ],
+    hcImpl: async args => {
+      if (args[0] === "read") return { code: 0, stdout: "line A\nline B\nProceed? [y/n]\n", stderr: "" };
+      if (args[0] === "send") return { code: 0, stdout: JSON.stringify({ ok: true, turn: 1 }), stderr: "" };
+      return { code: 1, stdout: "", stderr: "unexpected" };
+    },
+  });
+
+  await f.settle();
+  const tree = f.render();
+
+  // Screen read only requested current screen (--lines 0)
+  assert.deepEqual(
+    f.hcCalls.filter(args => args[0] === "read"),
+    [
+      ["read", "--lines", "0", "t-blocked"],
+      ["read", "--lines", "0", "t-working"],
+      ["read", "--lines", "0", "t-done"],
+      ["read", "--lines", "0", "t-idle"],
+    ]
+  );
+
+  // Only blocked agent has inline reply input (h=28, rounded=5) and Send button
+  const inputBox = find(tree, "recap-input-box-t-blocked");
+  assert.ok(inputBox);
+  assert.equal(inputBox.attributes.h, 28);
+  assert.equal(inputBox.attributes.rounded, 5);
+  assert.ok(find(tree, "recap-send-t-blocked"));
+
+  for (const addr of ["t-working", "t-done", "t-idle"]) {
+    assert.equal(find(tree, `recap-reply-${addr}`), undefined, `${addr} must not show inline reply`);
+    assert.equal(find(tree, `recap-send-${addr}`), undefined, `${addr} must not show Send`);
+  }
+
+  // Recent terminal lines rendered
+  assert.match(text(find(tree, "recap-snippet-t-blocked")), /Proceed\? \[y\/n\]/);
+
+  // Type reply and click Send
+  const blockedInput = f.view.inputs.get("t-blocked");
+  blockedInput.type("y");
+  f.hcCalls.length = 0;
+  find(tree, "recap-send-t-blocked").events.on_click({}, f.cx);
+  await f.settle();
+
+  const sendCalls = f.hcCalls.filter(args => args[0] === "send");
+  assert.deepEqual(sendCalls, [["send", "--json", "--force", "t-blocked", "y"]]);
+  assert.equal(blockedInput.value(), "");
+  assert.match(text(find(f.render(), "recap-feedback-t-blocked")), /Sent/);
+
+  // Empty reply does not call hc send
+  f.hcCalls.length = 0;
+  find(f.render(), "recap-send-t-blocked").events.on_click({}, f.cx);
+  await f.settle();
+  assert.equal(f.hcCalls.filter(args => args[0] === "send").length, 0);
+  assert.match(text(find(f.render(), "recap-feedback-t-blocked")), /Enter a reply/);
+
+  // Status changed before send -> rejected without calling hc send
+  blockedInput.type("continue");
+  f.state.agentsList[0].status = "working";
+  f.hcCalls.length = 0;
+  f.view.sendReply({ address: "t-blocked", created: 100, canReply: true }, f.cx);
+  await f.settle();
+  assert.equal(f.hcCalls.filter(args => args[0] === "send").length, 0);
+
+  // Release inputs on close
+  f.view.close();
+  assert.equal(blockedInput.isReleased(), true);
+});
+
+test("Recap keyboard navigation supports up/down selection, Enter to focus, and Esc to close", async () => {
+  const f = recapFixture({
+    agentsList: [
+      { address: "t1", title: "First", space_name: "S1", status: "blocked", seq: 2 },
+      { address: "t2", title: "Second", space_name: "S2", status: "working", seq: 1 },
+    ],
+    terminalsList: [
+      { address: "t1", state: "live", created_ms: 10 },
+      { address: "t2", state: "live", created_ms: 20 },
+    ],
+  });
+  await f.settle();
+  const tree = f.render();
+  assert.equal(f.view.selectedAddress, "t1");
+
+  tree.events.on_key_down({ key: "down" }, f.cx);
+  assert.equal(f.view.selectedAddress, "t2");
+  assert.equal(f.getScrolledTo(), 1);
+
+  tree.events.on_key_down({ key: "up" }, f.cx);
+  assert.equal(f.view.selectedAddress, "t1");
+
+  tree.events.on_key_down({ key: "down" }, f.cx);
+  tree.events.on_key_down({ key: "enter" }, f.cx);
+  assert.deepEqual(f.closedOverlays, ["recap-overlay"]);
+  assert.deepEqual(f.runCalls, [["agent.focus", { terminal: "t2" }]]);
+
+  f.closedOverlays.length = 0;
+  tree.events.on_key_down({ key: "escape" }, f.cx);
+  assert.deepEqual(f.closedOverlays, ["recap-overlay"]);
+
+  // Focus button directly focuses that terminal
+  f.closedOverlays.length = 0;
+  f.runCalls.length = 0;
+  find(f.render(), "recap-focus-t1").events.on_click({}, f.cx);
+  assert.deepEqual(f.closedOverlays, ["recap-overlay"]);
+  assert.deepEqual(f.runCalls, [["agent.focus", { terminal: "t1" }]]);
+});
+
+test("Recap hides terminal text in Screenshot mode and skips timers during checking()", async () => {
+  const f = recapFixture({
+    privacy: true,
+    isChecking: true,
+    agentsList: [
+      { address: "t1", title: "Secret task", space_name: "Repo", status: "blocked", seq: 1 },
+    ],
+    terminalsList: [{ address: "t1", state: "live", created_ms: 1 }],
+    hcImpl: async () => ({ code: 0, stdout: "SECRET_TOKEN=12345\n", stderr: "" }),
+  });
+
+  await f.settle();
+  assert.equal(f.timers.every.length, 0);
+  assert.equal(f.hcCalls.length, 0);
+
+  // Even if snippets were previously loaded before toggling privacy, Screenshot mode hides them
+  f.view.snippets.set("t1", { lines: ["SECRET_TOKEN=12345"], error: "", updatedAt: Date.now() });
+  const tree = f.render();
+  const renderedText = text(tree);
+  assert.doesNotMatch(renderedText, /SECRET_TOKEN/);
+  assert.ok(find(tree, "recap-snippet-hidden-t1"));
+  assert.equal(find(tree, "recap-reply-t1"), undefined);
+});
+
+test("Launcher includes Recap action and footer N agents popover opens Recap dialog", () => {
+  const rows = launcherRows({ spaces: [], agents: [], terminals: [], commands: null, presets: null }, "recap");
+  assert.ok(rows.length >= 1);
+  assert.equal(rows[0].action, "recap");
+  assert.equal(rows[0].title, "Recap");
+
+  // Footer with Popover exposes Recap and Agents in the N agents menu
+  const calls = [];
+  const deps = {
+    TYPE,
+    div: element,
+    svg: element,
+    h_flex: element,
+    v_flex: element,
+    Popover,
+    checking: () => true,
+    exec: async () => ({ code: 0, stdout: "", stderr: "" }),
+    shared: () => undefined,
+    setShared: () => {},
+    spaces: () => [{ active: true, machine: null, branch: "main" }],
+    agents: () => [{ address: "t1", status: "blocked" }],
+    terminals: () => [{ address: "t1", state: "live" }],
+    panes: () => [],
+    machines: () => [],
+    theme: () => ({}),
+    run: (...args) => calls.push(["run", ...args]),
+    window: () => ({ platform: "macos", active: true }),
+    keys: () => [],
+    nextCommand: () => new Promise(() => {}),
+    openOverlay: spec => calls.push(["overlay", spec]),
+    layout: () => ({}),
+    appHome: () => "/tmp",
+    home: () => "/tmp",
+    StatusBar: class { init() {} render() { return element(); } },
+    Resources: class { init() {} render() { return element(); } },
+    Ports: class { init() {} render() { return element(); } },
+    argvIdentity: () => null,
+    liveKey: () => "",
+    NAMES: "names",
+    privacyEnabled: () => false,
+    LIVE_KEY: "live",
+    LIVE_LIMITS: { agents: 40 },
+    updateLive: () => null,
+    TERMINAL_SESSIONS_KEY: "ts",
+    AUTO_TITLES_KEY: "at",
+    AUTO_TITLES_ENABLED: "ate",
+    AUTO_TITLE_INTERVAL: 30000,
+    workspaceTerminals: () => [],
+    localLayoutReady: () => false,
+    updateTerminalSessions: () => ({ registry: {}, misses: new Map() }),
+    planAutoTitles: () => ({ actions: [], registry: {} }),
+    reconcileZen: () => {},
+    ZEN_INTERVAL: 1000,
+  };
+  const source = readFileSync(new URL("../mods/sessions-plus/footer.js", import.meta.url), "utf8")
+    .replace(/^import[\s\S]*?;\n/gm, "")
+    .replace("export default class", "return class");
+  const Footer = uiFunction(...Object.keys(deps), source)(...Object.values(deps));
+  const footer = new Footer();
+  footer.init({}, { notify() {}, spawn() {} });
+  const tree = footer.render();
+
+  assert.ok(find(tree, "workspace-agents-popover"));
+  const recapItem = find(tree, "workspace-agents-menu-recap");
+  const agentsItem = find(tree, "workspace-agents-menu-agents");
+  assert.ok(recapItem);
+  assert.ok(agentsItem);
+
+  recapItem.events.on_click({}, { notify() {} });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], "overlay");
+  assert.equal(calls[0][1].props.role, "recap");
+
+  agentsItem.events.on_click({}, { notify() {} });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1][1].props.role, "live-agents");
+});

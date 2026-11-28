@@ -37,6 +37,7 @@ export function launcherRows(snapshot, query = "") {
   for (const p of presetState(snapshot.presets).presets) rows.push({ id: `preset:${p.id}`, kind: "preset", title: p.name,
     detail: `${p.on || "local"} · ${p.root}`, presetId: p.id, revision: presetRevision(p), priority: p.favorite ? 2 : 7 });
   rows.push(...[
+    ["recap", "Recap", "All agents by status with recent terminal output and inline reply"],
     ["new-agent", "Start an agent…", "Choose a space and an installed agent"],
     ["git-overview", "Git overview", "Pending work across local repositories"],
     ["usage-stats", "Usage stats", "Tokens and estimated cost per agent, 7 days and this month"],

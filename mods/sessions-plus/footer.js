@@ -1,6 +1,6 @@
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { h_flex, v_flex, Popover } from "gpui-base";
 import { appHome, home, checking, exec, shared, setShared, spaces, agents, terminals, panes, machines, theme, run, window, keys, nextCommand, openOverlay, layout } from "herdr";
 import StatusBar from "./statusbar.js";
 import Resources from "./resources.js";
@@ -185,6 +185,7 @@ export default class Footer {
   launcherLabel() { return this.keyLabel(keys().find(item => item.action === "sessions-plus.launcher")?.keys); }
 
   showAgents() { openOverlay({ mod: "sessions-plus", kind: "dialog", width: 680, height: 560, props: { role: "live-agents" } }); }
+  showRecap() { openOverlay({ mod: "sessions-plus", kind: "dialog", width: 820, height: 640, props: { role: "recap" } }); }
 
   render() {
     const t = theme(), space = spaces().find(item => item.active), list = agents();
@@ -197,18 +198,35 @@ export default class Footer {
     const shortcut = (id, text, keyText) => h_flex().id(id).h(24).line_height("16px").gap(6).flex_none().items_center().cursor_pointer().hover(el => el.text_color(t.foreground))
       .child(div().child(text))
       .when(Boolean(keyText), el => el.child(div().id(id + "-key").text_color(t.dim).child(keyText)));
+    const hasPopover = typeof Popover !== "undefined" && typeof v_flex === "function";
+    const agentsTrigger = h_flex().id("workspace-agents").h(24).line_height("16px").gap(6).items_center().cursor_pointer().hover(el => el.text_color(t.foreground))
+      .tooltip(hasPopover ? "Agents and Recap" : "Open agents in a dialog")
+      .when(!hasPopover, el => el.on_click(() => this.showAgents()))
+      .child(blocked > 0
+        ? svg("mods/sessions-plus/warning.svg").size(13).flex_none().text_color(t.blocked)
+        : svg("mods/workspace-chrome/circle-check.svg").size(13).flex_none())
+      .child(`${list.length} agents`)
+      .when(blocked > 0, el => el.child(div().text_color(t.blocked).child(`· ${blocked} needs you`)));
+    const agentsControl = hasPopover
+      ? Popover.new("workspace-agents-popover").open(Boolean(this.agentsMenuOpen)).anchor("bottom_left")
+          .on_open_change((open, cx) => { this.agentsMenuOpen = open; cx?.notify?.(); })
+          .trigger(agentsTrigger)
+          .content(v_flex().id("workspace-agents-menu").w(196).p(5).gap(2).rounded(8).border_1().border_color(t.border).bg(t.popover || t.surface).text_size(TYPE.md).text_color(t.foreground)
+            .child(h_flex().id("workspace-agents-menu-recap").h(30).px(8).gap(8).items_center().rounded(5).cursor_pointer().hover(el => el.bg(t.hover))
+              .on_click((_e, cx) => { this.agentsMenuOpen = false; cx?.notify?.(); this.showRecap(); })
+              .child(div().flex_1().child("Recap"))
+              .when(blocked > 0, el => el.child(div().text_size(TYPE.xs).text_color(t.blocked).child(`${blocked} needs you`))))
+            .child(h_flex().id("workspace-agents-menu-agents").h(30).px(8).gap(8).items_center().rounded(5).cursor_pointer().hover(el => el.bg(t.hover))
+              .on_click((_e, cx) => { this.agentsMenuOpen = false; cx?.notify?.(); this.showAgents(); })
+              .child(div().flex_1().child("Agents"))
+              .child(div().text_size(TYPE.xs).text_color(t.dim).child(String(list.length)))))
+      : agentsTrigger;
     return h_flex().id("workspace-plus-footer").size_full().min_w(0).px(14).gap(16).items_center()
       .bg(t.chrome).border_t(1).border_color(t.border).text_size(TYPE.sm).line_height("16px").text_color(t.muted)
       .child(h_flex().id("workspace-status-context").h(24).line_height("16px").gap(16).items_center().flex_none()
         .child(label("workspace-device", space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
         .when(Boolean(space?.branch), el => el.child(label("workspace-branch", "branch", space.branch)))
-        .child(h_flex().id("workspace-agents").h(24).line_height("16px").gap(6).items_center().cursor_pointer().hover(el => el.text_color(t.foreground)).tooltip("Open agents in a dialog")
-          .on_click(() => this.showAgents())
-          .child(blocked > 0
-            ? svg("mods/sessions-plus/warning.svg").size(13).flex_none().text_color(t.blocked)
-            : svg("mods/workspace-chrome/circle-check.svg").size(13).flex_none())
-          .child(`${list.length} agents`)
-          .when(blocked > 0, el => el.child(div().text_color(t.blocked).child(`· ${blocked} needs you`)))))
+        .child(agentsControl))
       .child(div().id("workspace-quota-inline").flex_1().min_w(0).h_full().flex().items_center().child(this.status.render()))
       .when(Boolean(this.ports), el => el.child(div().id("workspace-ports").h(24).line_height("16px").flex_none().flex().items_center().child(this.ports.render())))
       .child(div().id("workspace-resources").h(24).line_height("16px").flex_none().flex().items_center().child(this.resources.render()))
