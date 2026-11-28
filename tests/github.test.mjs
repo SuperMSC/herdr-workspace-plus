@@ -138,10 +138,26 @@ test("local client delegates a bounded captured request and rejects malformed he
 test("missing gh/authentication errors stay actionable without installation or login", async () => {
   const absent = new Error("spawn gh ENOENT"); absent.code = "ENOENT";
   const missing = fixtureExecute({ fail: absent });
-  await assert.rejects(localGithub({ action: "list", context }, { execute: missing.execute }), /unavailable.*No installation/);
+  await assert.rejects(localGithub({ action: "list", context }, { execute: missing.execute }), error => {
+    assert.match(error.message, /GitHub CLI not found/);
+    assert.match(error.message, /gh auth login/);
+    assert.doesNotMatch(error.message, /captured machine|No installation/i);
+    return true;
+  });
   assert.equal(missing.calls.length, 1);
   const signedOut = async () => ({ code: 4, stdout: "", stderr: "To get started with GitHub CLI, run: gh auth login" });
-  await assert.rejects(localGithub({ action: "list", context }, { execute: signedOut }), /not authenticated/);
+  await assert.rejects(localGithub({ action: "list", context }, { execute: signedOut }), error => {
+    assert.match(error.message, /GitHub CLI not signed in/);
+    assert.match(error.message, /gh auth login/);
+    assert.doesNotMatch(error.message, /captured machine/i);
+    return true;
+  });
+  const remoteSetup = model.githubSetupState(absent, { program: "gh", on: "devbox" });
+  assert.equal(remoteSetup.title, "GitHub CLI not found");
+  assert.match(remoteSetup.hint, /on devbox/);
+  const localGitSetup = model.githubSetupState(absent, { program: "git" });
+  assert.equal(localGitSetup.title, "Git not found");
+  assert.doesNotMatch(localGitSetup.hint, /devbox|captured machine/);
 });
 
 test("real local subprocess bounds reject overflow/timeouts and return explicit truncated log text", async () => {
@@ -204,9 +220,17 @@ test("production refresh errors retain old snapshots as stale and never redirect
   assert.deepEqual(f.calls.at(-1)[1], context); assert.equal(f.calls.at(-1)[2].spec, repo.spec);
 });
 
-test("production missing-gh state stays usable and performs no hidden retries", async () => {
-  const f = harness({ list: async () => { throw new Error("GitHub CLI (gh) is unavailable on the captured machine. No installation or login was started."); } });
-  await f.settle(); f.render(); f.render(); assert.match(f.view.error, /unavailable/); assert.equal(f.calls.length, 1); assert.equal(f.view.prs.length, 0);
+test("production missing-gh state stays usable, renders neutral empty state, and performs no hidden retries", async () => {
+  const absent = new Error("spawn gh ENOENT"); absent.code = "ENOENT";
+  const f = harness({ list: async () => { throw absent; } });
+  await f.settle(); const tree = f.render(); f.render();
+  assert.equal(f.view.error, "");
+  assert.equal(f.view.setup?.kind, "missing-gh");
+  assert.equal(f.view.setup?.title, "GitHub CLI not found");
+  assert(find(tree, "github-setup-state"));
+  assert(find(tree, "github-setup-refresh"));
+  assert.equal(find(tree, "github-error"), undefined);
+  assert.equal(f.calls.length, 1); assert.equal(f.view.prs.length, 0);
 });
 
 test("late PR details and post-close results cannot overwrite another selected PR", async () => {

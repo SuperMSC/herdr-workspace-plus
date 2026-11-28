@@ -102,10 +102,49 @@ export function githubSummary(repo, detail, stale = false) {
   if (detail.threadsLimited || detail.checksLimited) lines.push("The snapshot is bounded; more checks or review threads may exist.");
   return lines.join("\n").slice(0, 11000);
 }
-export function githubError(error, program = "gh") {
+export function githubSetupState(error, { program = "gh", on = null } = {}) {
+  const message = String(error?.message || error || "");
+  const machine = typeof on === "string" && on.trim() ? on.trim() : null;
+  const formattedMissing = /^(GitHub CLI|Git|Node\.js) not found\b/i.exec(message);
+  if (formattedMissing || error?.code === "ENOENT" || /program not found|not installed|not recognized|cannot start .*no such file/i.test(message)) {
+    const tool = formattedMissing
+      ? (/^git$/i.test(formattedMissing[1]) ? "git" : /^node\.js$/i.test(formattedMissing[1]) ? "node" : "gh")
+      : (program === "git" || program === "node" ? program : "gh");
+    if (tool === "git") {
+      return {
+        kind: "missing-git",
+        title: "Git not found",
+        hint: machine ? `Install Git on ${machine}, then refresh.` : "Install Git, then refresh.",
+      };
+    }
+    if (tool === "node") {
+      return {
+        kind: "missing-node",
+        title: "Node.js not found",
+        hint: machine ? `Install Node.js on ${machine}, then refresh.` : "Install Node.js, then refresh.",
+      };
+    }
+    return {
+      kind: "missing-gh",
+      title: "GitHub CLI not found",
+      hint: machine
+        ? `Install gh and run \`gh auth login\` on ${machine} to see pull requests and CI.`
+        : "Install gh and run `gh auth login` to see pull requests and CI.",
+    };
+  }
+  if (/^GitHub CLI not signed in\b|auth login|not logged|not signed in|authentication|bad credentials|HTTP 401|token.*invalid/i.test(message)) {
+    return {
+      kind: "auth",
+      title: "GitHub CLI not signed in",
+      hint: machine ? `Run \`gh auth login\` on ${machine}, then refresh.` : "Run `gh auth login` in a terminal, then refresh.",
+    };
+  }
+  return null;
+}
+export function githubError(error, program = "gh", on = null) {
+  const setup = githubSetupState(error, { program, on });
+  if (setup) return `${setup.title}. ${setup.hint}`;
   const message = String(error?.message || error || "GitHub read failed.");
-  if (error?.code === "ENOENT" || /program not found|not installed|not recognized|cannot start .*no such file/i.test(message)) return `${program === "git" ? "Git" : program === "node" ? "Node.js" : "GitHub CLI (gh)"} is unavailable on the captured machine. No installation or login was started.`;
-  if (/auth login|not logged|authentication|bad credentials|HTTP 401|token.*invalid/i.test(message)) return "GitHub CLI is not authenticated on the captured machine. Use its existing login when you choose to configure it; this panel does not start login.";
   if (/timed? out|timeout/i.test(message)) return "GitHub read timed out. Previous data was retained; use Refresh to try again.";
   return message.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ").slice(0, 500);
 }
@@ -118,9 +157,10 @@ export function parseCommentId(value, url = null) {
   }
   return null;
 }
-export function githubActionError(error, program = "gh", timeoutMessage = null) {
+export function githubActionError(error, program = "gh", timeoutMessage = null, on = null) {
+  const setup = githubSetupState(error, { program, on });
+  if (setup) return `${setup.title}. ${setup.hint}`;
   const message = String(error?.message || error || "");
-  if (error?.code === "ENOENT" || /program not found|not installed|not recognized|cannot start .*no such file/i.test(message)) return `${program === "git" ? "Git" : program === "node" ? "Node.js" : "GitHub CLI (gh)"} is unavailable on the captured machine. No installation or login was started.`;
   if (/timed? out|timeout/i.test(message)) return timeoutMessage || (program === "git" ? "Timed out running the local Git operation." : GITHUB_UNKNOWN_OUTCOME);
   return message.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ").trim().slice(0, 1000) || (timeoutMessage || (program === "git" ? "Local Git operation failed." : GITHUB_UNKNOWN_OUTCOME));
 }

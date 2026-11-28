@@ -3,13 +3,13 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
 import { exec, appHome, theme, settings, readTextFile, openOverlay, closeOverlay, run, spaces, panes, focused } from "herdr";
 import { createGithubClient } from "./github-client.js";
-import { GITHUB_LIMITS, GITHUB_CONFIRM_MS, githubContext, githubRepo, githubPr, githubCounts, githubUrl, githubLogTarget, githubSummary, githubError, githubActionError, githubCommentBody, createConfirmGate } from "./github-model.js";
+import { GITHUB_LIMITS, GITHUB_CONFIRM_MS, githubContext, githubRepo, githubPr, githubCounts, githubUrl, githubLogTarget, githubSummary, githubSetupState, githubError, githubActionError, githubCommentBody, createConfirmGate } from "./github-model.js";
 
 const WORKTREE_SPLIT_RETRIES = 20;
 
 export default class GithubPanel {
   init(p, cx) {
-    this.p = p; this.width = 850; this.prs = []; this.details = new Map(); this.error = ""; this.detailError = "";
+    this.p = p; this.width = 850; this.prs = []; this.details = new Map(); this.error = ""; this.setup = null; this.detailError = "";
     this.actionBusy = ""; this.actionError = ""; this.actionStatus = "";
     this.generation = 0; this.detailGeneration = 0; this.logGeneration = 0; this.actionGeneration = 0;
     this.confirm = createConfirmGate(GITHUB_CONFIRM_MS);
@@ -29,7 +29,7 @@ export default class GithubPanel {
     if (!this.context || this.loading || this.disposed) return;
     const generation = ++this.generation; ++this.detailGeneration; ++this.logGeneration;
     this.clearConfirm();
-    this.loading = true; this.detailLoading = false; this.logLoading = false; this.error = ""; cx.notify();
+    this.loading = true; this.detailLoading = false; this.logLoading = false; this.error = ""; this.setup = null; cx.notify();
     const context = { ...this.context }, repo = this.repo;
     cx.spawn(async cx => {
       try {
@@ -45,7 +45,13 @@ export default class GithubPanel {
         if (selected) this.choose(selected.number, cx, true);
         else { this.selected = null; this.detail = null; this.clearLog(); this.clearReply(); }
       } catch (error) {
-        if (!this.disposed && this.generation === generation) { this.error = githubError(error); this.stale = Boolean(this.repo); this.detailStale = Boolean(this.detail); }
+        if (!this.disposed && this.generation === generation) {
+          const setup = githubSetupState(error, { on: context.on });
+          this.setup = setup;
+          this.error = setup ? "" : githubError(error, "gh", context.on);
+          this.stale = Boolean(this.repo);
+          this.detailStale = Boolean(this.detail);
+        }
       } finally { if (!this.disposed && this.generation === generation) { this.loading = false; cx.notify(); } }
     });
   }
@@ -394,7 +400,15 @@ export default class GithubPanel {
       .child(h_flex().gap(6).child(button("github-log-back", "Back to PR", cx => { ++this.logGeneration; this.clearLog(); cx.notify(); })).child(button("github-log-copy", "Copy log", cx => cx.write_to_clipboard(this.log.text))))
       .child(div().font_semibold().child(this.log.name)).when(this.log.truncated, el => el.child(div().text_color(t.ansi3).child("Failed log truncated to the first 64 KB.")))
       .child(div().flex_1().min_h(100).border_1().border_color(t.border).rounded(5).child(Editor.new(this.logEditor).size_full()));
-    const body = this.width >= 680 ? h_flex().flex_1().min_h(0).min_w(0).gap(10).child(list.w(260).flex_none()).child(preview) : v_flex().flex_1().min_h(0).gap(8).child(list.max_h(175).flex_none()).child(preview);
+    const setupEmpty = Boolean(this.setup && !this.prs.length && !busy);
+    const body = setupEmpty
+      ? v_flex().id("github-setup-state").flex_1().min_w(0).min_h(0).p(16).gap(6).items_center().justify_center()
+          .child(h_flex().gap(7).items_center()
+            .child(svg("mods/files-plus/github.svg").size(15).flex_none().text_color(t.dim))
+            .child(div().id("github-setup-title").font_medium().text_size(TYPE.md).text_color(t.muted).child(this.setup.title)))
+          .child(div().id("github-setup-hint").max_w(560).text_center().text_size(TYPE.sm).text_color(t.dim).child(this.setup.hint))
+          .child(div().pt(4).child(button("github-setup-refresh", "Refresh", cx => this.refresh(cx), busy || !this.context)))
+      : this.width >= 680 ? h_flex().flex_1().min_h(0).min_w(0).gap(10).child(list.w(260).flex_none()).child(preview) : v_flex().flex_1().min_h(0).gap(8).child(list.max_h(175).flex_none()).child(preview);
     return v_flex().id("github-panel").size_full().min_h(0).min_w(0).p(14).gap(8).bg(t.background).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
       .on_size_change((size, cx) => { if (Math.abs(this.width - size.width) > 1) { this.width = size.width; cx.notify(); } })
       .on_key_down((event, cx) => {
@@ -407,7 +421,10 @@ export default class GithubPanel {
         .child(div().id("github-refresh").w(26).h(26).flex_none().rounded(5).flex().items_center().justify_center().text_color(t.muted).tooltip([busy ? "Reading GitHub…" : "Refresh captured repository", `Manual refresh · ${this.fetched ? new Date(this.fetched).toLocaleString() : "No successful read yet"}`].join("\n")).accessibility_label("Refresh pull requests")
           .when(!busy && Boolean(this.context), el => el.cursor_pointer().hover(row => row.bg(t.hover))).on_click((_event, cx) => { if (!busy) this.refresh(cx); }).child(svg("mods/files-plus/refresh.svg").size(14).when(busy, el => el.spin(850)))))
       .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(this.context ? `${this.context.on || "This computer"} · ${this.context.root}` : "").child(this.repo ? `${this.repo.nameWithOwner} · ${this.context.on || "This computer"}` : this.context ? `${this.context.on || "This computer"} · ${this.context.root}` : "No captured repository"))
-      .when(Boolean(this.error), el => el.child(div().text_color(t.ansi1).child(this.error)))
+      .when(Boolean(this.setup && !setupEmpty), el => el.child(v_flex().id("github-setup-banner").flex_none().gap(2).p(8).rounded(5).bg(t.raised)
+        .child(div().text_size(TYPE.sm).font_medium().text_color(t.muted).child(this.setup.title))
+        .child(div().text_size(TYPE.xs).text_color(t.dim).child(this.setup.hint))))
+      .when(Boolean(this.error), el => el.child(div().id("github-error").text_color(t.ansi1).child(this.error)))
       .when(this.stale, el => el.child(div().text_color(t.ansi3).child("The previous repository data is retained as stale.")))
       .when(busy, el => el.child(div().text_size(TYPE.sm).text_color(t.muted).child("Reading repository and pull requests…")))
       .child(body)

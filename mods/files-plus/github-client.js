@@ -14,16 +14,16 @@ export async function readGithub(request, execute) {
   const command = async (program, args, log = false) => {
     let result;
     try { result = await execute(program, args, { ...options, log }); }
-    catch (error) { throw new Error(githubError(error, program)); }
-    if (result?.code !== 0) throw new Error(githubError(new Error(result?.stderr || `${program} read failed.`), program));
+    catch (error) { throw new Error(githubError(error, program, context.on)); }
+    if (result?.code !== 0) throw new Error(githubError(new Error(result?.stderr || `${program} read failed.`), program, context.on));
     if (typeof result.stdout !== "string" || !log && result.stdout.length > GITHUB_LIMITS.json) throw new Error("GitHub output exceeded the bounded preview limit.");
     return result;
   };
   const writeCommand = async (program, args, timeout = 20000, timeoutMessage = null) => {
     let result;
     try { result = await execute(program, args, { ...options, timeout, log: false, write: true, timeoutMessage }); }
-    catch (error) { throw new Error(githubActionError(error, program, timeoutMessage)); }
-    if (result?.code !== 0) throw new Error(githubActionError(new Error(result?.stderr || result?.stdout || (timeoutMessage || (program === "git" ? "Local Git operation failed." : GITHUB_UNKNOWN_OUTCOME))), program, timeoutMessage));
+    catch (error) { throw new Error(githubActionError(error, program, timeoutMessage, context.on)); }
+    if (result?.code !== 0) throw new Error(githubActionError(new Error(result?.stderr || result?.stdout || (timeoutMessage || (program === "git" ? "Local Git operation failed." : GITHUB_UNKNOWN_OUTCOME))), program, timeoutMessage, context.on));
     return result;
   };
   const json = async args => {
