@@ -450,12 +450,12 @@ export default class TourDialog {
         : this.inspecting
           ? "Inspecting repository and checking cache…"
           : "Choose a scope and depth, then click Generate Tour to create a step-by-step walkthrough.";
-      detail = v_flex().id("tour-empty").flex_1().min_w(0).min_h(0).p(16).gap(6).items_start().justify_center()
-        .child(div().text_size(TYPE.md).text_color(t.muted).child(emptyMsg))
-        .child(div().text_size(TYPE.xs).text_color(t.dim).child("On-demand only: runs local claude -p (falling back to codex exec) when you click Generate Tour. Plans are cached locally without storing diffs."));
+      detail = v_flex().id("tour-empty").flex_1().min_w(0).min_h(0).p(16).gap(6).items_center().justify_center()
+        .child(div().max_w(560).text_center().text_size(TYPE.md).text_color(t.muted).child(emptyMsg))
+        .child(div().max_w(560).text_center().text_size(TYPE.xs).text_color(t.dim).child("On-demand only: runs local claude -p (falling back to codex exec) when you click Generate Tour. Plans are cached locally without storing diffs."));
     }
 
-    const body = this.width >= 680
+    const body = !stops.length ? detail : this.width >= 680
       ? h_flex().flex_1().min_h(0).min_w(0).gap(10).child(sidebar.w(260).flex_none()).child(detail)
       : v_flex().flex_1().min_h(0).gap(8).child(sidebar.max_h(170).flex_none()).child(detail);
 
