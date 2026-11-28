@@ -88,6 +88,32 @@ export default class GithubPanel {
       finally { if (!this.disposed) { this.referenceBusy = false; cx.notify(); } }
     });
   }
+  tour() {
+    if (!this.detail || !this.context || this.disposed) return;
+    const pr = this.detail.pr;
+    const viewport = globalThis.window?.viewport_size?.() || { width: 1200, height: 900 };
+    const zoom = Number(settings().zoom) || 1;
+    openOverlay({
+      mod: "files-plus",
+      kind: "dialog",
+      width: Math.min(1120, viewport.width / zoom * 0.94),
+      height: Math.min(820, viewport.height / zoom * 0.9),
+      props: {
+        role: "tour",
+        root: this.context.root,
+        on: this.context.on,
+        scope: {
+          kind: "pr",
+          prNumber: pr.number,
+          prTitle: pr.title,
+          prHeadSha: pr.headRefOid,
+          prBaseRef: pr.baseRefName,
+          prHeadRef: pr.headRefName,
+          repo: this.repo ? { spec: this.repo.spec, nameWithOwner: this.repo.nameWithOwner } : null,
+        },
+      },
+    });
+  }
   close() { this.disposed = true; ++this.generation; ++this.detailGeneration; ++this.logGeneration; this.clearLog(); }
   render(cx) {
     const t = theme(), busy = this.loading;
@@ -107,7 +133,8 @@ export default class GithubPanel {
         .child(button("github-open-pr", "Open GitHub", cx => this.open(pr.url, cx)))
         .child(button("github-copy-pr", "Copy link", cx => cx.write_to_clipboard(pr.url)))
         .child(button("github-copy-summary", "Copy summary", cx => cx.write_to_clipboard(githubSummary(this.repo, detail, this.stale || this.detailStale))))
-        .child(button("github-queue", "Add to pending prompts…", cx => this.queue(cx), this.referenceBusy)))
+        .child(button("github-queue", "Add to pending prompts…", cx => this.queue(cx), this.referenceBusy))
+        .child(button("github-tour", "Tour these changes", () => this.tour())))
         .child(div().font_semibold().text_size(TYPE.lg).child(`#${pr.number} ${pr.title}`))
         .child(div().text_size(TYPE.sm).text_color(t.muted).child(statusText(pr)))
         .child(div().text_size(TYPE.xs).text_color(t.dim).child(`${pr.headRefName} → ${pr.baseRefName}`))

@@ -361,11 +361,12 @@ export default class Changes {
   close() { this.disposed = true; this.input?.release(); this.diffScroll?.release(); }
 
   openRepositoryTool(role) {
-    if (!["graph", "github"].includes(role)) return;
+    if (!["graph", "github", "tour"].includes(role)) return;
     const source = this.sourceLocation(), root = this.root || source.cwd;
     if (!root) return;
     const viewport = globalThis.window.viewport_size(), zoom = Number(settings().zoom) || 1;
-    openOverlay({ mod: "files-plus", kind: "dialog", width: Math.min(1120, viewport.width / zoom * .94), height: Math.min(820, viewport.height / zoom * .9), props: { role, root, on: source.on ?? null } });
+    const extra = role === "tour" && this.page === "history" && this.selectedCommit?.hash ? { scope: { kind: "commit", commitSha: this.selectedCommit.hash } } : {};
+    openOverlay({ mod: "files-plus", kind: "dialog", width: Math.min(1120, viewport.width / zoom * .94), height: Math.min(820, viewport.height / zoom * .9), props: { role, root, on: source.on ?? null, ...extra } });
   }
 
   fileRow(file, t) {
@@ -484,6 +485,7 @@ export default class Changes {
       { id: "git-flat", label: "Flat list", checked: this.listMode === "flat", act: () => { this.listMode = "flat"; } },
       { id: "git-graph-open", label: "Graph", disabled: !this.root, act: () => this.openRepositoryTool("graph") },
       { id: "git-github-open", label: "PR / CI", disabled: !this.root, act: () => this.openRepositoryTool("github") },
+      { id: "git-tour-open", label: "Tour these changes", disabled: !this.root, act: () => this.openRepositoryTool("tour") },
       { id: "git-header-review", label: "Review notes", disabled: !this.root, act: () => this.openReview() },
       { id: "git-header-expand", label: "Open larger diff", disabled: !this.selectedFile(), act: () => this.expand() },
     ];

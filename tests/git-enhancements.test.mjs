@@ -247,7 +247,7 @@ test("compact Changes menus retain every mode and repository tool at the capture
   assert.deepEqual(f.view.headerItems("mode").map(item => item.id), ["git-changes-tab", "git-history-tab"]);
   assert.match(f.view.headerItems("mode").find(item=>item.id==='git-history-tab').tooltip,/History is read-only/);
   const items = f.view.headerItems("more");
-  assert.deepEqual(items.map(item => item.id), ["git-tree", "git-flat", "git-graph-open", "git-github-open", "git-header-review", "git-header-expand"]);
+  assert.deepEqual(items.map(item => item.id), ["git-tree", "git-flat", "git-graph-open", "git-github-open", "git-tour-open", "git-header-review", "git-header-expand"]);
   f.view.headerTarget = { key: f.view.contextKey(), root: f.view.root, on: f.view.on }; f.view.headerMenu = "more";
   f.view.chooseHeader(items.find(item => item.id === "git-flat"), f.cx); assert.equal(f.view.listMode, "flat"); assert.equal(f.view.headerMenu, null);
   const selected = f.view.headerItems("more").find(item => item.id === "git-github-open");
