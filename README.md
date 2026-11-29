@@ -4,6 +4,11 @@
 
 Native Herdr mods for files, Git changes, saved agent sessions, project navigation and account quota. The personal layout is named **Agent-Workspace**; runtime mod IDs remain `files-plus`, `sessions-plus`, `project-spaces` and `agents-plus`.
 
+## 0.18.1
+
+- **Panel header lines** now sit at the same height in the sidebar, the pane header, Files and Changes, and the sidebar and right panel lines run edge to edge.
+- **Changes header** matches Files: one row with the folder name, branch, fold, refresh and **⋯**, then the divider. Changes / History and the file count move below the divider; the full path shows on hover over the folder name.
+
 ## 0.18.0
 
 - **Live ports** adds a compact local port indicator beside Resources in the footer, showing a plug icon and the listening TCP port count attributed to local Herdr spaces/checkouts (dim icon only when zero workspace ports are listening). Clicking opens a popover grouped by matched local space/checkout (via batched process `cwd` longest-prefix matching), with unmatched ports collapsed by default under **Other · N** and internal agent CLI processes (`claude`, `codex`, `agy`, `gemini`, semver binaries) excluded. Each row lists the port, process name and PID, with **Open** (`http://localhost:<port>`) and an inline 3-second two-step **Stop / Confirm** (`SIGTERM`, restricted to current-user processes). Samples every 5 s in the bar and every 2 s while open on macOS (`lsof`) and Linux (`ss`), skips Windows and `herdr-app check` timers, and hides process names and paths in Screenshot mode.

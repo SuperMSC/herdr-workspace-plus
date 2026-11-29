@@ -470,7 +470,7 @@ export default class Browser {
           .child(div().id("files-search-contents").h(22).px(5).flex_none().flex().items_center().rounded(4).cursor_pointer().text_size(TYPE.xs).text_color(t.dim)
             .hover(el => el.bg(t.hover).text_color(t.foreground)).tooltip("Search in files (Enter, Cmd+Shift+F)").accessibility_label("Search in files")
             .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.search(cx, this.filterQuery); }).child("In files ↗")))))
-      .child(div().id("files-header-divider").h(1).flex_none().mx(8).bg(t.border))
+      .child(div().id("files-header-divider").h(1).flex_none().bg(t.border))
       .child(h_flex().id("files-content").flex_1().min_h(0).min_w(0).items_stretch().overflow_hidden()
         .child(tree));
   }

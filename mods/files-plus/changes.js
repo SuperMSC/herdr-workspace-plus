@@ -524,18 +524,17 @@ export default class Changes {
     this.scheduleSync(cx);
     const t = theme(); this.compact = shared("project-spaces.density.v1") === "compact";
     const loading = Boolean(this.loading || this.historyLoading);
+    const folder = this.root || this.sourceLocation().cwd || "No folder", where = (this.on ? "@" + this.on + ": " : "") + folder;
+    const title = String(folder).replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "No folder";
     const branch = this.branch.name || (this.root ? "Branch unavailable" : "No repository"), counts = this.branch.upstream ? `↑${this.branch.ahead} ↓${this.branch.behind}` : "No upstream";
     return v_flex().id("changes").size_full().min_h(0).min_w(0).overflow_hidden().bg(this.props.expanded ? t.background : t.chrome).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
       .on_key_down((e, cx) => { if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); } })
-      .child(v_flex().id("git-context-header").flex_none().px(8).pt(6).pb(5).gap(3)
-        .child(h_flex().h(23).gap(6).items_center()
-          .child(svg("mods/files-plus/icons/folder.svg").size(14).text_color(t.muted))
-          .child(div().flex_1().min_w(0).truncate().font_semibold().text_size(TYPE.md).tooltip((this.on ? "@" + this.on + ": " : "") + (this.root || this.sourceLocation().cwd || "No folder")).child(String(this.root || this.sourceLocation().cwd || "No folder").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "No folder"))
-          .child(div().max_w(110).truncate().text_size(TYPE.sm).text_color(t.dim).tooltip(this.branch.upstream ? branch + " → " + this.branch.upstream + " · " + counts : branch).child(branch)))
-        .when(!this.compact, el => el.child(div().h(14).min_w(0).truncate().text_size(TYPE.xs).line_height("14px").text_color(t.dim).tooltip((this.on ? "@" + this.on + ": " : "") + (this.root || this.sourceLocation().cwd || "")).child((this.on ? "@" + this.on + ": " : "") + (this.root || this.sourceLocation().cwd || ""))))
-        .child(h_flex().h(24).gap(3).items_center()
-          .child(this.headerPopover("mode", t))
-          .child(div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(this.page === "history" ? this.commits.length + " commits" : (this.fileCount ?? this.files.length) + " files"))
+      // Same shape as the Files header: one 26px row, then a full-width divider 30px down.
+      .child(v_flex().id("git-context-header").flex_none().px(8).pt(2).pb(2)
+        .child(h_flex().h(26).gap(3).items_center()
+          .child(h_flex().flex_1().min_w(0).h(24).px(5).gap(6).items_center()
+            .child(div().min_w(0).truncate().text_size(TYPE.md).text_color(t.foreground).tooltip(where).child(title))
+            .child(div().flex_none().max_w(110).truncate().text_size(TYPE.sm).text_color(t.dim).tooltip(this.branch.upstream ? branch + " → " + this.branch.upstream + " · " + counts : branch).child(branch)))
           .when(this.listMode === "tree", el => el.child(this.foldAllButton(t)))
           .when(this.props.expanded, el => el.child(button("git-preview-files", "Files", Boolean(this.showFiles), cx => { this.showFiles = !this.showFiles; cx.notify(); }, t)))
           .child(div().id("git-refresh").size(24).p(0).flex_none().flex().items_center().justify_center().rounded(4)
@@ -544,6 +543,10 @@ export default class Changes {
             .on_click((_event, cx) => { if (!this.loading && !this.historyLoading) { this.refresh(cx); if (this.page === "history") this.loadHistory(cx, true); cx.notify(); } })
             .child(svg("mods/files-plus/refresh.svg").id("git-refresh-icon").size(14).flex_none().when(loading, el => el.spin(850))))
           .child(this.headerPopover("more", t))))
+      .child(div().id("git-header-divider").h(1).flex_none().bg(t.border))
+      .child(h_flex().id("git-subheader").flex_none().h(28).px(8).gap(3).items_center()
+        .child(this.headerPopover("mode", t))
+        .child(div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(this.page === "history" ? this.commits.length + " commits" : (this.fileCount ?? this.files.length) + " files")))
       .child(this.panes(t));
   }
 }
