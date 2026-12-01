@@ -41,11 +41,15 @@ export default class StatusBar {
         provider, row: null, text: "—", compact: "—", brief: "—", extra: 0, stale: false, warning,
         tooltip: `${PROVIDERS[provider]}\n${warning}`,
       }] : [];
-      const metered = data.windows.filter(row => Number.isFinite(row?.remaining) && Number.isFinite(row?.used));
+      // Antigravity reports several quota groups; the strip shows only the first (its own Gemini models).
+      // Third-party model groups appear in the details popover only.
+      const first = data.windows[0];
+      const strip = provider === "agy" && typeof first?.group === "string" ? data.windows.filter(item => item?.group === first.group) : data.windows;
+      const metered = strip.filter(row => Number.isFinite(row?.remaining) && Number.isFinite(row?.used));
       const row = metered.reduce((lowest, row) => !lowest || row.remaining < lowest.remaining ? row : lowest, null)
-        ?? data.windows.find(row => row?.unlimited);
+        ?? strip.find(row => row?.unlimited);
       if (!row) return [];
-      const windows = data.windows.filter(item => item?.unlimited || (Number.isFinite(item?.remaining) && Number.isFinite(item?.used)));
+      const windows = strip.filter(item => item?.unlimited || (Number.isFinite(item?.remaining) && Number.isFinite(item?.used)));
       const label = mode === "used" ? "Used" : "Remaining", stale = data.state === "stale";
       const details = windows.map(item => `${item.label}: ${percentage(item, mode)}${item.unlimited ? "" : ` · ${resetLabel(item.resetAt)}${!Number.isFinite(item.resetAt) && item.minutes === 300 ? " · Showing default 5h" : ""}\n${paceLabel(item, Date.now(), stale)}`}`);
       const tooltip = [`${PROVIDERS[provider]} · ${label}${stale ? " · Stale" : ""}`, ...details, warning].filter(Boolean).join("\n");

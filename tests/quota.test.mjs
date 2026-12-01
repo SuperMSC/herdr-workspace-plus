@@ -89,6 +89,7 @@ test("agy windows list 5h before weekly within each group, groups keep their ord
     },
   };
   assert.deepEqual(agyWindows(envelope).map(row => row.id), ["g-5h", "g-week", "g-off", "c-5h", "c-week"]);
+  assert.deepEqual(agyWindows(envelope).map(row => row.group), ["Gemini", "Gemini", "Gemini", "Claude", "Claude"]);
 });
 
 test("reset formatting never invents a reset or treat a past reset as fresh quota", () => {

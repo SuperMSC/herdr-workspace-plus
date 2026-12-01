@@ -405,18 +405,30 @@ test("every remaining clickable quota strip control shares centered 24px height 
   }
 });
 
-test("a lowest window folded past the first two takes the second slot, named by its group, so bar and label agree", async () => {
+test("Antigravity's strip shows only its first quota group; third-party groups stay in the details", async () => {
   const f = fixture({ "sessions-plus.quota-hidden": ["codex", "claude"] });
   const windows = [
-    { ...row("Gemini · 5h", 0), minutes: 300 }, { ...row("Gemini · Weekly", 0), minutes: 10080 },
-    { ...row("Claude · 5h", 10), minutes: 300 }, { ...row("Claude · Weekly", 60), minutes: 10080 },
+    { ...row("Gemini Models · 5h", 0), minutes: 300, group: "Gemini Models" }, { ...row("Gemini Models · Weekly", 30), minutes: 10080, group: "Gemini Models" },
+    { ...row("Claude · 5h", 10), minutes: 300, group: "Claude" }, { ...row("Claude · Weekly", 60), minutes: 10080, group: "Claude" },
   ];
   await f.finish({ agy: { windows } });
   const item = f.bar.summaries("remaining").find(item => item.provider === "agy");
-  assert.deepEqual(item.row, windows[3]); assert.equal(item.extra, 2);
-  assert.deepEqual(item.compactParts.map(part => [part.main, part.primary]), [["5h 100%", false], ["Claude 7d 40%", true]]);
-  assert.deepEqual(item.briefParts.map(part => part.main), ["5h", "Claude 7d"]);
-  const [first, , second] = find(f.render(), "quota-status-label-agy").childNodes;
+  assert.deepEqual(item.row, windows[1]); assert.equal(item.extra, 0);
+  assert.deepEqual(item.compactParts.map(part => [part.main, part.primary]), [["5h 100%", false], ["7d 70%", true]]);
+  assert.doesNotMatch(item.tooltip, /Claude/);
+  assert.doesNotMatch(text(find(f.render(), "quota-status-agy")), /Claude|\+2/);
+  f.open(true);
+  assert.match(text(find(f.render(), "quota-cards")), /Claude · Weekly/);
+});
+
+test("a lowest window folded past the first two takes the second slot, named by its group, so bar and label agree", async () => {
+  const f = fixture({ "sessions-plus.quota-hidden": ["codex", "agy"] });
+  const windows = [row("5h", 0), row("7d", 0), { ...row("Opus · 7d", 60), minutes: 10080 }];
+  await f.finish({ claude: { windows } });
+  const item = f.bar.summaries("remaining").find(item => item.provider === "claude");
+  assert.deepEqual(item.row, windows[2]); assert.equal(item.extra, 1);
+  assert.deepEqual(item.compactParts.map(part => [part.main, part.primary]), [["5h 100%", false], ["Opus 7d 40%", true]]);
+  const [first, , second] = find(f.render(), "quota-status-label-claude").childNodes;
   assert.equal(second.childNodes[0].attributes.text_color, "white"); assert.notEqual(first.childNodes[0].attributes.text_color, "white");
 });
 
