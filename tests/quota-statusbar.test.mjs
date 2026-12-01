@@ -405,6 +405,21 @@ test("every remaining clickable quota strip control shares centered 24px height 
   }
 });
 
+test("a lowest window folded past the first two takes the second slot, named by its group, so bar and label agree", async () => {
+  const f = fixture({ "sessions-plus.quota-hidden": ["codex", "claude"] });
+  const windows = [
+    { ...row("Gemini · 5h", 0), minutes: 300 }, { ...row("Gemini · Weekly", 0), minutes: 10080 },
+    { ...row("Claude · 5h", 10), minutes: 300 }, { ...row("Claude · Weekly", 60), minutes: 10080 },
+  ];
+  await f.finish({ agy: { windows } });
+  const item = f.bar.summaries("remaining").find(item => item.provider === "agy");
+  assert.deepEqual(item.row, windows[3]); assert.equal(item.extra, 2);
+  assert.deepEqual(item.compactParts.map(part => [part.main, part.primary]), [["5h 100%", false], ["Claude 7d 40%", true]]);
+  assert.deepEqual(item.briefParts.map(part => part.main), ["5h", "Claude 7d"]);
+  const [first, , second] = find(f.render(), "quota-status-label-agy").childNodes;
+  assert.equal(second.childNodes[0].attributes.text_color, "white"); assert.notEqual(first.childNodes[0].attributes.text_color, "white");
+});
+
 test("the bar's window is drawn in the stronger color and reset countdowns sit apart in the dim color", async () => {
   const f = fixture({ "sessions-plus.quota-hidden": ["codex", "agy"] });
   await f.finish({ claude: { windows: [row("5h", 7, 1800012120000), row("7d", 35, 1800093600000)] } });

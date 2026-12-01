@@ -51,8 +51,13 @@ export default class StatusBar {
       const tooltip = [`${PROVIDERS[provider]} · ${label}${stale ? " · Stale" : ""}`, ...details, warning].filter(Boolean).join("\n");
       // The reset countdown is kept apart from the window name and percentage so it can take a dimmer color;
       // the bar shows the lowest window, and that window is marked primary so the two read together.
-      const parts = withPercentage => windows.slice(0, 2).map(item => {
-        const main = item.unlimited ? "∞" : [Number.isFinite(item.minutes) && item.minutes > 0 ? durationLabel(item.minutes) : "", withPercentage ? percentage(item, mode) : ""].filter(Boolean).join(" ");
+      // When that window is folded past the first two (e.g. another Antigravity quota group), it takes the second
+      // slot and keeps its group name, so it is not mistaken for the first group's window of the same length.
+      const shown = windows.slice(0, 2), swapped = shown.length > 1 && !shown.includes(row);
+      if (swapped) shown[1] = row;
+      const parts = withPercentage => shown.map(item => {
+        const group = swapped && item === row && item.label.includes(" · ") ? item.label.split(" · ")[0].trim() : "";
+        const main = item.unlimited ? "∞" : [group, Number.isFinite(item.minutes) && item.minutes > 0 ? durationLabel(item.minutes) : "", withPercentage ? percentage(item, mode) : ""].filter(Boolean).join(" ");
         const reset = item.unlimited ? "" : this.countdown(item.resetAt, item.minutes);
         return { primary: item === row && windows.length > 1, main, reset, text: [main, reset].filter(Boolean).join(" ") };
       });
