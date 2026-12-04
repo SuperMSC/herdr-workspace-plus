@@ -4,7 +4,7 @@ import { constants, closeSync, copyFileSync, lstatSync, mkdirSync, openSync, rea
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { integrateWorkspace, useFullWidthFooter, usePanelFrames, restoreNativeSpaces, useProjectSpaces, useAgentsPlus, usePaneHeader, useUnifiedSidebar, hasUnifiedSidebar } from "./workspace-layout.mjs";
+import { integrateWorkspace, useFullWidthFooter, usePanelFrames, restoreNativeSpaces, useProjectSpaces, useAgentsPlus, usePaneHeader, useUnifiedSidebar, hasUnifiedSidebar, isSheetLayout, useSheetWorkspace } from "./workspace-layout.mjs";
 import { DISPLAY_NAME, installedLayoutName } from "./layout-name.mjs";
 
 const packageRoot = dirname(fileURLToPath(import.meta.url));
@@ -99,6 +99,11 @@ export function cloneLayout(source, { sessions = false, projects = false, agents
     return found;
   }
   reveal(layout);
+  if (sessions && isSheetLayout(layout)) {
+    const sheet = useSheetWorkspace(layout);
+    if (!sheet.integrated) throw new Error("The source layout looks like Herdr's sheet layout but its tabs, panel or work column were changed. Choose another --layout or use --files-only.");
+    return sheet.layout;
+  }
   if (sessions) {
     attachSessions(layout, preferred);
     return usePanelFrames(useFullWidthFooter(integrateWorkspace(layout).layout).layout).layout;

@@ -257,18 +257,109 @@ export function useAgentsPlus(source, on = true) {
 }
 
 function swapMod(source, native, plus, on) {
-  const layout = structuredClone(source);
-  const from = on ? native : plus, to = on ? plus : native;
+  const layout = structuredClone(source), sheet = isSheetLayout(layout);
   let changed = false, found = false;
   for (const { node } of nodes(layout)) {
-    if (node.type !== "block" || (node.content?.mod !== from && node.content?.mod !== to)) continue;
+    if (node.type !== "block") continue;
+    const mod = node.content?.mod, props = object(node.content?.props) ? node.content.props : {};
+    // Herdr's sheet layout draws Spaces and Agents with one mod, `sheet-side`, told which part to draw.
+    const sheetNative = mod === "sheet-side" && props.part === native;
+    if (mod !== native && mod !== plus && !sheetNative) continue;
     found = true;
-    if (node.content.mod === from) {
-      node.content = { ...node.content, mod: to };
+    if (on && (mod === native || sheetNative)) {
+      if (sheetNative) { const { part: _part, ...rest } = props; node.content = { ...node.content, mod: plus, props: rest }; }
+      else node.content = { ...node.content, mod: plus };
+      changed = true;
+    } else if (!on && mod === plus) {
+      node.content = sheet ? { ...node.content, mod: "sheet-side", props: { ...props, part: native } } : { ...node.content, mod: native };
       changed = true;
     }
   }
   return { layout, changed, found };
+}
+
+/** Whether a layout is Herdr's sheet layout (the 0.1.19 look): `sheet-tabs` above a `#sheet` row. */
+export function isSheetLayout(source) {
+  if (!object(source)) return false;
+  const all = nodes(source);
+  return all.some(({ node }) => node.id === "sheet" && node.type === "row") &&
+    all.some(({ node }) => node.type === "block" && node.content?.mod === "sheet-tabs");
+}
+
+export const SHEET_FOOTER_HEIGHT = 32;
+const SHEET_OPTION_PARTS = { space_marks: "spaces", helpers: "agents" };
+
+/**
+ * Add Sessions to Herdr's sheet layout: a Sessions panel in the right stack, its button beside the
+ * sheet tabs and the quota footer under the sheet (where the sheet's bottom margin was). Layout
+ * options that only Herdr's own Spaces or Agents lists read are dropped once those lists are replaced.
+ */
+export function useSheetWorkspace(source) {
+  const layout = structuredClone(source), unchanged = () => ({ layout, changed: false, integrated: false });
+  if (!isSheetLayout(layout)) return unchanged();
+  const before = JSON.stringify(layout), all = nodes(layout);
+  const named = id => { const found = all.filter(({ node }) => node.id === id); return found.length === 1 ? found[0] : null; };
+  const tabs = named("tabs"), panel = named("panel"), body = named("panel-body"), work = named("work");
+  if (!tabs || !panel || !body || !work || tabs.node.content?.mod !== "sheet-tabs" || work.node.type !== "column" ||
+      panel.node.type !== "column" || body.node.type !== "stack" || body.parent !== panel.node ||
+      !Array.isArray(panel.node.children) || !Array.isArray(body.node.children) || !Array.isArray(work.node.children)) return unchanged();
+  const ids = new Set(all.map(({ node }) => node.id));
+  const unique = base => { let id = base, suffix = 1; while (ids.has(id)) id = `${base}-${suffix++}`; ids.add(id); return id; };
+
+  // One Sessions panel, inside the stack so the tab row's panel buttons can switch to it.
+  const candidates = [...panel.node.children, ...body.node.children].filter(sessionBlock);
+  if (candidates.length > 1) return unchanged();
+  let session = candidates[0];
+  if (!session) session = { id: unique("files-plus-sessions"), type: "block", content: { mod: "sessions-plus", props: { role: "sessions" } } };
+  else if (session.content.props != null && !object(session.content.props)) return unchanged();
+  if (panel.node.children.includes(session)) panel.node.children = panel.node.children.filter(child => child !== session);
+  if (!body.node.children.includes(session)) body.node.children.push(session);
+  // Bare like Files and Changes on the sheet: the sheet's color shows through.
+  session.content.props = { ...(session.content.props ?? {}), role: "sessions", bare: true };
+  delete session.content.props.panelRadius;
+  for (const key of ["size", "min"]) delete session[key];
+
+  // The Sessions button sits to the right of the sheet tabs, in the same 46 px row.
+  const toolbarProps = { role: "toolbar", sheet: true, panel: panel.node.id, stack: body.node.id, child: session.id };
+  if (tabs.parent === work.node) {
+    const native = tabs.node;
+    const wrapper = { id: unique("workspace-plus-toolbar"), type: "row", size: native.size ?? { px: 46 }, resizable: false,
+      divider: { width: 0 }, children: [native, {
+        id: unique("workspace-plus-sessions-button"), type: "block", size: { px: 104 }, ...(native.window_drag ? { window_drag: true } : {}),
+        content: { mod: "sessions-plus", props: toolbarProps },
+      }] };
+    native.size = { weight: 1 }; native.min = 0;
+    work.node.children[work.node.children.indexOf(native)] = wrapper;
+  } else {
+    const button = tabs.parent?.children?.find(child => child?.content?.mod === "sessions-plus" && child.content.props?.role === "toolbar");
+    if (!button || tabs.parent.type !== "row") return unchanged();
+    button.content.props = { ...button.content.props, ...toolbarProps };
+  }
+
+  // The quota footer replaces the sheet's bottom margin, level with the sidebar's foot.
+  const footer = { type: "block", size: { px: SHEET_FOOTER_HEIGHT }, content: { mod: "sessions-plus", props: { role: "footer", sheet: true } } };
+  const existing = all.find(({ node }) => node.type === "block" && node.content?.mod === "sessions-plus" && node.content.props?.role === "footer");
+  if (existing) {
+    if (existing.parent !== work.node) return unchanged();
+    existing.node.content.props = { ...existing.node.content.props, sheet: true };
+    existing.node.size = footer.size;
+  } else {
+    const bottom = work.node.children.findIndex(child => child?.id === "work-bottom" && child.type === "row" && !(child.children?.length));
+    const block = { id: ids.has("status") ? unique("workspace-plus-footer") : unique("status"), ...footer };
+    if (bottom >= 0) work.node.children[bottom] = block;
+    else work.node.children.push(block);
+  }
+
+  // Herdr's own lists start 1 px lower to line up with the panel's top padding; ours get the panel's padding.
+  const lists = named("sidebar-lists");
+  if (lists?.node.type === "column" && lists.node.padding === undefined && panel.node.padding !== undefined &&
+      !(lists.node.children ?? []).some(child => child?.content?.mod === "sheet-side")) lists.node.padding = structuredClone(panel.node.padding);
+
+  if (object(layout.options)) {
+    const kept = new Set(nodes(layout).filter(({ node }) => node.content?.mod === "sheet-side").map(({ node }) => node.content.props?.part));
+    for (const [key, part] of Object.entries(SHEET_OPTION_PARTS)) if (Object.hasOwn(layout.options, key) && !kept.has(part)) delete layout.options[key];
+  }
+  return { layout, changed: JSON.stringify(layout) !== before, integrated: true };
 }
 
 /**
@@ -281,8 +372,10 @@ export function usePaneHeader(source) {
   let changed = false;
   for (const { node } of nodes(layout)) {
     const header = node.content?.pane?.header;
-    if (node.type !== "block" || node.content?.tab !== "active" || !object(header?.content) || header.content.mod !== "pane") continue;
-    header.content = { ...header.content, mod: "files-plus", props: { ...(object(header.content.props) ? header.content.props : {}), role: "pane-header" } };
+    if (node.type !== "block" || node.content?.tab !== "active" || !object(header?.content) || !["pane", "sheet-pane"].includes(header.content.mod)) continue;
+    // The sheet header has no rule beneath it and takes the program's color (`program_background`, kept).
+    const sheet = header.content.mod === "sheet-pane" ? { sheet: true } : {};
+    header.content = { ...header.content, mod: "files-plus", props: { ...(object(header.content.props) ? header.content.props : {}), role: "pane-header", ...sheet } };
     changed = true;
   }
   return { layout, changed };

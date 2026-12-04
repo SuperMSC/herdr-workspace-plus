@@ -24,6 +24,21 @@ function folder(cwd) {
   return cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
 }
 
+/**
+ * Text colors for a header drawn on the program's own background (Herdr's sheet look): black or
+ * white, whichever reads better, with the dim and hover tones mixed toward it. As Herdr's sheet-pane.
+ */
+export function programInk(t, background) {
+  if (typeof background !== "string" || !/^#[0-9a-f]{6}$/i.test(background)) return t;
+  const rgb = [1, 3, 5].map(i => parseInt(background.slice(i, i + 2), 16));
+  const linear = channel => { const srgb = channel / 255; return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4; };
+  const light = 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2]);
+  const ink = (light + 0.05) / 0.05 >= 1.05 / (light + 0.05) ? 0 : 255;
+  const mix = weight => "#" + rgb.map(channel => Math.round(channel + (ink - channel) * weight).toString(16).padStart(2, "0")).join("");
+  const foreground = mix(1);
+  return { ...t, foreground, muted: foreground, dim: mix(0.78), hover: mix(0.12), accent: foreground, working: foreground, blocked: foreground, done: foreground };
+}
+
 /** Whether a layout frames its tab panes with this header. */
 export function usesHeader(tree) {
   const stack = [tree];
@@ -44,6 +59,9 @@ export function previewIn(pane, tabs = shared(FILE_TABS_KEY)?.tabs) {
 
 export default class PaneHeader {
   init(p) { this.p = p; this.hovered = false; }
+
+  /** Herdr's sheet look: no rule beneath, the program's color behind, folder and branch. */
+  sheet() { return this.p?.sheet === true; }
 
   me() {
     const pane = props()?.pane ?? this.p?.pane;
@@ -74,8 +92,10 @@ export default class PaneHeader {
       // Match the native tab bar's traffic-light clearance.
       left = Math.max(left, ((Number.isFinite(x) ? x : 12) + 64) / (zoom > 0 ? zoom : 1));
     }
-    return h_flex().id(`pane-head-${p.pane}`).size_full().pl(left).pr(10).gap(8).items_center().bg(t.background)
-      .border_b(1).border_color(t.border).text_size(TYPE.md)
+    const sheet = this.sheet();
+    return h_flex().id(`pane-head-${p.pane}`).size_full().pl(sheet ? Math.max(left, 14) : left).pr(sheet ? 14 : 10).gap(8).items_center()
+      .when(!sheet || !p.program_background, el => el.bg(t.background))
+      .when(!sheet, el => el.border_b(1).border_color(t.border)).text_size(TYPE.md)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
       .on_click(() => run("pane.focus", { pane: p.pane }));
   }
@@ -103,8 +123,9 @@ export default class PaneHeader {
   }
 
   render() {
-    const t = theme(), p = this.me();
+    const p = this.me();
     if (!p) return div();
+    const sheet = this.sheet(), t = sheet ? programInk(theme(), p.program_background) : theme();
     if (p.mod === "files-plus" && !p.terminal) {
       const row = previewIn(p.pane);
       if (row || (spaces().flatMap(space => space.tabs ?? []).find(tab => tab.id === p.tab)?.name ?? "").includes(".")) return this.file(t, p, row);
@@ -117,7 +138,7 @@ export default class PaneHeader {
     return this.frame(t, p)
       .when(Boolean(pic), el => el.child(pic))
       .when(!echoesTab, el => el.child(div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name)))
-      .child(div().flex_1().truncate().text_color(t.dim).child(folder(p.cwd)))
+      .child(div().flex_1().truncate().text_color(t.dim).child(sheet && p.branch ? `${folder(p.cwd)} · ${p.branch}` : folder(p.cwd)))
       .when(st === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(TYPE.xs).font_semibold().text_color(t.blocked).child("Needs you")))
       .when(st === "done", el => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))

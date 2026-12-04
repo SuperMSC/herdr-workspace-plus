@@ -43,6 +43,8 @@ async function directory(path, on, showHidden = false) {
 
 export default class Browser {
   init(_props, cx) {
+    // Bare on Herdr's sheet: the sheet's color instead of the window's.
+    this.bare = _props.bare === true;
     this.source = _props.source; this.width = 320; this.mode = "tree"; this.browseFolder = ""; this.libraryFolded = new Set(); this.clearArmed = false;
     this.handle = cx.focus_handle();
     this.filterQuery = ""; this.filterOpen = false; this.filterFocused = false; this.modeOpen = false; this.modeIndex = 0;
@@ -444,7 +446,7 @@ export default class Browser {
       .child(v_flex().id("files-tree-" + this.mode + "-" + this.browseFolder).flex_1().min_h(0).overflow_y_scrollbar().px(6).py(4).pr(16).on_mouse_down("right", (_e, cx) => this.menu(this.browseFolder, true, cx)).children(entries.map(entry => this.row(entry, t)))
         .when(!entries.length || Boolean(this.error && this.mode === "tree"), el => el.child(div().p(8).text_size(TYPE.md).text_color(t.dim).child(String(this.filterQuery || "").trim() && !entries.length ? "No matching files in this tree." : this.mode === "tree" ? this.error || (this.loading ? "Loading files…" : this.root ? "No files" : "No folder") : this.mode === "recent" ? "Files you open will appear here." : "Use the pin beside a preview path to keep a file here.")))
         .when(this.limited && this.mode === "tree", el => el.child(div().p(8).text_size(TYPE.sm).text_color(t.dim).child("File list limited to 500 entries per folder and 5,000 total"))));
-    return v_flex().id("files").size_full().min_h(0).min_w(0).overflow_hidden().bg(t.chrome).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
+    return v_flex().id("files").size_full().min_h(0).min_w(0).overflow_hidden().bg(this.bare ? t.background : t.chrome).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
       .on_key_down((event, cx) => this.filterKey(event, cx))
       .on_size_change((size, cx) => { if (Math.abs(this.width - size.width) > 1) { this.width = size.width; cx.notify(); } })
       // The root shares the toolbar; only a deeper path or an open filter adds another row.

@@ -26,7 +26,7 @@ export default class WorkspaceBrowser {
     for (const root of this.roots) {
       const key = rootKey(root.path, this.context.on), source = { cwd: root.path, on: this.context.on ?? null, space: this.context.space };
       let browser = previous.get(key);
-      if (!browser) { browser = new Browser(); browser.init({ source }, cx); }
+      if (!browser) { browser = new Browser(); browser.init({ source, bare: this.p?.bare === true }, cx); }
       else if (JSON.stringify(browser.source) !== JSON.stringify(source)) { browser.source = source; browser.refresh(cx); }
       next.set(key, browser);
     }

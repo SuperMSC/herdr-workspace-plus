@@ -527,7 +527,7 @@ export default class Changes {
     const folder = this.root || this.sourceLocation().cwd || "No folder", where = (this.on ? "@" + this.on + ": " : "") + folder;
     const title = String(folder).replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "No folder";
     const branch = this.branch.name || (this.root ? "Branch unavailable" : "No repository"), counts = this.branch.upstream ? `↑${this.branch.ahead} ↓${this.branch.behind}` : "No upstream";
-    return v_flex().id("changes").size_full().min_h(0).min_w(0).overflow_hidden().bg(this.props.expanded ? t.background : t.chrome).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
+    return v_flex().id("changes").size_full().min_h(0).min_w(0).overflow_hidden().bg(this.props.expanded || this.props.bare === true ? t.background : t.chrome).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
       .on_key_down((e, cx) => { if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); } })
       // Same shape as the Files header: one 26px row, then a full-width divider 30px down.
       .child(v_flex().id("git-context-header").flex_none().px(8).pt(2).pb(2)

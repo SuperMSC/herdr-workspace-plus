@@ -47,6 +47,7 @@ export function update({
   source = join(packageRoot, "mods", "files-plus"),
   sessions = true,
   integrateLayout = false,
+  rebuildLayout = false,
   sessionsSource = join(packageRoot, "mods", "sessions-plus"),
   projects,
   projectsSource = join(packageRoot, "mods", "project-spaces"),
@@ -62,6 +63,7 @@ export function update({
     throw new Error("--layout must be a name without a path or .json suffix.");
   }
   if (integrateLayout && !sessions) throw new Error("--integrate-layout cannot be combined with --files-only.");
+  if (rebuildLayout && integrateLayout) throw new Error("--rebuild-layout replaces --integrate-layout; use one of them.");
   home = directory(resolve(home), "Herdr home");
   const mods = directory(join(home, "mods"), "Herdr mods directory");
   const layouts = directory(join(home, "layouts"), "Herdr layouts directory");
@@ -105,8 +107,23 @@ export function update({
     throw new Error(`Layout target must be a regular file, not a symbolic link: ${layoutTarget}`);
   }
   // Ordinary updates preserve existing layouts without reading their original source.
-  let serialized = null, originalLayout = null, layoutUpdated = false;
-  if (!existingLayout) {
+  let serialized = null, originalLayout = null, layoutUpdated = false, backup = null;
+  if (existingLayout && rebuildLayout) {
+    // Rebuild from the source layout (e.g. Herdr's new main), keeping the installed choices:
+    // Project Spaces, Agents Plus, the unified sidebar and the theme. The old file is backed up.
+    originalLayout = readFileSync(layoutTarget, "utf8");
+    const current = JSON.parse(originalLayout), mods = new Set();
+    (function visit(node) { if (node && typeof node === "object") { if (node.content?.mod) mods.add(node.content.mod); for (const child of node.children ?? []) visit(child); } })(current);
+    const unified = unifiedSidebar ?? (hasUnifiedSidebar(current) ? true : undefined);
+    const next = cloneLayout(JSON.parse(readFileSync(join(layouts, `${layout}.json`), "utf8")), {
+      sessions, projects: projects ?? mods.has("project-spaces"), agents: agents ?? mods.has("agents-plus"), unifiedSidebar: unified,
+    });
+    if (typeof current.theme === "string" && !Object.hasOwn(next, "theme")) next.theme = current.theme;
+    serialized = JSON.stringify(next, null, 2) + "\n";
+    layoutUpdated = serialized !== originalLayout;
+    if (!layoutUpdated) serialized = null;
+    if (layoutUpdated) backup = join(layouts, ".agent-workspace-backups", `${layoutName}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
+  } else if (!existingLayout) {
     serialized = JSON.stringify(cloneLayout(JSON.parse(readFileSync(join(layouts, `${layout}.json`), "utf8")), { sessions, projects: projects === true, agents: agents === true, unifiedSidebar }), null, 2) + "\n";
   } else if (integrateLayout || projects !== undefined || agents !== undefined || unifiedSidebar !== undefined) {
     originalLayout = readFileSync(layoutTarget, "utf8");
@@ -166,9 +183,11 @@ export function update({
     if (layoutUpdated) {
       const latest = entry(layoutTarget);
       if (!latest?.isFile() || latest.isSymbolicLink() || readFileSync(layoutTarget, "utf8") !== originalLayout) throw new Error("The layout changed during this update; it was not overwritten. Rerun to integrate its current version.");
+      // A hidden folder: Herdr lists every layouts/*.json as a layout, but not files in dot folders.
+      if (backup) { mkdirSync(dirname(backup), { recursive: true }); writeFileSync(backup, originalLayout, { flag: "wx" }); }
       renameSync(join(layoutStaging, "layout.json"), layoutTarget);
     } else if (serialized !== null) writeFileSync(layoutTarget, serialized, { flag: "wx" });
-    return { home, mods: plans.map(plan => plan.target), layout: layoutTarget, layoutName, layoutCreated: !existingLayout, layoutUpdated };
+    return { home, mods: plans.map(plan => plan.target), layout: layoutTarget, layoutName, layoutCreated: !existingLayout, layoutUpdated, backup };
   } catch (error) {
     if (replacing) throw new Error(`Update stopped after replacement began; some mods may already be updated. No backup was kept. Resolve the error and rerun: ${error.message}`, { cause: error });
     throw error;
@@ -182,13 +201,14 @@ function usage() {
   return [
     displayName,
     "",
-    "Usage: node update.mjs [--home PATH] [--layout NAME] [--files-only] [--integrate-layout] [--project-spaces | --native-spaces] [--agents-plus | --native-agents] [--unified-sidebar | --separate-sidebar]",
+    "Usage: node update.mjs [--home PATH] [--layout NAME] [--files-only] [--integrate-layout | --rebuild-layout] [--project-spaces | --native-spaces] [--agents-plus | --native-agents] [--unified-sidebar | --separate-sidebar]",
     "",
     "Updates installed mods from this package and removes obsolete mod files. No backups.",
     "Preserves existing layouts, shared state, and session-trash recovery records.",
     "Creates the Agent Workspace layout only when absent, using --layout (default: main).",
     "--files-only leaves any existing Sessions mod untouched.",
     "--integrate-layout integrates Sessions and quota, restores native Spaces and uses the Files Plus pane header in a supported existing layout.",
+    "--rebuild-layout rebuilds the existing layout from --layout (default: main, e.g. Herdr's sheet look), keeping Project Spaces, Agents Plus, the unified sidebar and the theme; the old file goes to layouts/.agent-workspace-backups/.",
     "--project-spaces installs or updates Project Spaces and uses it for the layout's Spaces sidebar.",
     "--native-spaces switches the layout back to Herdr's Spaces; the Project Spaces mod and its state stay.",
     "--agents-plus installs or updates Agents Plus and uses it for the layout's Agents list.",
@@ -212,6 +232,7 @@ function main(argv) {
       options.unifiedSidebar = arg === "--unified-sidebar"; continue;
     }
     if (arg === "--integrate-layout") { options.integrateLayout = true; continue; }
+    if (arg === "--rebuild-layout") { options.rebuildLayout = true; continue; }
     if (arg === "--files-only") { options.sessions = false; continue; }
     if (arg === "--project-spaces" || arg === "--native-spaces") {
       if (Object.hasOwn(options, "projects")) throw new Error("Use one of --project-spaces and --native-spaces.");
@@ -233,7 +254,7 @@ function main(argv) {
   console.log(displayName);
   for (const mod of result.mods) console.log(`Updated mod: ${mod}`);
   console.log(`${result.layoutCreated ? "Created" : result.layoutUpdated ? "Updated" : "Preserved"} layout: ${result.layout}`);
-  console.log("No backups created. Shared state and session-trash recovery records preserved.");
+  console.log(result.backup ? `Previous layout backed up: ${result.backup}` : "No backups created. Shared state and session-trash recovery records preserved.");
   console.log(`Next: run herdr-app check on each updated mod. Select ${result.layoutName} for a first installation.`);
 }
 

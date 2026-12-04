@@ -510,7 +510,7 @@ export default class SessionsPlus extends View {
         .when(detailed, el => el.child(div().id("session-detail-" + row.key).pl(21).pr(30).min_w(0).truncate().text_size(TYPE.xs).text_color(t.muted).child(subtitle)))
         .when(detailed && this.all && Boolean(row.cwd), el => el.child(div().pl(21).pr(30).min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(row.cwd)));
     };
-    return v_flex().id("sessions-plus").size_full().min_h(0).min_w(0).bg(t.chrome || t.surface).text_color(t.foreground).text_size(TYPE.md)
+    return v_flex().id("sessions-plus").size_full().min_h(0).min_w(0).bg(this.p?.bare === true ? t.background : t.chrome || t.surface).text_color(t.foreground).text_size(TYPE.md)
       .when(!this.all, el => el.child(v_flex().id("sessions-context").px(10).pt(6).pb(4).gap(1).flex_none()
         .child(h_flex().h(18).line_height("18px").gap(6).items_center().min_w(0)
           .child(svg("mods/workspace-chrome/folder.svg").size(14).flex_none().text_color(t.muted))
