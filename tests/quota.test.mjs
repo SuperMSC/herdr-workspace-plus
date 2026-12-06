@@ -62,7 +62,7 @@ test("agy accepts only a command response, keeps model groups, and distinguishes
   assert.equal(agyWindows(invalid).length, 1);
 });
 
-test("agy keeps only its first usable quota group, 5h before weekly; third-party groups are dropped", () => {
+test("agy keeps only its first quota group, 5h before weekly; third-party groups are dropped", () => {
   const envelope = {
     status: "SUCCESS",
     command: {
@@ -90,7 +90,7 @@ test("agy keeps only its first usable quota group, 5h before weekly; third-party
   };
   assert.deepEqual(agyWindows(envelope).map(row => row.id), ["g-5h", "g-week", "g-off"]);
   const empty = structuredClone(envelope); empty.command.data.groups[0].buckets = [{ id: "bad", remaining_fraction: 2 }];
-  assert.deepEqual(agyWindows(empty).map(row => row.id), ["c-5h", "c-week"]);
+  assert.deepEqual(agyWindows(empty), []);
   assert.deepEqual(agyWindows({ status: "SUCCESS", command: { name: "usage", data: { groups: [] } } }), []);
 });
 

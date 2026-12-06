@@ -46,27 +46,24 @@ export function codexUsageDays(data) {
 export function agyWindows(envelope) {
   if (envelope?.status !== "SUCCESS" || envelope.command?.name !== "usage" || !Array.isArray(envelope.command.data?.groups)) return null;
   // Antigravity reports several quota groups: its own Gemini models first, then third-party model groups.
-  // Only the first group with usable windows is kept; third-party quotas are not shown anywhere.
-  for (const group of envelope.command.data.groups) {
-    const groupName = label(group?.name || "Antigravity");
-    const rows = (Array.isArray(group?.buckets) ? group.buckets : []).flatMap(bucket => {
-      const name = `${groupName}${bucket.name ? " · " + label(bucket.name) : ""}`;
-      if (bucket.disabled === true) return [{ id: label(bucket.id), label: name, unlimited: true, used: null, remaining: null, resetAt: null, minutes: null }];
-      const fraction = bucket.remaining_fraction;
-      if (!finite(fraction) || fraction < 0 || fraction > 1) return [];
-      const row = window(bucket.id, name, (1 - fraction) * 100, bucket.reset_time, bucket.window === "weekly" ? 10080 : bucket.window === "5h" ? 300 : null);
-      return row ? [row] : [];
-    });
-    if (!rows.length) continue;
-    return rows
-      .map((row, index) => [row, index])
-      .sort(([a, i], [b, j]) => {
-        const ma = a.minutes ?? Infinity, mb = b.minutes ?? Infinity;
-        return ma !== mb ? ma - mb : i - j;
-      })
-      .map(([row]) => row);
-  }
-  return [];
+  // Only the first group is kept; third-party quotas are never shown or used for warnings.
+  const group = envelope.command.data.groups[0];
+  const groupName = label(group?.name || "Antigravity");
+  const rows = (Array.isArray(group?.buckets) ? group.buckets : []).flatMap(bucket => {
+    const name = `${groupName}${bucket.name ? " · " + label(bucket.name) : ""}`;
+    if (bucket.disabled === true) return [{ id: label(bucket.id), label: name, unlimited: true, used: null, remaining: null, resetAt: null, minutes: null }];
+    const fraction = bucket.remaining_fraction;
+    if (!finite(fraction) || fraction < 0 || fraction > 1) return [];
+    const row = window(bucket.id, name, (1 - fraction) * 100, bucket.reset_time, bucket.window === "weekly" ? 10080 : bucket.window === "5h" ? 300 : null);
+    return row ? [row] : [];
+  });
+  return rows
+    .map((row, index) => [row, index])
+    .sort(([a, i], [b, j]) => {
+      const ma = a.minutes ?? Infinity, mb = b.minutes ?? Infinity;
+      return ma !== mb ? ma - mb : i - j;
+    })
+    .map(([row]) => row);
 }
 export function quotaWarning(data) {
   if (!["stale", "unavailable"].includes(data?.state) || ["missing-cli", "signed-out"].includes(data.reason)) return "";
