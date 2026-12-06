@@ -92,7 +92,8 @@ export default class Quota {
         }))
         .when(Boolean(data?.message), el => el.child(div().text_size(TYPE.sm).text_color(stale ? t.ansi3 : t.muted).child(data.message)));
     };
-    return v_flex().id("sessions-quota").size_full().min_h(0).bg(t.surface).text_color(t.foreground).text_size(TYPE.md)
+    // In the footer popover the page takes its content height, which the popover caps.
+    return v_flex().id("sessions-quota").when(this.p.statusbar, el => el.w_full().flex_initial()).when(!this.p.statusbar, el => el.size_full()).min_h(0).bg(t.surface).text_color(t.foreground).text_size(TYPE.md)
       .child(h_flex().px(8).py(7).gap(3).flex_none()
         .child(button("quota-remaining", "Remaining", mode === "remaining", () => setShared("sessions-plus.quota-mode", "remaining")))
         .child(button("quota-used", "Used", mode === "used", () => setShared("sessions-plus.quota-mode", "used")))
@@ -105,7 +106,7 @@ export default class Quota {
         .child(h_flex().gap(4).children(Object.keys(PROVIDERS).map(provider => button(`quota-show-${provider}`,
           h_flex().items_center().gap(4).child(div().child(hidden.has(provider) ? "○" : "✓")).child(providerIcon(provider, 14)).child(div().min_w(0).truncate().child(provider === "claude" ? "Claude" : PROVIDERS[provider])),
           !hidden.has(provider), (_e, cx) => this.toggleProvider(provider, cx)).flex_1().min_w(0))))))
-      .child(v_flex().id("quota-cards").flex_1().min_h(0).overflow_y_scrollbar().p(8).gap(9).pr(16).children(available.map(card))
+      .child(v_flex().id("quota-cards").when(this.p.statusbar, el => el.flex_initial()).when(!this.p.statusbar, el => el.flex_1()).min_h(0).overflow_y_scrollbar().p(8).gap(9).pr(16).children(available.map(card))
         .when(!available.length, el => el.child(div().p(10).text_color(t.muted).child(!visible.length ? "All agents are hidden. Open Agents to show account quota." : loading ? "Reading account quota…" : "No account quota to show."))))
       .child(div().px(10).py(7).text_size(TYPE.xs).text_color(t.dim).flex_none().child(window()?.platform === "macos" ? this.p.statusbar ? "Local accounts · Refreshes every 5 min" : "Local accounts · Refreshes every 5 min while Status is shown" : "Account quota currently requires macOS"));
   }
