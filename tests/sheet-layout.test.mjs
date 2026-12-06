@@ -1,0 +1,214 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import { cloneLayout } from "../install.mjs";
+import { update } from "../update.mjs";
+import { isSheetLayout, useSheetWorkspace, useProjectSpaces, useAgentsPlus, usePaneHeader, useUnifiedSidebar, hasUnifiedSidebar, SHEET_FOOTER_HEIGHT } from "../workspace-layout.mjs";
+
+// Herdr 0.1.19's main layout (the sheet look), trimmed to the structure the integration reads.
+function sheetMain() {
+  return {
+    id: "root", type: "row", titlebar: "none", traffic_lights: [12, 16], background: "chrome", terminal_padding: [6, 18],
+    options: {
+      pane_gaps: { kind: "choice", label: "Pane gaps", default: "off", choices: [{ value: "off", label: "Off" }, { value: "4", label: "4" }], set: { 4: { sheet: { gap: 4 } } } },
+      sidebar_button: { kind: "choice", label: "Sidebar button", default: "rail", choices: [{ value: "rail", label: "Fold to rail" }, { value: "hide", label: "Hide" }] },
+      space_marks: { kind: "choice", label: "Space marks", default: "color", choices: [{ value: "color", label: "Color" }, { value: "letter", label: "Letter" }] },
+      helpers: { kind: "choice", label: "Helpers", default: "show", choices: [{ value: "show", label: "Show" }, { value: "folded", label: "Folded" }] },
+    },
+    children: [
+      { id: "sidebar", type: "column", size: { px: 268 }, min: 44, max: 480, resizable: false, children: [
+        { id: "sidebar-top", type: "block", size: { px: 46 }, window_drag: true, content: { mod: "sheet-side", props: { part: "top" } } },
+        { id: "sidebar-lists", type: "column", divider: { width: 1, color: "border" }, children: [
+          { id: "spaces", type: "block", size: { weight: 1 }, min: 90, content: { mod: "sheet-side", props: { part: "spaces" } } },
+          { id: "agents", type: "block", size: { weight: 1 }, min: 90, content: { mod: "sheet-side", props: { part: "agents" } } },
+        ] },
+        { id: "sidebar-footer", type: "block", size: { px: 32 }, content: { mod: "sheet-side", props: { part: "foot" } } },
+      ] },
+      { id: "work", type: "column", resizable: false, children: [
+        { id: "tabs", type: "block", size: { px: 46 }, window_drag: true, content: { mod: "sheet-tabs" } },
+        { id: "work-body", type: "row", resizable: false, children: [
+          { id: "sheet-left-margin", type: "row", size: { px: 8 }, hidden: true, children: [] },
+          { id: "sheet", type: "row", background: "background", corners: { radii: [11, 11, 11, 11], outside: "chrome" }, children: [
+            { id: "main", type: "block", background: "border", content: { tab: "active", pane: { gap: 1, veil: 0.15,
+              header: { content: { mod: "sheet-pane" }, program_background: true, height: 32 } } } },
+            { id: "panel", type: "column", hidden: true, size: { px: 368 }, padding: [1, 0], children: [
+              { id: "panel-body", type: "stack", active: "files", children: [
+                { id: "files", type: "block", content: { mod: "files", props: { bare: true } } },
+                { id: "changes", type: "block", content: { mod: "changes", props: { bare: true } } },
+              ] },
+            ] },
+          ] },
+          { id: "sheet-right-margin", type: "row", size: { px: 8 }, children: [] },
+        ] },
+        { id: "work-bottom", type: "row", size: { px: 8 }, children: [] },
+      ] },
+    ],
+  };
+}
+
+const all = node => !node || typeof node !== "object" ? [] : [node, ...(node.children ?? []).flatMap(all)];
+const find = (node, id) => all(node).find(item => item.id === id);
+const mods = node => all(node).filter(item => item.content?.mod).map(item => [item.id, item.content.mod, item.content.props?.role ?? item.content.props?.part ?? null]);
+
+test("only Herdr's sheet layout is recognized as one", () => {
+  assert.equal(isSheetLayout(sheetMain()), true);
+  const old = sheetMain(); find(old, "tabs").content.mod = "tabs";
+  assert.equal(isSheetLayout(old), false);
+  assert.equal(isSheetLayout(null), false);
+  assert.equal(useSheetWorkspace(old).integrated, false);
+});
+
+test("Sessions joins the sheet: its panel in the stack, its button beside the tabs and the quota footer under the sheet", () => {
+  const source = sheetMain(), before = JSON.stringify(source);
+  const { layout, changed, integrated } = useSheetWorkspace(source);
+  assert.equal(JSON.stringify(source), before, "the source is not mutated");
+  assert.equal(changed, true); assert.equal(integrated, true);
+  const body = find(layout, "panel-body");
+  assert.deepEqual(body.children.map(child => child.id), ["files", "changes", "files-plus-sessions"]);
+  assert.deepEqual(find(layout, "files-plus-sessions").content, { mod: "sessions-plus", props: { role: "sessions", bare: true } });
+
+  const work = find(layout, "work"), toolbar = work.children[0];
+  assert.equal(toolbar.id, "workspace-plus-toolbar"); assert.equal(toolbar.type, "row"); assert.deepEqual(toolbar.size, { px: 46 });
+  assert.deepEqual(toolbar.children.map(child => child.id), ["tabs", "workspace-plus-sessions-button"]);
+  assert.deepEqual(toolbar.children[0].size, { weight: 1 }); assert.equal(toolbar.children[0].window_drag, true);
+  assert.deepEqual(toolbar.children[1].content.props, { role: "toolbar", sheet: true, panel: "panel", stack: "panel-body", child: "files-plus-sessions" });
+  assert.equal(toolbar.children[1].window_drag, true);
+
+  const footer = work.children.at(-1);
+  assert.deepEqual(footer, { id: "status", type: "block", size: { px: SHEET_FOOTER_HEIGHT }, content: { mod: "sessions-plus", props: { role: "footer", sheet: true } } });
+  assert.equal(find(layout, "work-bottom"), undefined);
+  // Herdr's own sidebar foot stays; it has the same height, so both bottoms line up.
+  assert.equal(find(layout, "sidebar-footer").size.px, SHEET_FOOTER_HEIGHT);
+  // Native Spaces and Agents line themselves up with the panel; the lists get no padding.
+  assert.equal(find(layout, "sidebar-lists").padding, undefined);
+  // Native Spaces and Agents are still there, so their options stay.
+  assert.deepEqual(Object.keys(layout.options), ["pane_gaps", "sidebar_button", "space_marks", "helpers"]);
+});
+
+test("integrating twice changes nothing and keeps one Sessions button and footer", () => {
+  const once = useSheetWorkspace(sheetMain()).layout, twice = useSheetWorkspace(once);
+  assert.equal(twice.changed, false); assert.equal(twice.integrated, true);
+  assert.equal(all(twice.layout).filter(node => node.content?.props?.role === "toolbar").length, 1);
+  assert.equal(all(twice.layout).filter(node => node.content?.props?.role === "footer").length, 1);
+});
+
+test("a sheet layout without the bottom margin gets the footer at the end of the work column", () => {
+  const source = sheetMain(), work = find(source, "work");
+  work.children = work.children.filter(child => child.id !== "work-bottom");
+  const { layout } = useSheetWorkspace(source);
+  assert.equal(find(layout, "work").children.at(-1).content.props.role, "footer");
+});
+
+test("an edited sheet layout is left alone", () => {
+  const twoSessions = sheetMain();
+  find(twoSessions, "panel-body").children.push({ id: "a", type: "block", content: { mod: "sessions-plus" } }, { id: "b", type: "block", content: { mod: "sessions-plus", props: { role: "sessions" } } });
+  assert.equal(useSheetWorkspace(twoSessions).integrated, false);
+  const noPanel = sheetMain(); find(noPanel, "panel").id = "side-panel";
+  assert.equal(useSheetWorkspace(noPanel).integrated, false);
+});
+
+test("sheet-side Spaces and Agents switch to Project Spaces and Agents Plus and back to their sheet parts", () => {
+  const projects = useProjectSpaces(sheetMain());
+  assert.equal(projects.found, true); assert.equal(projects.changed, true);
+  assert.deepEqual(find(projects.layout, "spaces").content, { mod: "project-spaces", props: {} });
+  const agents = useAgentsPlus(projects.layout);
+  assert.deepEqual(find(agents.layout, "agents").content, { mod: "agents-plus", props: {} });
+  // The top and foot parts are not lists; they stay Herdr's.
+  assert.deepEqual(find(agents.layout, "sidebar-top").content, { mod: "sheet-side", props: { part: "top" } });
+  const back = useProjectSpaces(useAgentsPlus(agents.layout, false).layout, false);
+  assert.deepEqual(find(back.layout, "spaces").content, { mod: "sheet-side", props: { part: "spaces" } });
+  assert.deepEqual(find(back.layout, "agents").content, { mod: "sheet-side", props: { part: "agents" } });
+});
+
+test("the sheet pane header becomes the Files Plus header in sheet mode and keeps the program color", () => {
+  const { layout, changed } = usePaneHeader(sheetMain());
+  assert.equal(changed, true);
+  assert.deepEqual(find(layout, "main").content.pane.header, { content: { mod: "files-plus", props: { role: "pane-header", sheet: true } }, program_background: true, height: 32 });
+});
+
+test("cloning Herdr's sheet main gives the Agent Workspace on the sheet look", () => {
+  const layout = cloneLayout(sheetMain(), { sessions: true, unifiedSidebar: true });
+  assert.deepEqual(mods(layout), [
+    ["sidebar-top", "sheet-side", "top"],
+    ["spaces", "project-spaces", null],
+    ["sidebar-footer", "sheet-side", "foot"],
+    ["tabs", "sheet-tabs", null],
+    ["workspace-plus-sessions-button", "sessions-plus", "toolbar"],
+    ["files", "files-plus", null],
+    ["changes", "files-plus", "changes"],
+    ["files-plus-sessions", "sessions-plus", "sessions"],
+    ["status", "sessions-plus", "footer"],
+  ]);
+  assert.equal(find(layout, "spaces").content.props.unified, true);
+  assert.equal(hasUnifiedSidebar(layout), true);
+  // Files and Changes stay bare on the sheet; the panel is shown with Files.
+  assert.equal(find(layout, "files").content.props.bare, true);
+  assert.equal(find(layout, "panel").hidden, false); assert.equal(find(layout, "panel-body").active, "files");
+  assert.deepEqual(find(layout, "main").content.pane.header.content.props, { role: "pane-header", sheet: true });
+  // Options only Herdr's own lists read are gone; the rest of the look is the source's.
+  assert.deepEqual(Object.keys(layout.options), ["pane_gaps", "sidebar_button"]);
+  assert.deepEqual(find(layout, "sheet").corners, { radii: [11, 11, 11, 11], outside: "chrome" });
+  assert.equal(layout.background, "chrome");
+  // Project Spaces' header rule lines up with the panel header's: the lists get the panel's 1 px padding.
+  assert.deepEqual(find(layout, "sidebar-lists").padding, [1, 0]);
+  // The unified sidebar can still be split back into its two lists.
+  const separate = useUnifiedSidebar(layout, false).layout;
+  assert.deepEqual(find(separate, "sidebar-lists").children.map(child => child.content.mod), ["project-spaces", "agents-plus"]);
+});
+
+test("cloning the sheet main without Sessions keeps Herdr's tabs and the bottom margin", () => {
+  const layout = cloneLayout(sheetMain(), { sessions: false });
+  assert.equal(find(layout, "tabs").content.mod, "sheet-tabs");
+  assert(find(layout, "work-bottom"));
+  assert.equal(all(layout).some(node => node.content?.mod === "sessions-plus"), false);
+});
+
+function write(path, text) { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); }
+
+function updateFixture(t, installedLayout) {
+  const root = mkdtempSync(join(tmpdir(), "herdr-sheet-rebuild-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const home = join(root, "home"), sources = join(root, "sources");
+  write(join(home, "layouts", "main.json"), JSON.stringify(sheetMain(), null, 2) + "\n");
+  for (const mod of ["files-plus", "sessions-plus", "project-spaces", "agents-plus"]) {
+    for (const file of ["main.js", "model.js", "history.mjs", "trash.mjs"]) write(join(sources, mod, file), "export default class Mod {}\n");
+    write(join(sources, mod, "mod.json"), '{"place":"none"}\n');
+    write(join(home, "mods", mod, "main.js"), "old\n");
+  }
+  const original = JSON.stringify(installedLayout, null, 2) + "\n";
+  write(join(home, "layouts", "Agent-Workspace.json"), original);
+  const options = { home, source: join(sources, "files-plus"), sessionsSource: join(sources, "sessions-plus"),
+    projectsSource: join(sources, "project-spaces"), agentsSource: join(sources, "agents-plus") };
+  return { home, original, options };
+}
+
+test("--rebuild-layout rebuilds the installed layout from the sheet main, keeps its choices and theme, and backs it up out of the layout list", (t) => {
+  const old = cloneLayout(sheetMain(), { sessions: true, unifiedSidebar: true });
+  // An installed layout from the old look: the choices and the theme are what must carry over.
+  const installed = { id: "root", type: "column", theme: "workspace-frosted", agent_workspace_unified_sidebar: old.agent_workspace_unified_sidebar,
+    children: [{ id: "sidebar", type: "column", children: [{ id: "sidebar-lists", type: "column", children: [find(old, "spaces")] }] }] };
+  const f = updateFixture(t, installed);
+  const result = update({ ...f.options, rebuildLayout: true });
+  assert.equal(result.layoutUpdated, true);
+  const rebuilt = JSON.parse(readFileSync(join(f.home, "layouts", "Agent-Workspace.json"), "utf8"));
+  assert.equal(rebuilt.theme, "workspace-frosted");
+  assert.equal(isSheetLayout(rebuilt), true);
+  assert.equal(find(rebuilt, "spaces").content.props.unified, true);
+  assert.equal(find(rebuilt, "status").content.props.sheet, true);
+  // The backup sits in a dot folder, which Herdr does not list as a layout.
+  assert.equal(dirname(result.backup), join(realpathSync(f.home), "layouts", ".agent-workspace-backups"));
+  assert.equal(readFileSync(result.backup, "utf8"), f.original);
+  assert.deepEqual(readdirSync(join(f.home, "layouts")).filter(name => name.endsWith(".json")).sort(), ["Agent-Workspace.json", "main.json"]);
+  // Rebuilding again finds nothing to change and keeps no second backup.
+  const again = update({ ...f.options, rebuildLayout: true });
+  assert.equal(again.layoutUpdated, false); assert.equal(again.backup, null);
+  assert.equal(readdirSync(join(f.home, "layouts", ".agent-workspace-backups")).length, 1);
+});
+
+test("--rebuild-layout cannot be combined with --integrate-layout", (t) => {
+  const f = updateFixture(t, { id: "root", type: "block", content: { mod: "files-plus" } });
+  assert.throws(() => update({ ...f.options, rebuildLayout: true, integrateLayout: true }), /--rebuild-layout replaces --integrate-layout/);
+  assert.equal(existsSync(join(f.home, "layouts", ".agent-workspace-backups")), false);
+});

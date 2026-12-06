@@ -162,3 +162,16 @@ test('footer context, agent count, commands and the real memory badge share cent
  const deps={...perf,div:element,svg:element,h_flex:element},source=readFileSync(new URL('../mods/sessions-plus/resources.js',import.meta.url),'utf8').replace(/^import[\s\S]*?;\n/gm,'').replace('export default class','return class'),Resources=uiFunction(...Object.keys(deps),source)(...Object.values(deps)),resources=new Resources();resources.snapshot=null;
  const badge=resources.trigger({});assert(Object.hasOwn(badge.attributes,'items_center'));assert.equal(badge.attributes.h,24);assert.equal(badge.attributes.line_height,'16px');
 });
+
+test("on Herdr's sheet the footer drops its rule and the machine name the sidebar foot already shows, and keeps quota and resources", () => {
+  const sheet = fixture({ props: { sheet: true }, spaces: [{ active: true, machine: "remote-host", branch: "main" }], agents: [{ status: "blocked" }] });
+  const tree = sheet.render(), context = text(find(tree, "workspace-status-context"));
+  assert.equal(tree.attributes.border_t, undefined);
+  assert.doesNotMatch(context, /remote-host|This computer/);
+  assert.match(context, /main/); assert.match(context, /1 agents/); assert.match(context, /1 needs you/);
+  assert(find(tree, "fixture-statusbar")); assert(find(tree, "fixture-resources"));
+  assert(find(tree, "workspace-launcher-button")); assert(find(tree, "workspace-commands"));
+  const classic = fixture().render();
+  assert.equal(classic.attributes.border_t, 1);
+  assert.match(text(find(classic, "workspace-status-context")), /This computer/);
+});
