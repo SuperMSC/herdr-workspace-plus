@@ -6,7 +6,7 @@ import { eventCost, priceFor } from "./usage-pricing.js";
 
 export const USAGE_PROVIDERS = ["claude", "codex"];
 export const TOKEN_PROVIDERS = ["claude", "codex"];
-export const RANGES = { "7d": "Last 7 days", month: "This month" };
+export const RANGES = { "7d": "Last 7 days", "30d": "Last 30 days" };
 export const PLAN_PRICE_KEY = "sessions-plus.plan-price.v1";
 export const CHART_DAYS = 30;
 const TURN_MODELS = 64;
@@ -84,12 +84,12 @@ export function localDay(ms) { const d = new Date(ms); return `${d.getFullYear()
 export function rangeStarts(now = Date.now()) {
   const today = new Date(now); today.setHours(0, 0, 0, 0);
   const week = new Date(today); week.setDate(week.getDate() - 6);
-  const month = new Date(today); month.setDate(1);
+  const days30 = new Date(today); days30.setDate(days30.getDate() - 29);
   const chart = new Date(today); chart.setDate(chart.getDate() - (CHART_DAYS - 1));
-  return { "7d": +week, month: +month, chart: +chart, today: +today };
+  return { "7d": +week, "30d": +days30, chart: +chart, today: +today };
 }
 /** The earliest instant any view needs; older events and files can be dropped. */
-export const retentionStart = (now = Date.now()) => { const s = rangeStarts(now); return Math.min(s.month, s.chart); };
+export const retentionStart = (now = Date.now()) => { const s = rangeStarts(now); return Math.min(s["30d"], s.chart); };
 
 const emptyTokens = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 });
 function addTokens(target, event) {
@@ -117,7 +117,7 @@ export function summarize(files, { now = Date.now(), limited = false, warnings =
     const events = file.provider === "codex" && file.events.some(e => e.x === "rec") ? file.events.filter(e => e.x === "rec") : file.events;
     const map = unique[file.provider];
     for (const event of events) {
-      if (event.t < starts.chart && event.t < starts.month) continue;
+      if (event.t < starts.chart && event.t < starts["30d"]) continue;
       const seen = map.get(event.k);
       // Claude writes one record per content block of a message; later ones carry the final counts.
       if (!seen) map.set(event.k, { ...event, store: file.store });
@@ -238,7 +238,7 @@ export function planPrice(value) {
 export function planMultiple({ cost, monthlyPrice, range, partial = false, unpricedTokens = 0 }) {
   const price = planPrice(monthlyPrice);
   if (price === null || !Object.hasOwn(RANGES, range) || !Number.isFinite(cost) || cost < 0) return null;
-  const plan = range === "7d" ? price * (7 / 30.4375) : price, value = cost / plan, floor = Boolean(partial) || unpricedTokens > 0;
+  const plan = price * ((range === "7d" ? 7 : 30) / 30.4375), value = cost / plan, floor = Boolean(partial) || unpricedTokens > 0;
   return Number.isFinite(value) && !(floor && value === 0) ? { value, floor, cost, plan } : null;
 }
 

@@ -10,7 +10,7 @@ export const USAGE_RANGE_KEY = "sessions-plus.usage-range";
 const STALE_AFTER = 300000;
 
 /**
- * Per-agent usage for the last 7 days and this month, estimated at API list prices.
+ * Per-agent usage for the last 7 days and the last 30 days, estimated at API list prices.
  * `compact` is the Stats page of the footer quota popover; otherwise it is the full dialog.
  */
 export default class UsageStats {
@@ -20,7 +20,8 @@ export default class UsageStats {
     this.load(cx);
   }
 
-  range() { return shared(USAGE_RANGE_KEY) === "month" ? "month" : "7d"; }
+  // "month" was the earlier calendar-month choice; it now means the last 30 days.
+  range() { return ["30d", "month"].includes(shared(USAGE_RANGE_KEY)) ? "30d" : "7d"; }
 
   /** Reads again only when asked or when the last reading is over five minutes old. */
   load(cx, force = false) {
@@ -213,7 +214,7 @@ export default class UsageStats {
 
   render() {
     const t = theme(), range = this.range(), view = this.data?.ranges?.[range], days = this.data?.days ?? [];
-    const content = v_flex().id(this.compact ? "usage-stats-compact" : "usage-stats").size_full().min_h(0).when(this.compact, el => el.pl(8).pt(7).pb(8)).when(!this.compact, el => el.p(14)).gap(8).bg(t.surface).text_color(t.foreground).text_size(TYPE.md)
+    const content = v_flex().id(this.compact ? "usage-stats-compact" : "usage-stats").when(this.compact, el => el.w_full().flex_initial()).when(!this.compact, el => el.size_full()).min_h(0).when(this.compact, el => el.pl(8).pt(7).pb(8)).when(!this.compact, el => el.p(14)).gap(8).bg(t.surface).text_color(t.foreground).text_size(TYPE.md)
       .when(!this.compact, el => el.track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } }))
       .child(this.header(t, range))
       // In the popover the right edge belongs to the scrollbar, as on the Quota page.
@@ -223,7 +224,7 @@ export default class UsageStats {
     if (!view) return content.child(div().p(10).text_color(t.muted).child(this.loading ? "Reading local Claude Code and Codex logs…" : "No usage data yet."));
     const cards = TOKEN_PROVIDERS.map(provider => this.card(t, provider, view.providers[provider], days.filter(day => Date.parse(day.date + "T00:00:00") >= view.from - 3600000), view.from, range));
     if (this.compact) return content
-      .child(v_flex().id("usage-cards").flex_1().min_h(0).gap(9).overflow_y_scrollbar().pr(16)
+      .child(v_flex().id("usage-cards").flex_initial().min_h(0).gap(9).overflow_y_scrollbar().pr(16)
         .child(h_flex().flex_none().items_center().gap(6).px(2).child(div().flex_1().text_color(t.muted).child(`${view.label} · all agents`)).child(div().font_semibold().child(formatUsd(view.cost))))
         .children(cards))
       .child(this.footer(t));

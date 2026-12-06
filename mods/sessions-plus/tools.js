@@ -23,7 +23,7 @@ export default class WorkspaceTools {
     const rows = [
       ["launcher", "Quick launcher", "Find agents, projects and saved commands."],
       ["git-overview", "Git overview", "Pending changes, unpushed commits, stash and conflicts across repositories."],
-      ["usage-stats", "Usage stats", "Claude Code and Codex tokens and estimated cost for the last 7 days and this month."],
+      ["usage-stats", "Usage stats", "Claude Code and Codex tokens and estimated cost for the last 7 days and the last 30 days."],
       ["deliverables", "Deliverables", "Files and links to read, review and archive."],
       ["screen-picker", "Screen picker", "Pick paths and links from the captured terminal.", !this.p.target],
       ["presets", "Project presets", "Review and launch a saved workspace."],

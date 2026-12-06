@@ -12,10 +12,10 @@ import { launcherRows } from "../mods/sessions-plus/launcher-model.js";
 
 const { claudeRecord, codexRecord, freshState, summarize, rangeStarts, formatTokens, formatUsd, formatCount, usageResult, withAccountUsage } = usageModel;
 
-test("plan value uses the full monthly price or the prorated seven-day price and requires complete pricing", () => {
+test("plan value uses the monthly price prorated to 30 or 7 days and requires complete pricing", () => {
   const { planMultiple, planPrice } = usageModel;
-  const values = { cost: 42, monthlyPrice: 10, range: "month", unpricedTokens: 0 };
-  const pick = result => result && { value: result.value, floor: result.floor };
+  const values = { cost: 42 * (30 / 30.4375), monthlyPrice: 10, range: "30d", unpricedTokens: 0 };
+  const pick = result => result && { value: Math.round(result.value * 1e9) / 1e9, floor: result.floor };
   assert.deepEqual(pick(planMultiple(values)), { value: 4.2, floor: false });
   assert.deepEqual(pick(planMultiple({ ...values, range: "7d", cost: 10 * (7 / 30.4375) * 2 })), { value: 2, floor: false });
   assert.deepEqual(pick(planMultiple({ ...values, cost: 0 })), { value: 0, floor: false });
@@ -96,8 +96,8 @@ test("Codex per-request records use their turn's model and tier; cumulative read
   const [first] = state.events;
   assert.deepEqual([first.m, first.i, first.r, first.o, first.p, first.f], ["gpt-6.2-sol", 400, 600, 50, 1000, 1]);
   const result = summarize([{ provider: "codex", store: "/codex", events: state.events, meta: state }], { now: NOW });
-  const codex = result.ranges.month.providers.codex;
-  assert.equal(result.ranges.month.sessions[0].title, `Codex ${codexId.slice(0, 8)}`, "an untitled session is named by its ID");
+  const codex = result.ranges["30d"].providers.codex;
+  assert.equal(result.ranges["30d"].sessions[0].title, `Codex ${codexId.slice(0, 8)}`, "an untitled session is named by its ID");
   assert.equal(codex.requests, 1, "replayed response IDs and cumulative readings are not counted again");
   assert.equal(codex.cost, eventCost("codex", first));
 
@@ -112,19 +112,19 @@ test("Codex per-request records use their turn's model and tier; cumulative read
 
 test("ranges, daily buckets and projects; only Claude Code and Codex are reported", () => {
   const starts = rangeStarts(NOW);
-  assert.equal(new Date(starts["7d"]).getDate(), 16); assert.equal(new Date(starts.month).getDate(), 1);
+  assert.equal(new Date(starts["7d"]).getDate(), 16); assert.equal(starts["30d"], starts.chart); assert.equal(usageModel.localDay(starts["30d"]), "2026-10-24");
   const events = [assistant({ id: "a", day: 22 }), assistant({ id: "b", day: 15 }), assistant({ id: "c", day: 2 }), assistant({ id: "d", day: 20, session: "other", model: "mystery-model" })]
     .map(record => { const state = freshState(); claudeRecord(record, state); return state.events[0]; });
   const result = summarize([{ provider: "claude", store: "/store", events, meta: { sessionId: claudeId, cwd: "/work/app/src", title: {} } }],
     { now: NOW, projectOf: cwd => cwd.replace(/\/src$/, "") });
   assert.equal(result.days.length, 30); assert.equal(result.days.at(-1).date, "2026-11-22");
   assert.equal(result.ranges["7d"].providers.claude.requests, 2);
-  assert.equal(result.ranges.month.providers.claude.requests, 4);
+  assert.equal(result.ranges["30d"].providers.claude.requests, 4);
   assert.deepEqual(Object.keys(result.ranges["7d"].providers), ["claude", "codex"]);
   assert.deepEqual(result.unpriced, ["Claude Code · mystery-model"]);
   assert(result.ranges["7d"].providers.claude.unpricedTokens > 0);
-  assert.equal(result.ranges.month.projects[0].cwd, "/work/app");
-  assert.equal(result.ranges.month.projects[0].sessions, 2);
+  assert.equal(result.ranges["30d"].projects[0].cwd, "/work/app");
+  assert.equal(result.ranges["30d"].projects[0].sessions, 2);
   assert.equal(result.days.find(day => day.date === "2026-11-15").providers.claude.requests, 1);
   assert.doesNotThrow(() => usageResult(result));
   assert.throws(() => usageResult({ ranges: {} }), /invalid/);
@@ -262,8 +262,8 @@ test("the quota popover gains a Stats page that reads usage once and opens the f
   // Showing the page again within five minutes does not read again.
   find(tree, "quota-popover-page-quota").events.on_click({}, f.cx); find(bar.render(f.cx), "quota-popover-page-stats").events.on_click({}, f.cx); await f.settle();
   assert.equal(f.calls.length, 1);
-  find(bar.render(f.cx), "usage-range-month").events.on_click({}, f.cx);
-  assert.equal(f.state["sessions-plus.usage-range"], "month");
+  find(bar.render(f.cx), "usage-range-30d").events.on_click({}, f.cx);
+  assert.equal(f.state["sessions-plus.usage-range"], "30d");
   // Details closes the popover at once: the bar must be redrawn, not only marked closed.
   let notified = 0; const clickCx = { ...f.cx, notify() { notified++; } };
   bar.open = true; find(bar.render(f.cx), "usage-details").events.on_click({}, clickCx);
@@ -283,8 +283,9 @@ test("both Stats presentations save optional provider prices, validate edits, an
     f.deps.Input = { new: element };
     const Stats = view("usage-stats", f.deps), stats = new Stats();
     stats.init({ compact }, f.cx); await f.settle();
-    f.state["sessions-plus.usage-range"] = "month";
-    stats.data.ranges.month.providers.claude.cost = 42;
+    // A choice saved by older versions ("month") reads as the last 30 days.
+    f.state["sessions-plus.usage-range"] = compact ? "month" : "30d";
+    stats.data.ranges["30d"].providers.claude.cost = 42 * (30 / 30.4375);
     const price = () => find(stats.render(f.cx), "usage-plan-price-claude");
     assert.equal(text(price()), "Optional");
     price().events.on_click({}, f.cx);
@@ -370,11 +371,11 @@ test("Codex account days replace local tokens day by day and cost scales by the 
   const local = pricedCodex(), result = withAccountUsage(local, accountDays);
   const near = (actual, expected) => assert(Math.abs(actual - expected) < 1e-9, `${actual} ≉ ${expected}`);
   near(local.ranges["7d"].providers.codex.cost, 0.8);
-  const week = result.ranges["7d"].providers.codex, month = result.ranges.month.providers.codex;
+  const week = result.ranges["7d"].providers.codex, month = result.ranges["30d"].providers.codex;
   // 20th and 21st from the account; the 22nd keeps its larger local count; the 1st is outside the week.
   assert.equal(week.account.tokens, 8200000); assert.equal(week.account.accountDays, 2); assert.equal(week.account.localTokens, 400000);
   near(week.account.rate, 2e-6); assert.equal(week.account.through, "2026-11-22");
-  near(week.cost, 16.4); near(month.cost, 36.4); assert.equal(month.account.tokens, 18200000); near(result.ranges.month.cost, 36.4);
+  near(week.cost, 16.4); near(month.cost, 36.4); assert.equal(month.account.tokens, 18200000); near(result.ranges["30d"].cost, 36.4);
   // Local breakdown, requests and sessions stay as read.
   assert.equal(week.requests, 2); assert.equal(week.tokens.total, 400000); assert.equal(week.sessions, 1);
   const day = date => result.days.find(row => row.date === date).providers.codex;
@@ -385,15 +386,15 @@ test("Codex account days replace local tokens day by day and cost scales by the 
   assert.doesNotThrow(() => usageResult(result));
   // Without local Codex logs no price can be estimated: tokens still come from the account, cost stays local.
   const empty = withAccountUsage(summarize([], { now: NOW }), accountDays);
-  assert.equal(empty.ranges.month.providers.codex.account.tokens, 18100000); assert.equal(empty.ranges.month.providers.codex.account.rate, null);
-  assert.equal(empty.ranges.month.providers.codex.cost, 0);
+  assert.equal(empty.ranges["30d"].providers.codex.account.tokens, 18100000); assert.equal(empty.ranges["30d"].providers.codex.account.rate, null);
+  assert.equal(empty.ranges["30d"].providers.codex.cost, 0);
 });
 
 test("the helper adds account usage when Codex answers and warns, except for a missing CLI, when it does not", async t => {
   const root = mkdtempSync(join(tmpdir(), "usage-account-test-")); t.after(() => rmSync(root, { recursive: true, force: true }));
   const options = { now: NOW, home: root, cache: false, stores: { claude: join(root, "claude"), codex: join(root, "codex") } }, stores = [];
   const ok = await collectUsageWithAccount(options, { accountUsage: async ({ store }) => { stores.push(store); return { state: "ok", days: accountDays }; } });
-  assert.deepEqual(stores, [join(root, "codex")]); assert.equal(ok.ranges.month.providers.codex.account.tokens, 18100000); assert.deepEqual(ok.warnings, []);
+  assert.deepEqual(stores, [join(root, "codex")]); assert.equal(ok.ranges["30d"].providers.codex.account.tokens, 18100000); assert.deepEqual(ok.warnings, []);
   const failed = await collectUsageWithAccount(options, { accountUsage: async () => ({ state: "unavailable", message: "Codex usage query timed out. Try again later." }) });
   assert.equal(failed.account, undefined); assert.match(failed.warnings.join("\n"), /timed out.*local logs only/);
   const thrown = await collectUsageWithAccount(options, { accountUsage: async () => { throw new Error("boom"); } });
