@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PROVIDERS } from "../mods/sessions-plus/model.js";
-import { claudeWindows, codexWindows, durationLabel, percentage, resetLabel, quotaWarning, quotaPace, paceLabel } from "../mods/sessions-plus/quota-model.js";
+import { claudeWindows, codexWindows, agyWindows, durationLabel, percentage, resetLabel, quotaWarning, quotaPace, paceLabel } from "../mods/sessions-plus/quota-model.js";
 
 function element() {
   const node = { childNodes: [], attributes: {}, events: {}, slots: {} };
@@ -405,12 +405,13 @@ test("every remaining clickable quota strip control shares centered 24px height 
   }
 });
 
-test("Antigravity's strip shows only its first quota group; third-party groups stay in the details", async () => {
+test("Antigravity shows only its own first quota group; third-party groups appear nowhere", async () => {
   const f = fixture({ "sessions-plus.quota-hidden": ["codex", "claude"] });
-  const windows = [
-    { ...row("Gemini Models · 5h", 0), minutes: 300, group: "Gemini Models" }, { ...row("Gemini Models · Weekly", 30), minutes: 10080, group: "Gemini Models" },
-    { ...row("Claude · 5h", 10), minutes: 300, group: "Claude" }, { ...row("Claude · Weekly", 60), minutes: 10080, group: "Claude" },
-  ];
+  const future = new Date(Date.now() + 86400000).toISOString();
+  const windows = agyWindows({ status: "SUCCESS", command: { name: "usage", data: { groups: [
+    { name: "Gemini Models", buckets: [{ id: "g-5h", name: "5h", window: "5h", remaining_fraction: 1, reset_time: future }, { id: "g-week", name: "Weekly", window: "weekly", remaining_fraction: 0.7, reset_time: future }] },
+    { name: "Claude", buckets: [{ id: "c-5h", name: "5h", window: "5h", remaining_fraction: 0.1, reset_time: future }, { id: "c-week", name: "Weekly", window: "weekly", remaining_fraction: 0.4, reset_time: future }] },
+  ] } } });
   await f.finish({ agy: { windows } });
   const item = f.bar.summaries("remaining").find(item => item.provider === "agy");
   assert.deepEqual(item.row, windows[1]); assert.equal(item.extra, 0);
@@ -418,7 +419,8 @@ test("Antigravity's strip shows only its first quota group; third-party groups s
   assert.doesNotMatch(item.tooltip, /Claude/);
   assert.doesNotMatch(text(find(f.render(), "quota-status-agy")), /Claude|\+2/);
   f.open(true);
-  assert.match(text(find(f.render(), "quota-cards")), /Claude · Weekly/);
+  assert.match(text(find(f.render(), "quota-cards")), /Gemini Models · Weekly/);
+  assert.doesNotMatch(text(find(f.render(), "quota-cards")), /Claude/);
 });
 
 test("a lowest window folded past the first two takes the second slot, named by its group, so bar and label agree", async () => {

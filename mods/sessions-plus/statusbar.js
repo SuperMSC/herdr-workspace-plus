@@ -41,21 +41,17 @@ export default class StatusBar {
         provider, row: null, text: "—", compact: "—", brief: "—", extra: 0, stale: false, warning,
         tooltip: `${PROVIDERS[provider]}\n${warning}`,
       }] : [];
-      // Antigravity reports several quota groups; the strip shows only the first (its own Gemini models).
-      // Third-party model groups appear in the details popover only.
-      const first = data.windows[0];
-      const strip = provider === "agy" && typeof first?.group === "string" ? data.windows.filter(item => item?.group === first.group) : data.windows;
-      const metered = strip.filter(row => Number.isFinite(row?.remaining) && Number.isFinite(row?.used));
+      const metered = data.windows.filter(row => Number.isFinite(row?.remaining) && Number.isFinite(row?.used));
       const row = metered.reduce((lowest, row) => !lowest || row.remaining < lowest.remaining ? row : lowest, null)
-        ?? strip.find(row => row?.unlimited);
+        ?? data.windows.find(row => row?.unlimited);
       if (!row) return [];
-      const windows = strip.filter(item => item?.unlimited || (Number.isFinite(item?.remaining) && Number.isFinite(item?.used)));
+      const windows = data.windows.filter(item => item?.unlimited || (Number.isFinite(item?.remaining) && Number.isFinite(item?.used)));
       const label = mode === "used" ? "Used" : "Remaining", stale = data.state === "stale";
       const details = windows.map(item => `${item.label}: ${percentage(item, mode)}${item.unlimited ? "" : ` · ${resetLabel(item.resetAt)}${!Number.isFinite(item.resetAt) && item.minutes === 300 ? " · Showing default 5h" : ""}\n${paceLabel(item, Date.now(), stale)}`}`);
       const tooltip = [`${PROVIDERS[provider]} · ${label}${stale ? " · Stale" : ""}`, ...details, warning].filter(Boolean).join("\n");
       // The reset countdown is kept apart from the window name and percentage so it can take a dimmer color;
       // the bar shows the lowest window, and that window is marked primary so the two read together.
-      // When that window is folded past the first two (e.g. another Antigravity quota group), it takes the second
+      // When that window is folded past the first two (e.g. a per-model Claude window), it takes the second
       // slot and keeps its group name, so it is not mistaken for the first group's window of the same length.
       const shown = windows.slice(0, 2), swapped = shown.length > 1 && !shown.includes(row);
       if (swapped) shown[1] = row;

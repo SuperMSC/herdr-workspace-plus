@@ -45,17 +45,19 @@ export function codexUsageDays(data) {
 }
 export function agyWindows(envelope) {
   if (envelope?.status !== "SUCCESS" || envelope.command?.name !== "usage" || !Array.isArray(envelope.command.data?.groups)) return null;
-  return envelope.command.data.groups.flatMap(group => {
-    // `group` keeps the quota group (e.g. Gemini Models, or a third-party model group) so the status strip can show only the first one.
-    const groupName = label(group.name || "Antigravity");
-    const rows = (Array.isArray(group.buckets) ? group.buckets : []).flatMap(bucket => {
+  // Antigravity reports several quota groups: its own Gemini models first, then third-party model groups.
+  // Only the first group with usable windows is kept; third-party quotas are not shown anywhere.
+  for (const group of envelope.command.data.groups) {
+    const groupName = label(group?.name || "Antigravity");
+    const rows = (Array.isArray(group?.buckets) ? group.buckets : []).flatMap(bucket => {
       const name = `${groupName}${bucket.name ? " · " + label(bucket.name) : ""}`;
-      if (bucket.disabled === true) return [{ id: label(bucket.id), label: name, group: groupName, unlimited: true, used: null, remaining: null, resetAt: null, minutes: null }];
+      if (bucket.disabled === true) return [{ id: label(bucket.id), label: name, unlimited: true, used: null, remaining: null, resetAt: null, minutes: null }];
       const fraction = bucket.remaining_fraction;
       if (!finite(fraction) || fraction < 0 || fraction > 1) return [];
       const row = window(bucket.id, name, (1 - fraction) * 100, bucket.reset_time, bucket.window === "weekly" ? 10080 : bucket.window === "5h" ? 300 : null);
-      return row ? [{ ...row, group: groupName }] : [];
+      return row ? [row] : [];
     });
+    if (!rows.length) continue;
     return rows
       .map((row, index) => [row, index])
       .sort(([a, i], [b, j]) => {
@@ -63,7 +65,8 @@ export function agyWindows(envelope) {
         return ma !== mb ? ma - mb : i - j;
       })
       .map(([row]) => row);
-  });
+  }
+  return [];
 }
 export function quotaWarning(data) {
   if (!["stale", "unavailable"].includes(data?.state) || ["missing-cli", "signed-out"].includes(data.reason)) return "";
