@@ -89,3 +89,22 @@ test("overlay opening, initialization and render failures cannot strand tooltip 
 test("closing the owning sidebar clears its active menu record without a deadline or timer", () => {
   const f = fixture(); f.main.spaceMenu(f.row); const menu = f.mount(); assert(f.storage.get(f.MENU_TOOLTIP_KEY)); f.main.close(f.cx); assert.equal(f.storage.get(f.MENU_TOOLTIP_KEY), null); const writes = f.writes.length; menu.close(f.cx); assert.equal(f.writes.length, writes);
 });
+
+test("Display opens the saved Recently closed limit, rejecting invalid input without changing it", () => {
+  const f = fixture(); f.main.unifiedView = {}; f.main.viewMenu();
+  const menu = f.mount(), index = menu.items().findIndex(item => item.label === "Recently closed · 10…");
+  assert(index >= 0); menu.choose(index, f.cx);
+  const spec = f.overlays.at(-1); assert.equal(spec.props.action, "recent-limit"); assert.equal(spec.props.value, "10");
+  const Prompt = uiFunction("RECENT_LIMIT_KEY", "setShared", "closeOverlay", source("prompt").replace("export default class", "return class"))(
+    model.RECENT_LIMIT_KEY, (key, value) => f.storage.set(key, value), id => f.closed.push(id));
+  const prompt = new Prompt(); prompt.p = {...spec.props, overlay:spec.id};
+  for (const input of ["", "-1", "1.5", "51", "a", "5e1"]) {
+    prompt.input = {value:()=>input}; prompt.save(f.cx);
+    assert.match(prompt.error, /0 to 50/); assert(!f.storage.has(model.RECENT_LIMIT_KEY)); assert(!f.closed.includes(spec.id));
+  }
+  for (const value of [0,1,17,50]) {
+    prompt.input = {value:()=>String(value)}; prompt.save(f.cx);
+    assert.equal(f.storage.get(model.RECENT_LIMIT_KEY),value);
+    assert.equal(f.closed.at(-1),spec.id);
+  }
+});

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { launcherKeys, zenKeys } from "../configure-launcher.mjs";
+import { attentionKeys, launcherKeys, zenKeys } from "../configure-launcher.mjs";
 import * as launcherModel from "../mods/sessions-plus/launcher-model.js";
 import { COMMANDS_KEY } from "../mods/sessions-plus/commands-model.js";
 import { PRESETS_KEY } from "../mods/sessions-plus/presets-model.js";
@@ -261,4 +261,16 @@ test("pane header clears macOS traffic lights only for titlebar-none Zen in the 
   f.store.set("layout", name); w.fullscreen = true; assert.equal(left(), 10);
   w.fullscreen = false; w.titlebar = "system"; assert.equal(left(), 10);
   w.titlebar = "none"; w.platform = "linux"; assert.equal(left(), 10);
+});
+
+test("Next attention shortcut is scoped to a unified sidebar and preserves custom bindings", () => {
+  const layout = { children:[{content:{mod:"project-spaces",props:{unified:true}}}] };
+  const added = attentionKeys({},name,layout,"darwin");
+  assert.equal(added.keys["layout:"+name]["cmd-alt-j"],"project-spaces.next-attention");
+  assert.equal(attentionKeys(added.keys,name,layout,"darwin").changed,false);
+  assert.equal(attentionKeys({},name,{},"darwin").unavailable,true);
+  for (const section of ["global","terminal","layout:"+name,"mod:project-spaces"]) {
+    const keys = {[section]:{"cmd-alt-j":"custom"}};
+    assert.deepEqual(attentionKeys(keys,name,layout,"darwin").keys,keys);
+  }
 });

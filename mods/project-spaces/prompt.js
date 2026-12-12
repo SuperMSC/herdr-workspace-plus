@@ -4,14 +4,14 @@ import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { theme, shared, setShared, closeOverlay } from "herdr";
-import { STATE_KEY, normalizeState, renameGroup, newGroupKey, createGroup } from "./model.js";
+import { RECENT_LIMIT_KEY, STATE_KEY, normalizeState, renameGroup, newGroupKey, createGroup } from "./model.js";
 
 export default class Prompt {
   init(p, cx) {
     this.p = p;
     this.error = "";
     this.handle = cx.focus_handle();
-    this.input = InputState.new({ value: p.value ?? "", placeholder: "Project name" });
+    this.input = InputState.new({ value: p.value ?? "", placeholder: p.action === "recent-limit" ? "0–50" : "Project name" });
     if (p.value) this.input.set_selected_range({ start: 0, end: p.value.length });
     this.input.on("submit", (_e, cx) => this.save(cx));
     this.input.focus();
@@ -20,6 +20,13 @@ export default class Prompt {
 
   save(cx) {
     const name = this.input.value();
+    if (this.p.action === "recent-limit") {
+      if (!/^\d{1,2}$/.test(name.trim()) || Number(name) > 50) {
+        this.error = "Enter a whole number from 0 to 50."; cx.notify(); return;
+      }
+      setShared(RECENT_LIMIT_KEY, Number(name));
+      closeOverlay(this.p.overlay); return;
+    }
     if (name.length > 60 || /[\x00-\x1f\x7f]/.test(name)) {
       this.error = "Use up to 60 characters, on one line.";
       cx.notify();
@@ -47,7 +54,7 @@ export default class Prompt {
     const button = (id, label, primary, callback) => h_flex().id(id).h(30).px(13).items_center().rounded(7).cursor_pointer()
       .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
       .text_color(primary ? t.solid_foreground : t.foreground).text_size(TYPE.md).hover(s => s.opacity(0.88)).on_click(callback).child(label);
-    const hint = this.p.action === "rename-group" ? "Leave empty to use the folder or repository name." : "The space moves into the new project.";
+    const hint = this.p.action === "recent-limit" ? "Show 1–50 sessions. Use 0 to hide the list." : this.p.action === "rename-group" ? "Leave empty to use the folder or repository name." : "The space moves into the new project.";
     return v_flex().id("project-spaces-prompt").size_full().min_h(0).p(18).gap(10).overflow_hidden()
       .bg(t.popover).text_color(t.foreground).text_size(TYPE.md)
       .track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } })

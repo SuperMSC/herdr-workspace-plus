@@ -231,7 +231,7 @@ export function unifiedRows(input = {}, supplied = {}) {
   for(const root of roots){const bucket=movedSpaces.get(container(root))||bucketOf(root);if(bucket){if(!bucketRoots.has(bucket))bucketRoots.set(bucket,[]);bucketRoots.get(bucket).push(root);}else rest.push(root);}
   const promotedNodes=new Set();for(const node of forest.nodes.values()){const root=rootOf.get(node.address);if(kept.has(node.address)&&root&&bucketOf(root)&&!node.target.disabled)promotedNodes.add(node.address);}
   const coveredTab=(w,tab)=>mode==="project"&&completeTab(w,tab,null)&&(directNodes.get(tab.id)||[]).every(node=>promotedNodes.has(node.address))&&(paneMembers.get(tab.id)||[]).every(p=>promotedNodes.has(p.terminal));
-  const rows=[],push=row=>{row.folded=!openRow(row,options,filtering);rows.push(row);return !row.folded;};
+  const rows=[],push=row=>{row.folded=!openRow(row,options,filtering);rows.push(row);return options.reveal || !row.folded;};
   const drawBranch = (root, depth, group = null, source = null, merged = false, section = null) => {
     const stack = [{ node: root, depth, merged }];
     while (stack.length) {
@@ -296,10 +296,40 @@ export function unifiedRows(input = {}, supplied = {}) {
   if(navigationOpen)for(const entry of mainGroups)drawGroup(entry,entry.remaining,0,mode==="project"?rest:[]);
   const unplaced=mode==="project"?rest.filter(node=>!node.owner||!s.spaces.has(node.owner.space)):[];
   if(unplaced.length){const header=baseRow("section","section:unplaced","Other live terminals",0);Object.assign(header,{foldable:true,childCount:unplaced.length,count:unplaced.length});if(push(header))for(const node of unplaced.sort(priority))drawBranch(node,0,null,null,false,"unplaced");}
-  const agentOrder=rows.filter(r=>r.agent).map(r=>r.address),size=Math.max(1,Math.min(UNIFIED_PAGE_SIZE,Number.isInteger(options.pageSize)?options.pageSize:UNIFIED_PAGE_SIZE)),pages=Math.max(1,Math.ceil(rows.length/size)),page=Math.max(0,Math.min(pages-1,Number.isInteger(options.page)?options.page:0));
+  // Find the focused path in the full projection, then prune unrelated folded branches.
+  const opened = [];
+  if (options.reveal) {
+    let section = null;
+    const path = [];
+    for (const row of rows) {
+      if (row.kind === "section") { section = row; path.length = 0; continue; }
+      path.length = row.depth;
+      if (row.address === options.reveal && !row.target?.disabled) {
+        for (const parent of [section, ...path]) if (parent?.folded) { parent.folded = false; opened.push(parent.id); }
+        break;
+      }
+      path.push(row);
+    }
+    let hiddenDepth = Infinity, hiddenSection = false, write = 0;
+    for (const row of rows) {
+      if (row.kind === "section") { hiddenSection = row.folded; hiddenDepth = Infinity; }
+      else {
+        if (hiddenSection || row.depth > hiddenDepth) continue;
+        hiddenDepth = row.folded ? row.depth : Infinity;
+      }
+      rows[write++] = row;
+    }
+    rows.length = write;
+  }
+  const index = options.reveal ? rows.findIndex(row => row.address === options.reveal && !row.target?.disabled) : -1;
+  const attention = [...forest.nodes.values()].filter(node => node.agent && !node.target.disabled &&
+    matched.has(node.address) && node.actualStatus === node.status && (node.status === "blocked" || node.status === "done") && node.core?.state === "live")
+    .sort((a, b) => RANK[b.status] - RANK[a.status] || (a.api?.since || Infinity) - (b.api?.since || Infinity) || a.order - b.order)
+    .map(node => ({ target: node.target, status: node.status, title: node.title }));
+  const agentOrder=rows.filter(r=>r.agent).map(r=>r.address),size=Math.max(1,Math.min(UNIFIED_PAGE_SIZE,Number.isInteger(options.pageSize)?options.pageSize:UNIFIED_PAGE_SIZE)),pages=Math.max(1,Math.ceil(rows.length/size)),page=index >= 0 ? Math.floor(index / size) : Math.max(0,Math.min(pages-1,Number.isInteger(options.page)?options.page:0));
   const counts={spaces:s.spaces.size,tabs:s.tabs.size,agents:[...forest.nodes.values()].filter(n=>n.agent).length,terminals:forest.nodes.size,pinned:[...forest.nodes.values()].filter(n=>n.pinned).length,blocked:[...forest.nodes.values()].filter(n=>n.agent&&n.status==="blocked").length,done:[...forest.nodes.values()].filter(n=>n.agent&&n.status==="done").length,working:[...forest.nodes.values()].filter(n=>n.agent&&n.status==="working").length,matchingAgents:[...matched].filter(id=>forest.nodes.get(id)?.agent).length,rows:rows.length};counts.attention=counts.blocked+counts.done;
   const warnings=[];if(s.duplicateCores.size||s.duplicateAgents.size||s.duplicateSpaces.size||s.duplicateTabs.size)warnings.push("Conflicting explicit identities remain visible; their actions are disabled.");if([...forest.nodes.values()].some(n=>n.missingParent||n.cycle||n.issues.length))warnings.push("Some terminals have incomplete or conflicting parent/ownership metadata; inspect their row details.");
-  return {rows:rows.slice(page*size,(page+1)*size),page,pageSize:size,pages,total:rows.length,agentOrder:[...new Set(agentOrder)],counts,warnings,view:mode};
+  return {opened, attention, revealIndex:index < 0 ? -1 : index % size, rows:rows.slice(page*size,(page+1)*size),page,pageSize:size,pages,total:rows.length,agentOrder:[...new Set(agentOrder)],counts,warnings,view:mode};
 }
 
 /** Re-read live host DTOs immediately before acting on a captured row. */

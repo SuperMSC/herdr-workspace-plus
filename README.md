@@ -209,6 +209,10 @@ node ~/.config/herdr-app/mods/sessions-plus/deliverables-helper.mjs add \
 
 ## Project and agent sidebar
 
+In the unified sidebar, open **… → Display → Recently closed** to choose 1–50 entries (default 10) or 0 to hide the list. The setting persists locally. The folded list shows confirmed local sessions observed closing by the footer. Clicking an entry revalidates the session before reopening it. Changing the limit leaves history intact.
+
+**Preview on hover** shows recent terminal lines, which may contain sensitive output. Screenshot mode disables previews. **Follow active agent** reveals the selected terminal outside search and filters. Detailed rows add recognized activity hints. **Next** cycles through blocked then completed agents. Run `node configure-launcher.mjs` to bind ⌘⌥J on macOS or Ctrl+Shift+J elsewhere if free. Git badges show conflicts, changes and upstream differences. CI failures come from explicit PR reads for the same branch and commit and expire after 15 minutes.
+
 Enable **`--unified-sidebar`** for one project/space/tab/task tree, or use `--project-spaces` and `--agents-plus` independently. **Projects / Status ▾**, search, **All / Active / Needs attention**, and **Expand all / Collapse all** navigate the shared tree. Active includes working/blocked/done; Needs attention includes blocked/done. The footer **N agents · N needs you** switches to Needs attention and expands a collapsed unified sidebar. Without that sidebar it explains how to enable it. Click a task to focus/peek its freshly verified agent; explicit child links fold within the tree.
 
 Projects group a Git checkout and its worktrees, or a non-Git working folder. Drag spaces onto a project or use **Move to project**, **New project…**, **Back to…** and **Release moved spaces**; rename/color/reorder headers and use **+** for a new space. **Group by Project / Status / None**, **Sort Manual / Recent** and group folding remain available. Project + Manual keeps native space navigation in displayed order. State is kept in `project-spaces.v1`; the filter uses `project-spaces.filter.v1`.

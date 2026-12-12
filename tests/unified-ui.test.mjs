@@ -27,7 +27,7 @@ function harness({on=null}={}){
  const cx={timer:{after(ms,callback){assert(ms>=0);timers.push({at:clock+ms,callback});}},focus_handle:()=>({release(){}}),notify(){assert(!rendering,'render must not notify');notifications.push(1);},stop_propagation(){}};
  class FixtureDate extends Date { static now(){return clock;} }
  const flush=()=>{for(let round=0;round<20;round++){const index=timers.findIndex(timer=>timer.at<=clock);if(index<0)return;timers.splice(index,1)[0].callback(cx);}throw new Error("Fixture timer loop");};
- const deps={FILTER_KEY:projectModel.FILTER_KEY,Date:FixtureDate,div:element,svg:element,image:element,h_flex:element,v_flex:element,Input:{new:element},Popover:{new:id=>{const p=element().id(id);p.trigger=value=>p.child(value);p.content=value=>p.attrs.open?p.child(value):p;return p;}},DENSITY_KEY,SIDEBAR_COLUMNS,spacePath,echoesName,DIRECTORY_PINS_KEY,normalizeDirectoryPins,setDirectoryPin,
+ const deps={...projectModel,checking:()=>true,window:()=>({active:true}),ScrollHandle:{new:()=>({scroll_to_item(index){view.scrolled=index;}})},openOverlay:args=>calls.push(["overlay",args]),FILTER_KEY:projectModel.FILTER_KEY,Date:FixtureDate,div:element,svg:element,image:element,h_flex:element,v_flex:element,Input:{new:element},Popover:{new:id=>{const p=element().id(id);p.trigger=value=>p.child(value);p.content=value=>p.attrs.open?p.child(value):p;return p;}},DENSITY_KEY,SIDEBAR_COLUMNS,spacePath,echoesName,DIRECTORY_PINS_KEY,normalizeDirectoryPins,setDirectoryPin,
   agents:()=>f.snapshots.agents,terminals:()=>f.snapshots.terminals,spaces:()=>f.snapshots.spaces,panes:()=>f.snapshots.panes,focused:()=>f.snapshots.focus,theme:()=>({working:'#147',dim:'#777',idle:'#666',raised:'#111',selected:'#225',border:'#333',hover:'#444',accent:'#5bf',background:'#050',muted:'#888',foreground:'#eee'}),shared:key=>storage.get(key),setShared(key,value){assert(!rendering);storage.set(key,value);},run(...args){assert(!rendering);calls.push(args);},setAgentOrder:value=>orders.push(value),validateUnifiedTarget,
   unifiedRows:input=>{modelCalls++;return unifiedRows(input);}};
  const Class=uiFunction(...Object.keys(deps),source)(...Object.values(deps)),view=new Class();view.init({},cx);
@@ -468,4 +468,54 @@ test('collapsed rail keeps captured navigation validation and disables unavailab
   f.calls.length=0;f.terminal.created_ms++;control.events.on_click({},f.cx);assert.equal(f.calls.length,0);assert(f.view.error);
   const disabled=f.view.railRow({...row,target:{...row.target,disabled:true,reason:'Unavailable workspace'}},false,f.frame());assert(disabled.attrs.disabled);assert(!disabled.events.on_click);assert(disabled.attrs.tooltip.includes('Unavailable workspace'));
  }
+});
+
+test("Recently closed starts folded, limits rendering without trimming stored history, and opens the exact entry",()=>{
+ const f=harness(), key="sessions-plus.recent-closed.v1";
+ f.storage.set(key,Array.from({length:50},(_,i)=>({key:"k"+i,closedAt:i+1,title:"Session "+i})));
+ const count=()=>nodes(f.render()).filter(n=>String(n.attrs.id).startsWith("recent-session-")).length;
+ assert.equal(count(),0);f.click("unified-recent");assert.equal(count(),10);
+ for(const size of [50,1,0,1]){ f.storage.set(projectModel.RECENT_LIMIT_KEY,size);assert.equal(count(),size); }
+ assert.equal(f.storage.get(key).length,50);
+ f.click("recent-session-0");assert.deepEqual(f.calls[0][1].props,{role:"reopen",key:"k0",closedAt:1});
+ assert(!nodes(f.render({query:"Task"})).some(n=>n.attrs.id==="unified-recent"));
+});
+
+test("active terminal changes reveal its ancestors only once, obeying manual folds and Follow preference",()=>{
+ const f=harness();f.render();f.view.foldAll("collapse",f.cx);f.render();
+ assert(!f.view.result.rows.some(r=>r.address==="t2"));
+ f.snapshots.focus.terminal="t2";f.render();
+ assert.equal(f.view.result.rows[f.view.scrolled].address,"t2");
+ f.view.foldAll("collapse",f.cx);f.render();assert(!f.view.result.rows.some(r=>r.address==="t2"));
+ f.storage.set("project-spaces.follow.v1",false);f.snapshots.focus.terminal="t1";f.render();
+ assert(!f.view.result.rows.some(r=>r.address==="t1"));
+});
+
+test("attention prioritizes blocked over done across folded branches and ignores stale statuses",()=>{
+ const f=harness();f.agent.status="done";f.child.status="blocked";f.snapshots.focus.terminal="t3";
+ f.view.foldAll("collapse",f.cx);f.render();
+ assert.deepEqual(f.view.result.attention.map(r=>r.status),["blocked","done"]);
+ f.click("unified-next-attention");assert.equal(f.calls[0][1].terminal,"t2");
+ f.child.status="idle";f.view.nextAttention(f.cx);assert.equal(f.calls[1][1].terminal,"t1");
+});
+
+test("hover preview discards late results and avoids reads when disabled",async()=>{
+ const f=harness();f.render();const row=f.view.result.rows.find(r=>r.address==="t1");
+ const tasks=[];f.cx.spawn=fn=>tasks.push(fn(f.cx));f.view.screen=async()=>({text:"sample"});
+ f.view.hoverRow(row,true,f.cx);f.advance(450);f.view.hoverRow(row,false,f.cx);await tasks[0];
+ assert.equal(f.view.preview,null);
+ f.view.hoverRow(row,true,f.cx);f.advance(450);await tasks[1];assert.equal(f.view.preview.text,"sample");
+ f.view.hoverRow(row,false,f.cx);f.storage.set("project-spaces.preview.v1",false);
+ f.view.hoverRow(row,true,f.cx);f.advance(500);assert.equal(tasks.length,2);
+});
+
+test("screen summaries and Git exceptions are bounded and scoped to the current commit",()=>{
+ const s=projectModel.screenSummary("• Running npm test\nsecret=abcd\n❯ input");
+ assert.equal(s.operation,"Running tests");assert(!s.text.includes("abcd"));assert(!s.text.includes("input"));
+ assert.equal(projectModel.screenSummary("ordinary output").operation,"");
+ const git={branch:"main",oid:"one"},ci={branch:"main",oid:"one",at:1000,failed:2,number:3};
+ assert.equal(projectModel.gitAlerts(git,ci,1010).text,"CI");
+ assert.equal(projectModel.gitAlerts({...git,oid:"two"},ci,1010),null);
+ assert.equal(projectModel.gitAlerts(git,ci,901000),null);
+ assert.equal(projectModel.gitAlerts({...git,modified:2,conflicts:1,ahead:3}).text,"!1 M2 ↑3");
 });

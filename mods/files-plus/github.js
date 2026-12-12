@@ -1,7 +1,7 @@
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
-import { exec, appHome, theme, settings, readTextFile, openOverlay, closeOverlay, run, spaces, panes, focused } from "herdr";
+import { shared, setShared, exec, appHome, theme, settings, readTextFile, openOverlay, closeOverlay, run, spaces, panes, focused } from "herdr";
 import { createGithubClient } from "./github-client.js";
 import { GITHUB_LIMITS, GITHUB_CONFIRM_MS, githubContext, githubRepo, githubPr, githubCounts, githubUrl, githubLogTarget, githubSummary, githubSetupState, githubError, githubActionError, githubCommentBody, createConfirmGate } from "./github-model.js";
 
@@ -73,6 +73,13 @@ export default class GithubPanel {
         const pr = githubPr(result.pr, repo);
         if (pr.number !== number || !Array.isArray(result.checks) || result.checks.length > GITHUB_LIMITS.checks || result.checks.some(check => !["passed", "failed", "pending", "skipped", "cancelled", "unknown"].includes(check?.status) || typeof check.name !== "string") || !Array.isArray(result.threads) || result.threads.length > GITHUB_LIMITS.threads || result.threads.some(thread => typeof thread?.path !== "string" || typeof thread.body !== "string") || !Number.isFinite(result.fetched)) throw new Error("GitHub returned an invalid detail snapshot.");
         const detail = { ...result, pr, counts: githubCounts(result.checks) };
+        // Publish only check counts and commit identity from an explicit PR read.
+        if (pr.headRefName === this.branch && typeof setShared === "function") {
+          const key = "files-plus.sidebar-ci.v1", id = JSON.stringify([context.on ?? null, context.root]);
+          const recent = Object.entries(shared(key) || {}).filter(([k, v]) => k !== id && Date.now() - v?.at < 900000).slice(-39);
+          if (detail.counts.failed && pr.state === "OPEN") recent.push([id, { at: Date.now(), branch: this.branch, oid: pr.headRefOid, failed: detail.counts.failed, number }]);
+          setShared(key, Object.fromEntries(recent));
+        }
         this.details.set(number, detail); this.detail = detail; this.detailStale = false;
       } catch (error) { if (!this.disposed && this.detailGeneration === generation) { this.detailError = githubError(error); this.detailStale = Boolean(this.detail); } }
       finally { if (!this.disposed && this.detailGeneration === generation) { this.detailLoading = false; cx.notify(); } }

@@ -239,3 +239,27 @@ test("Launcher groups interrupted sessions and passes the current captured entry
   assert.match(role.error, /changed/);
   assert.equal(calls.length, 2);
 });
+
+test("recent list tracks exact closed local sessions separately from PID recovery and never repeats an active identity", () => {
+  const first = live.trackClosed(null, [], [terminal(1), terminal(2, {keep:false}), terminal(3, {parent:"t1"}),
+    terminal(4, {identity:null}), terminal(5, {tab:null}), terminal(6, {address:"host/t6"})], NOW);
+  assert.equal(first.tracked.size, 2);
+  const next = live.trackClosed(first.tracked, [], [terminal(1, {pid:111, identity:null})], NOW + 1);
+  assert.deepEqual(next.recent.map(item => item.id), [identity(2).id]);
+  assert.equal(live.trackClosed(next.tracked, next.recent, [terminal(8, {identity:identity(2)})], NOW + 2).recent.length, 0);
+  const many = live.trackClosed(null, [], Array.from({length:55}, (_, i) => terminal(i+1)), NOW);
+  assert.equal(live.trackClosed(many.tracked, [], [], NOW+1).recent.length, 50);
+});
+
+test("reopening validates the original identity again after the async history read", async () => {
+  for (const stale of [false, true]) {
+    const f = sessionView({}), entry = {...saved(1), key:model.sessionKey(saved(1)), closedAt:NOW};
+    f.store.set(live.RECENT_KEY, [entry]);
+    f.panel.resumeInterrupted([entry], f.cx);
+    assert.equal(f.checks[0].action, "validate");
+    if (stale) f.store.set(live.RECENT_KEY, [{...entry, closedAt:NOW+1}]);
+    f.checks[0].resolve(f.validation(1)); await f.tasks[0];
+    assert.equal(f.commands.length, stale ? 0 : 1);
+    if (!stale) assert.equal(f.commands[0][1].space, "s1");
+  }
+});

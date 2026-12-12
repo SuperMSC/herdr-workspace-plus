@@ -1,9 +1,9 @@
 import { TYPE } from "./type-scale.js";
 import { div, svg, image } from "gpui-kit";
-import { h_flex, v_flex, Input, Popover } from "gpui-base";
-import { agents, terminals, spaces, panes, focused, theme, run, openOverlay, shared, setShared, setAgentOrder } from "herdr";
+import { h_flex, v_flex, Input, Popover, ScrollHandle } from "gpui-base";
+import { checking, window, nextCommand, terminalRows, exec, agents, terminals, spaces, panes, focused, theme, run, openOverlay, shared, setShared, setAgentOrder } from "herdr";
 import { menuTooltipKey } from "./menu-tooltip.js";
-import { FILTER_KEY, SIDEBAR_COLUMNS, spacePath, echoesName } from "./model.js";
+import { RECENT_LIMIT_KEY, recentLimit, screenSummary, FILTER_KEY, SIDEBAR_COLUMNS, spacePath, echoesName } from "./model.js";
 import { DIRECTORY_PINS_KEY, normalizeDirectoryPins, setDirectoryPin } from "./directory-pins.js";
 import { unifiedRows, validateUnifiedTarget, subagentRecords } from "./unified-model.js";
 const chrome = name => `mods/workspace-chrome/${name}.svg`;
@@ -28,7 +28,19 @@ function liveContext(entry, terminal, now) {
 }
 
 export default class UnifiedSidebar {
-  init(p, cx) { this.p = p; this.foldMode = null; this.opened = new Set(); this.folded = new Set(); this.page = 0; this.error = ""; this.handle = cx.focus_handle(); this.epoch = 0; this.nextCheck = 0; this.pending = false; }
+  init(p, cx) { this.p = p; this.foldMode = null; this.opened = new Set(); this.folded = new Set(); this.page = 0; this.error = ""; this.handle = cx.focus_handle(); this.epoch = 0; this.nextCheck = 0; this.pending = false;
+    this.scroll = ScrollHandle.new();
+    this.operations = new Map(); this.sampleIndex = 0;
+    if (!checking()) {
+      cx.timer.every(2200, cx => this.sampleWorking(cx));
+      cx.spawn(async cx => {
+        while (!this.closed) {
+          const command = await nextCommand();
+          if (!this.closed && command === "next-attention") this.nextAttention(cx);
+        }
+      });
+    }
+  }
   tooltipKey(id) { return this.popupTooltipState ? menuTooltipKey(id, this.popupTooltipState) : id; }
   snapshots(frame) { return frame.snapshots || { spaces: frame.spaces || [], agents: frame.agents || [], terminals: frame.terminals || [], panes: frame.panes || [], focus: frame.focus || null }; }
   fresh() { return { spaces: spaces(), agents: agents(), terminals: terminals(), panes: panes(), focus: focused() }; }
@@ -45,7 +57,7 @@ export default class UnifiedSidebar {
   signature(groups, snapshot, options) {
     // Keep argv bodies out of per-frame cache work; actions revalidate the exact model target.
     return JSON.stringify([
-      groups.map(group => [group.key, group.name, group.color, group.folder, group.machine, group.folded, group.status, group.custom, group.manual, group.header, group.fullCount, group.rows.map(row => [row.w.id, row.w.name, row.w.machine, row.w.active, row.w.status, row.place, row.g?.branch, row.g?.ahead, row.g?.behind, row.g?.name, row.g?.linked, (row.w.tabs || []).map(tab => [tab.id, tab.name, tab.named, tab.active, tab.settled, tab.status, tab.changed_at, tab.working_since])])]),
+      groups.map(group => [group.key, group.name, group.color, group.folder, group.machine, group.folded, group.status, group.custom, group.manual, group.header, group.fullCount, group.rows.map(row => [row.w.id, row.w.name, row.w.machine, row.w.active, row.w.status, row.place, row.g?.branch, row.g?.modified, row.g?.conflicts, row.g?.oid, row.g?.ahead, row.g?.behind, row.g?.name, row.g?.linked, (row.w.tabs || []).map(tab => [tab.id, tab.name, tab.named, tab.active, tab.settled, tab.status, tab.changed_at, tab.working_since])])]),
       snapshot.spaces.map(space => [space.id, space.name, space.machine, space.folder, space.status, space.active, (space.tabs || []).map(tab => [tab.id, tab.name, tab.named, tab.active, tab.settled, tab.status, tab.changed_at, tab.working_since])]),
       snapshot.agents.map(agent => [agent.address, agent.title, agent.status, agent.pinned, agent.focused, agent.seq, agent.space, agent.tab, agent.pane, agent.program?.key, agent.program?.name, agent.program?.agent, agent.program?.shell, agent.program?.icon, agent.program?.tint]),
       snapshot.terminals.map(terminal => [terminal.address, terminal.created_ms, terminal.pid, terminal.state, terminal.parent, terminal.cwd, terminal.name, terminal.title, terminal.template, terminal.status, terminal.argv?.[0], terminal.program?.key, terminal.program?.name, terminal.program?.agent, terminal.program?.shell, terminal.program?.icon, terminal.program?.tint, terminal.labels?.["herdr.pinned"], terminal.labels?.["herdr.space"], terminal.labels?.["herdr.tab"], terminal.records ? subagentRecords(terminal) : null]),
@@ -55,10 +67,15 @@ export default class UnifiedSidebar {
   request(frame, owner, cx) {
     frame = { ...frame, directoryPins: normalizeDirectoryPins(shared(DIRECTORY_PINS_KEY)) };
     this.latest = { frame, owner };
+    const focus = this.snapshots(frame).focus, address = focus?.shown || focus?.terminal || null;
+    if (frame.collapsed || frame.query || owner.searchOpen || frame.filter && frame.filter !== "all" ||
+        shared("project-spaces.follow.v1") === false) this.reveal = null;
+    else if (this.lastFocus !== undefined && this.lastFocus !== address) this.reveal = address;
+    this.lastFocus = address;
     const projectionTag = JSON.stringify([frame.state?.mode, String(frame.query || "").slice(0, 300), frame.filter]);
     if (this.projectionTag !== undefined && this.projectionTag !== projectionTag) this.page = 0;
     this.projectionTag = projectionTag;
-    const tag = JSON.stringify([projectionTag, this.page, this.foldMode, [...this.opened], [...this.folded]]);
+    const tag = JSON.stringify([projectionTag, this.reveal, this.page, this.foldMode, [...this.opened], [...this.folded]]);
     if (tag !== this.requestTag) { this.requestTag = tag; this.epoch++; this.nextCheck = 0; }
     if (this.closed || this.pending) return;
     this.pending = true; const delay = Math.max(0, this.nextCheck - Date.now());
@@ -66,7 +83,7 @@ export default class UnifiedSidebar {
     cx.timer.after(delay, cx => {
       if (this.closed) return;
       const epoch = this.epoch, { frame } = this.latest, snapshot = this.snapshots(frame), groups = frame.fullGroups || frame.groups || [];
-      const options = { view: frame.state?.mode === "status" ? "status" : "project", query: String(frame.query || "").slice(0, 300), status: frame.filter || "all", expandAll: this.foldMode === "expand", collapseAll: this.foldMode === "collapse", openOverrides: [...this.opened], folded: [...this.folded], heldDone: this.heldDone(snapshot), directoryPins: frame.directoryPins, page: this.page, pageSize: 30 };
+      const options = { reveal: this.reveal, view: frame.state?.mode === "status" ? "status" : "project", query: String(frame.query || "").slice(0, 300), status: frame.filter || "all", expandAll: this.foldMode === "expand", collapseAll: this.foldMode === "collapse", openOverrides: [...this.opened], folded: [...this.folded], heldDone: this.heldDone(snapshot), directoryPins: frame.directoryPins, page: this.page, pageSize: 30 };
       let key;
       try { key = this.signature(groups, snapshot, options); }
       catch (error) { this.pending = false; this.nextCheck = Date.now() + 1000; this.error = label(error.message || error); cx.notify(); return; }
@@ -75,7 +92,16 @@ export default class UnifiedSidebar {
         if (this.closed) return;
         try {
           const result = unifiedRows({ groups, ...snapshot, options });
-          if (this.epoch === epoch) { this.result = result; this.cacheKey = key; if (result.page !== undefined) this.page = result.page; this.error = ""; }
+          if (this.epoch === epoch) {
+            this.result = result; this.cacheKey = key; this.page = result.page; this.error = "";
+            if (options.reveal) {
+              this.reveal = null;
+              for (const id of result.opened) { this.folded.delete(id); this.opened.add(id); }
+              if (result.revealIndex >= 0) cx.timer.after(0, () => {
+                if (!this.closed && this.result === result) this.scroll.scroll_to_item(result.revealIndex);
+              });
+            }
+          }
         } catch (error) { this.error = label(error.message || error); }
         this.pending = false; this.nextCheck = this.epoch === epoch ? Date.now() + 150 : 0; cx.notify();
       });
@@ -83,11 +109,24 @@ export default class UnifiedSidebar {
   }
   fold(row, cx) {
     if (!row?.foldable) return;
+    this.reveal = null;
     if (row.folded) { this.opened.add(row.id); this.folded.delete(row.id); }
     else { this.folded.add(row.id); this.opened.delete(row.id); }
     this.page = 0; this.cacheKey = null; cx.notify();
   }
-  foldAll(mode, cx) { this.foldMode = mode; this.opened.clear(); this.folded.clear(); this.page = 0; this.cacheKey = null; cx.notify(); }
+  foldAll(mode, cx) { this.reveal = null; this.foldMode = mode; this.opened.clear(); this.folded.clear(); this.page = 0; this.cacheKey = null; cx.notify(); }
+  nextAttention(cx) {
+    if (shared("agent-workspace.screenshot-mode.v1")) return;
+    const snapshot = this.fresh(), active = snapshot.focus?.shown || snapshot.focus?.terminal;
+    const queue = (this.result?.attention || []).filter(row => {
+      const agent = snapshot.agents.find(item => item.address === row.target.address);
+      const status = agent?.status ?? snapshot.terminals.find(item => item.address === row.target.address)?.status;
+      return (status === "error" ? "blocked" : status) === row.status && snapshot.terminals.some(t => t.address === row.target.address && t.state === "live");
+    });
+    const index = queue.findIndex(row => row.target.address === active);
+    const next = queue[index + 1] || queue[0];
+    if (next && next.target.address !== active) this.navigate(next, cx);
+  }
   navigate(row, cx) {
     try {
       const snapshot = this.fresh(), target = row.target;
@@ -146,7 +185,69 @@ export default class UnifiedSidebar {
   }
   hoverRow(row, on, cx) {
     const next = on ? row.id : this.hovered === row.id ? null : this.hovered;
-    if (next !== this.hovered) { this.hovered = next; cx.notify(); }
+    if (next !== this.hovered) {
+      this.resetPreview(); this.hovered = next; cx.notify();
+      if (on && row.agent && row.target?.created_ms && !row.target.disabled && shared("project-spaces.preview.v1") !== false) {
+        const ticket = this.ticket;
+        cx.timer.after(420, cx => this.previewRow(row, ticket, cx));
+      }
+    }
+  }
+  resetPreview() { this.ticket = {}; this.preview = null; this.hovered = null; }
+  canRead(row) {
+    return !this.closed && !this.popupTooltipState?.open && !this.toolbarMenu && window()?.active &&
+      !shared("agent-workspace.screenshot-mode.v1") && this.result?.rows.some(item => item.id === row.id &&
+        item.target?.created_ms === row.target.created_ms) && this.liveTarget(row.target);
+  }
+  liveTarget(target) {
+    const snapshot = this.fresh();
+    return snapshot.terminals.some(t => t.address === target.address && t.state === "live") && validateUnifiedTarget(target, snapshot);
+  }
+  async screen(row, fallback) {
+    const address = row.target.address;
+    const total = terminalRows(address, 0, 1)?.total;
+    if (total) {
+      const rows = terminalRows(address, Math.max(0, total - 26), 26)?.rows || [];
+      return screenSummary(rows.map(line => line.cells.map(cell => cell.text || " ").join("")).join("\n"));
+    }
+    if (fallback && /^t\d+$/.test(address)) {
+      const result = await exec("hc", ["read", "--lines", "0", address], { timeout: 2000 });
+      if (!result.code) return screenSummary(result.stdout);
+    }
+    return null;
+  }
+  previewRow(row, ticket, cx) {
+    const current = () => ticket === this.ticket && this.hovered === row.id &&
+      shared("project-spaces.preview.v1") !== false && this.canRead(row);
+    if (!current()) return;
+    cx.spawn(async cx => {
+      const summary = await this.screen(row, true).catch(() => null);
+      if (!current()) return;
+      this.preview = summary?.text ? { id: row.id, address: row.target.address, created: row.target.created_ms, text: summary.text } : null;
+      cx.notify();
+      cx.timer.after(1500, cx => this.previewRow(row, ticket, cx));
+    });
+  }
+  sampleWorking(cx) {
+    if (this.closed || this.sampling || this.latest?.frame.collapsed || this.latest?.frame.density === "compact") return;
+    const rows = (this.result?.rows || []).filter(row => row.agent && row.status === "working" && !row.target.disabled);
+    const now = Date.now();
+    for (const [id, entry] of this.operations) if (now - entry.at > 15000 || !rows.some(row => row.id === id)) this.operations.delete(id);
+    if (!rows.length) return;
+    const row = rows[this.sampleIndex++ % rows.length];
+    if (!this.canRead(row)) return;
+    this.sampling = true;
+    cx.spawn(async cx => {
+      try {
+        const summary = await this.screen(row, false);
+        if (!this.canRead(row)) return;
+        const previous = this.operations.get(row.id)?.operation;
+        if (summary?.operation) this.operations.set(row.id, { operation: summary.operation, created: row.target.created_ms, at: now });
+        else this.operations.delete(row.id);
+        if (previous !== summary?.operation) cx.notify();
+      } catch { this.operations.delete(row.id); }
+      finally { this.sampling = false; }
+    });
   }
   program(row) { return row.program || row.agent?.program || row.terminal?.program || null; }
   metadata(row, full = false, home = "") {
@@ -183,14 +284,17 @@ export default class UnifiedSidebar {
     const usage = this.contextFor?.(target);
     const completeTask = label(row.taskTitle || task, 2048), ownStatus = terminalOnly ? "" : statusName(row.status), knownStatus = ["blocked", "done", "working", "idle", "unknown"].includes(row.status);
     const localMetadata = metadata.trim().toLocaleLowerCase() === task.trim().toLocaleLowerCase() || metadata.trim().toLocaleLowerCase() === "unknown" ? "" : metadata;
-    const contextDetails = agent ? activity?.label || "" : localMetadata;
+    const hint = row.status === "working" && this.operations?.get(row.id);
+    const operation = hint && hint.created === target?.created_ms && Date.now() - hint.at < 15000 ? hint.operation : "";
+    const contextDetails = agent ? [operation, activity?.label].filter(Boolean).join(" · ") : localMetadata;
     const statusColor = disabled || row.status === "idle" ? t.dim : t[row.status] || t.accent;
     const hasDetails = detailed && Boolean(contextDetails), showAgentPin = agent && (this.hovered === row.id || row.pinned && row.section !== "pinned");
     const showStatus = !terminalOnly && knownStatus && (row.status !== "idle" || row.agent === true) && !["space", "group"].includes(row.kind), pinWidth = agent || row.kind === "space" || directoryPin ? SIDEBAR_COLUMNS.pin : 0;
     // Idle is the resting state: a dot marks a real agent, the word is kept for states that need a look.
     const statusText = detailed && row.status !== "idle", statusWidth = showStatus ? statusText ? 72 : 13 : 0, actionWidth = pinWidth + (pinWidth && statusWidth ? SIDEBAR_COLUMNS.gap : 0) + statusWidth;
     const fullDetails = [this.metadata(row, true), activity?.tooltip, ownStatus, !terminalOnly && row.branchStatus && row.branchStatus !== row.status ? "Child activity: " + statusName(row.branchStatus) : ""].filter(Boolean).join(" · ");
-    const tooltip = [completeTask, fullDetails, row.parentId ? "Parent: " + label(row.parentId, 256) : "", target?.address, target?.reason].filter(Boolean).join("\n");
+    const preview = this.preview?.id === row.id && this.preview.created === target?.created_ms ? this.preview.text : "";
+    const tooltip = preview ? completeTask + "\n\n" + preview : [completeTask, fullDetails, row.parentId ? "Parent: " + label(row.parentId, 256) : "", target?.address, target?.reason].filter(Boolean).join("\n");
     const folding = div().id("unified-fold-" + row.id).w(18).h(16).flex_none().rounded(4).flex().items_center().justify_center().text_color(t.dim)
       .when(Boolean(row.foldable), el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click((_event, cx) => { cx.stop_propagation(); this.fold(row, cx); }).child(svg(chrome(row.folded ? "chevron-right" : "chevron-down")).size(10)))
       .when(!row.foldable, el => el.child(div().w(1)));
@@ -207,7 +311,7 @@ export default class UnifiedSidebar {
     const actions = h_flex().id("unified-actions-" + row.id).w(actionWidth).h(19).flex_none().gap(SIDEBAR_COLUMNS.gap).items_center()
       .when(pinWidth > 0, el => el.child(div().id((agent ? "unified-agent-pin-slot-" : "unified-directory-pin-slot-") + row.id).size(pinWidth).flex_none().when(Boolean(pinControl), el => el.child(pinControl))))
       .when(statusWidth > 0, el => el.child(div().id("unified-status-slot-" + row.id).w(statusWidth).h(19).flex_none().flex().items_center().justify_end().when(Boolean(statusControl), el => el.child(statusControl))));
-    const metadataLine = hasDetails ? div().id("unified-meta-" + row.id).min_w(0).truncate().h(13).text_size(TYPE.xs).line_height("13px").text_color(t.dim).when(!this.popupTooltipState?.open, el => el.tooltip(activity?.tooltip || fullDetails)).child(contextDetails) : null;
+    const metadataLine = hasDetails ? div().id("unified-meta-" + row.id).min_w(0).truncate().h(13).text_size(TYPE.xs).line_height("13px").text_color(t.dim).when(!this.popupTooltipState?.open, el => el.tooltip(preview ? tooltip : activity?.tooltip || fullDetails)).child(contextDetails) : null;
     const body = h_flex().id(this.tooltipKey("unified-entity-" + row.id)).relative().min_w(0).min_h(detailed ? 26 : 28).py(detailed ? 3 : 0).when(!detailed, el => el.h(28)).flex_none().pl(4 + depth * TREE_STEP).pr(SIDEBAR_COLUMNS.inset).gap(5).items_start().when(!detailed, el => el.items_center()).rounded(7).when(!this.popupTooltipState?.open, el => el.tooltip(tooltip))
       .bg(row.focused ? t.selected : "#00000000").text_color(disabled ? t.dim : t.foreground).when(row.kind === "space", el => el.rounded(4)).cursor_pointer().hover(el => el.bg(row.focused ? t.selected : t.hover))
       .on_click((_event, cx) => this.navigate(row, cx))
@@ -296,8 +400,35 @@ export default class UnifiedSidebar {
         .when(selected, el => el.child(div().id("unified-rail-selected-" + row.id).absolute().left(-5).top(8).w(2).h(10).rounded(1).bg(t.accent)))
         .when(Boolean(row.agent), el => el.child(div().id("unified-rail-status-" + row.id).absolute().right(-1).bottom(-1).size(8).rounded(4).border_1().border_color(t.chrome).bg(t[row.status] || t.dim))));
   }
+  recentList(t) {
+    const limit = recentLimit(shared(RECENT_LIMIT_KEY));
+    if (!limit) return [];
+    const stored = shared("sessions-plus.recent-closed.v1");
+    const rows = Array.isArray(stored) ? stored.filter(item => item?.key && item.closedAt).slice(0, limit) : [];
+    if (!rows.length) return [];
+    const names = shared("sessions-plus.names");
+    const header = h_flex().id("unified-recent").h(28).mt(6).px(7).gap(6).flex_none().items_center().rounded(5)
+      .text_color(t.muted).cursor_pointer().hover(el => el.bg(t.hover))
+      .on_click((_e, cx) => { this.showRecent = !this.showRecent; cx.notify(); })
+      .child(svg(chrome(this.showRecent ? "chevron-down" : "chevron-right")).size(10))
+      .child(div().flex_1().truncate().child("Recently closed"))
+      .child(div().text_size(TYPE.xs).text_color(t.dim).child(String(rows.length)));
+    if (!this.showRecent) return [header];
+    return [header, ...rows.map((item, index) => {
+      const title = label(names?.[item.key] || item.title || item.id, 160);
+      return h_flex().id("recent-session-" + index).h(26).flex_none().px(8).gap(7).items_center().rounded(5)
+        .cursor_pointer().hover(el => el.bg(t.hover)).when(!this.popupTooltipState?.open, el => el.tooltip(["Resume " + title, item.cwd].join("\n")))
+        .on_click(() => openOverlay({ mod: "sessions-plus", kind: "dialog", width: 400, height: 125,
+          props: { role: "reopen", key: item.key, closedAt: item.closedAt } }))
+        .child(div().text_size(TYPE.xs).text_color(t.dim).child(({ claude: "Claude", codex: "Codex", agy: "agy" })[item.provider] || ""))
+        .child(div().flex_1().min_w(0).truncate().child(title));
+    })];
+  }
   render(frame, owner, cx) {
     this.popupTooltipState = frame.popupTooltipState || null;
+    if (this.preview && (this.popupTooltipState?.open || this.toolbarMenu || frame.collapsed || !window()?.active ||
+        shared("project-spaces.preview.v1") === false || !this.snapshots(frame).terminals.some(term =>
+          term.address === this.preview.address && term.created_ms === this.preview.created && term.state === "live"))) this.resetPreview();
     const registry = shared("sessions-plus.live.v1"), now = Date.now();
     const byAddress = new Map(registry ? this.snapshots(frame).terminals.map(term => [term.address, term]) : []);
     this.contextFor = target => {
@@ -342,12 +473,16 @@ export default class UnifiedSidebar {
     const searching = Boolean(owner.searchOpen || String(frame.query || "").trim());
     const allMode = this.foldMode === "collapse" ? "expand" : "collapse";
     const railRows = collapsed ? rows.filter(row => row.target && row.kind !== "record") : [], focus = this.snapshots(frame).focus;
+    const pending = (result.attention || []).filter(item => item.target.address !== (focus?.shown || focus?.terminal));
+    const blocked = pending.filter(item => item.status === "blocked").length;
+    const queueLabel = [blocked && ("Needs you " + blocked), pending.length > blocked && ("Done " + (pending.length - blocked))].filter(Boolean).join(" · ");
     const selectable = row => !row.target.disabled;
     const selected = railRows.find(row => selectable(row) && row.target.address && row.target.address === focus?.terminal)
       || railRows.find(row => selectable(row) && row.focused)
       || railRows.find(row => selectable(row) && row.target.kind === "tab" && row.target.tab === focus?.tab)
       || railRows.find(row => selectable(row) && row.target.kind === "space" && (focus?.space ? row.target.space === focus.space : row.active));
     const body = collapsed ? railRows.map(row => this.railRow(row, row === selected, frame, owner)) : rows.map((row, index) => this.draw(row, index, frame, owner, cx, canonical));
+    if (!collapsed && !searching && frame.filter === "all") body.push(...this.recentList(t));
     return v_flex().id("unified-sidebar").size_full().min_h(0).min_w(0).bg(t.chrome).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
       .when(collapsed, el => el.child(v_flex().id(this.tooltipKey("unified-rail-controls")).flex_none().pt(7).pb(5).items_center().gap(4)
         .child(iconButton("unified-expand-sidebar", chrome("panel-left"), "Expand sidebar", () => owner.expandSidebar()).size(28).rounded(7))
@@ -370,7 +505,12 @@ export default class UnifiedSidebar {
         .when(searching, el => el.child(div().id("unified-search").mt(4).mx(7).h(28).min_w(0).flex_none().px(7).bg(t.surface).border_1().border_color(t.input).rounded(5)
           .on_key_down((event, cx) => { if (String(event.key || "").toLowerCase() === "escape") { cx.stop_propagation(); this.closeSearch(owner, cx); } })
           .child(Input.new(owner.queryInput).w_full().h_full())))))
-      .child(v_flex().id("unified-sidebar-rows").flex_1().min_h(0).min_w(0).px(collapsed ? 2 : 6).gap(ROW_GAP).overflow_y_scrollbar()
+      .when(!collapsed && pending.length > 0, el => el.child(h_flex().id("unified-next-attention").mx(7).mb(4).px(7).h(24).flex_none().gap(5)
+        .items_center().rounded(5).text_size(TYPE.sm).text_color(blocked ? t.blocked || t.ansi3 : t.muted)
+        .cursor_pointer().hover(el => el.bg(t.hover)).on_click((_e, cx) => this.nextAttention(cx))
+        .child(div().flex_1().min_w(0).truncate().child(queueLabel))
+        .child(div().text_color(t.accent).child("Next ›"))))
+      .child(v_flex().id("unified-sidebar-rows").flex_1().min_h(0).min_w(0).px(collapsed ? 2 : 6).gap(ROW_GAP).overflow_y_scrollbar().track_scroll(this.scroll)
         .on_mouse_up("left", (_event, cx) => { if (owner.drag) { owner.drag = owner.over = null; cx.notify(); } }).children(body)
         .when(!rows.length && !collapsed, el => el.child(div().px(8).py(12).text_size(TYPE.sm).text_color(t.dim).child(this.result ? "No matching workspaces or agents" : "Preparing workspace…")))
         .when(collapsed && !railRows.length, el => el.child(div().id("unified-rail-empty").h(32).flex().items_center().justify_center().text_color(t.dim).accessibility_label(this.result ? "No matching workspaces or agents" : "Preparing workspace…")
@@ -391,5 +531,5 @@ export default class UnifiedSidebar {
   closeSearch(owner, cx) {
     owner.queryInput?.set_value?.(""); owner.queryText = ""; owner.searchOpen = false; this.page = 0; this.cacheKey = null; this.handle?.focus?.(); cx.notify();
   }
-  close() { this.closed = true; this.handle?.release?.(); }
+  close() { this.closed = true; this.resetPreview(); this.scroll?.release?.(); this.handle?.release?.(); }
 }

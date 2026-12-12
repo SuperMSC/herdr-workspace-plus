@@ -213,6 +213,8 @@ Project Spaces: keep density in its own shared key, with Detailed/Compact and tr
 
 ## Unified sidebar
 
+Persist the Recently closed display limit under `project-spaces.recent-limit.v1` (10 by default, 0 hides, maximum 50). The footer tracks confirmed local root sessions in memory and keeps up to 50 closed identities in `sessions-plus.recent-closed.v1`. Revalidate the saved session and current running instances before resuming. Keep restart recovery separate. Never persist hover output. Follow changes of focus without overriding search or filters. Scope the Next command to the unified layout. Reuse Git status and the current PR check snapshot without background GitHub calls.
+
 The unified option reuses Project Spaces grouping, Git metadata, path display, menus and drag assignment. Its local unified-model.js projects API snapshots into machine-qualified project/space/tab/agent/child rows. Identity and parent/ownership evidence must be explicit; folders never join agents. Promote pinned and attention branches without duplicates, merge single-terminal tabs, and preserve shell/mod/empty-space navigation. Status sections follow individual branches rather than hiding unrelated work under a whole-space status.
 
 Keep native rows paginated and snapshot processing cached. Detailed permits two title lines plus bounded metadata; Compact keeps a small row. Revalidate captured terminal creation identity and ownership before navigation or pinning. Preserve viewed-done behavior, keyboard agent order and screenshot masking. Do not start, close or stop sessions merely to populate the view.

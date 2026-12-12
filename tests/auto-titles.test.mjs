@@ -97,7 +97,7 @@ test("the footer avoids steady-state registry writes and resets native titles on
   let layout = "loading", privacy = false;
   const workspace = space(), state = new Map(), commands = [], writes = [], tasks = [];
   let tick;
-  const Footer = view("footer", { ...live, ...model, spaces: () => [workspace], panes: () => [{ tab: "tab", terminal: "t1", cwd: "/project" }],
+  const Footer = view("footer", { ...live, ...model, terminals: () => [terminal], spaces: () => [workspace], panes: () => [{ tab: "tab", terminal: "t1", cwd: "/project" }],
     agents: () => [], machines: () => [{ name: null, layout }], privacyEnabled: () => privacy,
     shared: key => state.get(key), setShared: (key, value) => { writes.push(key); state.set(key, value); }, run: (...args) => commands.push(args),
     ZEN_INTERVAL: 1000, reconcileZen() {}, checking: () => false, window: () => ({ active: true }), layout: () => ({}), StatusBar: class { init() {} }, Resources: class { init() {} } });

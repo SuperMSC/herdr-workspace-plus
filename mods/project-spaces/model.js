@@ -345,3 +345,39 @@ export function filterProjectGroups(groups, { query = "", filter = "all" } = {})
     return { ...group, rows, sourceRows: group.rows, fullCount: group.rows.length, folded: searching ? false : group.folded };
   }).filter(group => group.rows.length);
 }
+
+export const RECENT_LIMIT_KEY = "project-spaces.recent-limit.v1";
+export const recentLimit = n => Number.isInteger(n) && n >= 0 && n <= 50 ? n : 10;
+export function gitAlerts(git, ci, now = Date.now()) {
+  if (!git) return null;
+  const badges = [], hints = [];
+  const push = (symbol, count, name) => {
+    if (count > 0) { badges.push(symbol + count); hints.push(name + ": " + count); }
+  };
+  push("!", git.conflicts, "Conflicts");
+  push("M", git.modified, "Changed or untracked");
+  push("↑", git.ahead, "Ahead");
+  push("↓", git.behind, "Behind");
+  const failed = ci?.oid && ci.oid === git.oid && ci.branch === git.branch && now >= ci.at && now - ci.at < 900000 && ci.failed > 0;
+  if (failed) { badges.push("CI"); hints.push("Failed checks: " + ci.failed + " · PR #" + ci.number); }
+  return badges.length ? { text: badges.join(" "), tooltip: hints.join("\n"), critical: Boolean(git.conflicts || failed) } : null;
+}
+
+// Only return a generic operation to the activity cache. The hover text stays transient.
+export function screenSummary(raw) {
+  const lines = String(raw || "").slice(-12000).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
+    .split(/\r?\n/).map(line => line.replace(/[\x00-\x1f\x7f]/g, " ").trim())
+    .filter(line => line && !/^(?:[─━═\s]+|[❯›>]\s*.*|.*(?:for shortcuts|esc to interrupt|context left|accept edits on).*)$/i.test(line));
+  let operation = "";
+  for (const line of lines.slice(-10).reverse()) {
+    const s = line.replace(/^[•●✻✶✽✳⏺⎿*·\s]+/, "");
+    if (/^(?:Running|Bash\(|Executing|Shell\()/i.test(s)) {
+      operation = /\b(?:tests?|pytest|vitest|jest|go test|cargo test)\b/i.test(s) ? "Running tests" : "Running command";
+    } else if (/^(?:Read\(|Reading\b|Exploring\b|Searching\b|Grep\(|Glob\()/i.test(s)) operation = "Reading files";
+    else if (/^(?:Edit\(|Write\(|Editing\b|Writing\b|Applying patch\b|Updating files\b)/i.test(s)) operation = "Editing files";
+    else if (/^(?:Thinking|Reasoning|Planning)\b/i.test(s)) operation = "Thinking";
+    if (operation) break;
+  }
+  const text = lines.slice(-6).map(line => /(?:password|secret|api[_-]?key|authorization|bearer |token\s*[:=]|sk-[\w-]{12}|gh[pousr]_)/i.test(line) ? "•••" : line.slice(0, 110)).join("\n");
+  return { operation, text };
+}

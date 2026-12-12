@@ -2,9 +2,9 @@ import { TYPE } from "./type-scale.js";
 import { privacyGuard } from "./privacy.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
-import { appHome, checking, exec, spaces, panes, terminals, agents, machines, focused, theme, run, props, window, settings, shared, setShared, openOverlay, layout } from "herdr";
+import { closeOverlay, appHome, checking, exec, spaces, panes, terminals, agents, machines, focused, theme, run, props, window, settings, shared, setShared, openOverlay, layout } from "herdr";
 import { NAMES, PENDING, OPERATIONS, CHANGE_KEY, OPERATION_TTL, LIVE_KEY, FORK_REQUEST, TERMINAL_SESSIONS_KEY, interruptedSessions, canFork, operationPending, PROVIDERS, ORIGINS, historyGroup, historyTime, sessionRows, filterRows, launchCommand, liveIdentity, sessionKey, actionsHeight } from "./model.js";
-import { currentInterruption, interruptionTitle, localLayoutReady, sameSession } from "./live-model.js";
+import { RECENT_KEY, recentEntries, currentInterruption, interruptionTitle, localLayoutReady, sameSession } from "./live-model.js";
 import Rename from "./rename.js";
 import Quota from "./quota.js";
 import Toolbar from "./toolbar.js";
@@ -45,6 +45,11 @@ function location() {
 export default class SessionsPlus extends View {
   init(p, cx) {
     this.p = props() ?? p ?? {};
+    if (this.p.role === "reopen") {
+      this.error = "";
+      if (!checking()) cx.timer.after(0, cx => this.reopen(cx));
+      return;
+    }
     const Role = this.p.role === "docker" ? Docker : this.p.role === "agent-menu" ? AgentMenu : this.p.role === "close-guard" ? CloseGuard : this.p.role === "sidebar-footer" ? SidebarFooter : this.p.role === "live-agents" ? LiveAgents : this.p.role === "recap" ? Recap : this.p.role === "launcher" ? Launcher : this.p.role === "git-overview" ? GitOverview : this.p.role === "usage-stats" ? UsageStats : this.p.role === "timeline" ? Timeline : this.p.role === "gallery" ? SessionGallery : this.p.role === "deliverables" ? Deliverables : this.p.role === "screen-picker" ? ScreenPicker : this.p.role === "tools" ? WorkspaceTools : this.p.role === "presets" ? WorkspacePresets : this.p.role === "notes" ? Notes : this.p.role === "commands" ? Commands : this.p.role === "prompt-queue" ? PromptQueue : this.p.role === "preview" ? Preview : this.p.role === "rename" ? Rename : this.p.role === "actions" ? Actions : this.p.role === "trash-dialog" ? TrashDialog : this.p.role === "toolbar" ? Toolbar : this.p.role === "statusbar" ? StatusBar : this.p.role === "footer" ? Footer : null;
     if (Role) {
       this.role = new Role();
@@ -134,9 +139,27 @@ export default class SessionsPlus extends View {
     if (launch) cx.spawn(cx => this.launchSession(launch, cx));
   }
 
+  currentRecovery(entry) {
+    if (!entry.closedAt) return currentInterruption(shared(TERMINAL_SESSIONS_KEY), entry);
+    if (shared("agent-workspace.screenshot-mode.v1")) return null;
+    return recentEntries(shared(RECENT_KEY)).find(item => item.key === entry.key && item.closedAt === entry.closedAt);
+  }
+
+  reopen(cx) {
+    if (this.closed) return;
+    const entry = this.p.closedAt && this.currentRecovery(this.p);
+    if (!entry) { this.error = "This session is no longer in Recently closed."; cx.notify(); return; }
+    this.resumeInterrupted([entry], cx, { finished: success => {
+      if (!success) return;
+      const recent = recentEntries(shared(RECENT_KEY));
+      setShared(RECENT_KEY, recent.filter(item => item.key !== entry.key || item.closedAt !== entry.closedAt));
+      closeOverlay(this.p.overlay);
+    } });
+  }
+
   prepareLaunch(row, cx, { fork = false, recovery = null, background = false } = {}) {
     if (recovery) {
-      if (!currentInterruption(shared(TERMINAL_SESSIONS_KEY), recovery) || !localLayoutReady(machines())) {
+      if (!this.currentRecovery(recovery) || !localLayoutReady(machines())) {
         this.error = "The interrupted session or local layout is unavailable."; cx.notify(); return;
       }
     } else if (fork) {
@@ -165,10 +188,12 @@ export default class SessionsPlus extends View {
       const result = await this.read("validate", row.key, stores);
       if (fork && (!canFork(result.row) || result.row.key !== row.key)) throw new Error("The source session identity could not be verified.");
       if (recovery) {
-        if (this.closed || !currentInterruption(shared(TERMINAL_SESSIONS_KEY), recovery) || !localLayoutReady(machines())) throw new Error("The interrupted session or local layout changed.");
+        if (this.closed || !this.currentRecovery(recovery) || !localLayoutReady(machines())) throw new Error("The interrupted session or local layout changed.");
         if (result.row.ambiguous || result.row.key !== row.key || !sameSession(result.row, recovery)) throw new Error("The original session identity could not be verified.");
-        const identities = shared(LIVE_KEY), foreground = terminals().filter(item => item.foreground?.argv?.length || liveIdentity(item, identities)?.provider === "claude");
-        if (sessionRows([result.row], foreground, panes(), {}, identities).some(item => item.live && item.key === row.key)) throw new Error("This session is already running.");
+        const identities = shared(LIVE_KEY), foreground = recovery.closedAt ? terminals() : terminals().filter(item => item.foreground?.argv?.length || liveIdentity(item, identities)?.provider === "claude");
+        const running = sessionRows([result.row], foreground, panes(), {}, identities).find(item => item.live && item.key === row.key);
+        if (running && recovery.closedAt) { run("agent.focus", { terminal: running.address }); return true; }
+        if (running) throw new Error("This session is already running.");
       }
       const active = !fork && !recovery && this.rows().find(r => r.key === row.key && r.live);
       if (active) run("agent.focus", { terminal: active.address });
@@ -336,6 +361,9 @@ export default class SessionsPlus extends View {
   render(cx) {
     this.scheduleZen(cx);
     const mask = privacyGuard("Sessions", this.p); if (mask) { this.transcriptRequest = null; return mask; }
+    if (this.p?.role === "reopen") return v_flex().size_full().p(16).gap(8).bg(theme().popover).text_color(theme().foreground).text_size(TYPE.md)
+      .child(this.error || "Checking session…")
+      .child(div().id("reopen-close").cursor_pointer().text_color(theme().accent).child("Close").on_click(() => closeOverlay(this.p.overlay)));
     if (this.role) return this.role.render(cx);
     this.consumeChange(cx);
     this.consumeFork(cx);

@@ -12,7 +12,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, focused, run, exec, theme, shared, setShared, watchFolder, window, layout, props, home, appHome, checking } from "herdr";
 import {
-  STATE_KEY, FILTER_KEY, DENSITY_KEY, ICONS_KEY, ICONS_REFRESH_KEY, SIDEBAR_COLUMNS, projectDensity, groupPath, spacePath, echoesName, filterProjectGroups, projectIconRoot, projectMark, normalizeState, buildGroups, targetOrder, moves, assignSpace, moveGroup, toggleFold, prune, sameState,
+  gitAlerts, STATE_KEY, FILTER_KEY, DENSITY_KEY, ICONS_KEY, ICONS_REFRESH_KEY, SIDEBAR_COLUMNS, projectDensity, groupPath, spacePath, echoesName, filterProjectGroups, projectIconRoot, projectMark, normalizeState, buildGroups, targetOrder, moves, assignSpace, moveGroup, toggleFold, prune, sameState,
 } from "./model.js";
 import { menuTooltipState, menuTooltipKey, endMenuTooltip } from "./menu-tooltip.js";
 import { Menu, openMenu, menuRows } from "./menus.js";
@@ -269,9 +269,12 @@ export default class ProjectSpaces extends View {
       const common = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, on });
       const repo = common.stdout.trim();
       const name = repo.endsWith("/.git") ? base(repo.slice(0, -5)) : base(repo).replace(/\.git$/, "");
-      const info = { name, branch: null, ahead: 0, behind: 0, repo: JSON.stringify([on, repo]), linked: repo !== `${top.stdout.trim()}/.git` };
+      const info = { name, modified: 0, conflicts: 0, branch: null, ahead: 0, behind: 0, repo: JSON.stringify([on, repo]), linked: repo !== `${top.stdout.trim()}/.git` };
       for (const line of r.stdout.split("\n")) {
-        if (line.startsWith("# branch.head ")) info.branch = line.slice(14);
+        if (line.startsWith("u ")) info.conflicts++;
+        else if (/^[12?] /.test(line)) info.modified++;
+        else if (line.startsWith("# branch.oid ")) info.oid = line.slice(13);
+        else if (line.startsWith("# branch.head ")) info.branch = line.slice(14);
         else if (line.startsWith("# branch.ab ")) {
           const [a, b] = line.slice(12).split(" ");
           info.ahead = Math.abs(parseInt(a, 10)) || 0;
@@ -395,7 +398,7 @@ export default class ProjectSpaces extends View {
     this.menuHoverScope ||= `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     this.menuHoverRevision = (this.menuHoverRevision || 0) + 1;
     this.hover = null;
-    if (this.unifiedView) this.unifiedView.hovered = null;
+    if (this.unifiedView) { this.unifiedView.hovered = null; this.unifiedView.resetPreview?.(); }
     return this.menuHoverScope;
   }
 
@@ -551,7 +554,10 @@ export default class ProjectSpaces extends View {
         .text_size(TYPE.xs).font_bold().text_color(mark.foreground).child([...w.name][0]?.toUpperCase() ?? "?");
     const treeMarker = nested ? svg(chrome(r.g?.linked ? "branch" : "folder")).size(14).text_color(t.muted || t.dim) : sourceMarker;
     const marker = tree ? h_flex().w(18).h(18).mr(3).flex_none().items_center().justify_center().child(treeMarker) : sourceMarker;
-    const summaryTooltip = r.g ? [r.g.name, r.g.branch ?? "detached", r.g.ahead > 0 ? "Ahead: " + r.g.ahead : "", r.g.behind > 0 ? "Behind: " + r.g.behind : ""].filter(Boolean).join("\n") : solo && group.name !== w.name ? group.name : "";
+    const ci = this.ci?.[JSON.stringify([w.machine ?? null, r.place])];
+    const detailsArrows = tree && details && showBranch;
+    const alerts = tree && gitAlerts(detailsArrows ? { ...r.g, ahead: 0, behind: 0 } : r.g, ci);
+    const summaryTooltip = r.g ? [r.g.name, r.g.branch ?? "detached", (!tree || detailsArrows) && r.g.ahead > 0 ? "Ahead: " + r.g.ahead : "", (!tree || detailsArrows) && r.g.behind > 0 ? "Behind: " + r.g.behind : "", alerts?.tooltip].filter(Boolean).join("\n") : solo && group.name !== w.name ? group.name : "";
     const treeDetails = tree && details ? h_flex().id("sidebar-details-space-" + w.id).min_w(0).h(12).gap(5).items_center().text_size(TYPE.xs).line_height("12px").text_color(t.dim).when(!this.tooltipState()?.open, el => el.tooltip([summaryTooltip, location?.tooltip].filter(Boolean).join("\n")))
       .when(showBranch, el => el.child(h_flex().min_w(0).flex_shrink(1).max_w(160).gap(3).items_center()
         .child(svg(chrome("branch")).size(10).flex_none())
@@ -573,6 +579,8 @@ export default class ProjectSpaces extends View {
       .child(marker)
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(h_flex().min_w(0).gap(6).items_center().when(tree, el => el.h(18).line_height("18px")).child(div().flex_shrink(0).when(!tree, el => el.max_w(nested ? 140 : 150)).when(tree, el => el.flex_shrink(1).min_w(0)).truncate().text_color(t.foreground).when(tree, el => el.font_medium().text_size(TYPE.md).when(!nested, el => el.font_semibold().text_size(TYPE.md))).child(w.name))
+          .when(Boolean(alerts), el => el.child(div().id("space-git-" + w.id).flex_none().text_size(TYPE.xs)
+            .text_color(alerts.critical ? t.ansi1 : t.ansi3).when(!this.tooltipState()?.open, el => el.tooltip(alerts.tooltip)).child(alerts.text)))
           .when(Boolean(machineBadge), el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child(machineBadge)))
           .when(tree && (nested && Boolean(w.status) && w.status !== "idle" || !nested && loud), el => el.child(div().size(5).flex_none().rounded(3).bg(tone(t, w.status)).when(!this.tooltipState()?.open, el => el.tooltip("Directory activity: " + statusLabel(w.status)))))
           .when(!tree, el => el.child(r.g ? this.gitTail(r.g, r, nested ? group.name : "", t)
@@ -606,7 +614,7 @@ export default class ProjectSpaces extends View {
   }
 
   render(cx) {
-    const mask = privacyGuard("Projects", this.p); if (mask) return mask;
+    const mask = privacyGuard("Projects", this.p); if (mask) { this.unifiedView?.resetPreview?.(); return mask; }
     if (this.role) return this.role.render(cx);
     const filter = shared(FILTER_KEY);
     if (["all", "active", "attention"].includes(filter)) this.projectFilter = filter;
@@ -625,6 +633,7 @@ export default class ProjectSpaces extends View {
     const title = st.mode === "project" ? "Projects" : "Spaces", density = projectDensity(shared(DENSITY_KEY));
     const radius = find(layout(), "workspace-sidebar-surface")?.radius;
     if (this.unifiedView) {
+      this.ci = shared("files-plus.sidebar-ci.v1");
       const content = this.unifiedView.render({ groups, fullGroups: groups, state: st, density, query: this.queryText, filter: this.projectFilter, collapsed, snapshots, home: this.home, popupTooltipState: this.tooltipState() }, this, cx);
       return Number.isFinite(radius) ? content.rounded_t(radius).overflow_hidden() : content;
     }

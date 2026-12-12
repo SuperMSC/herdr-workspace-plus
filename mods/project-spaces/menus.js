@@ -5,7 +5,7 @@ import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, closeOverlay, openOverlay, theme, shared, setShared, spaces } from "herdr";
-import { STATE_KEY, DENSITY_KEY, DENSITIES, ICONS_KEY, ICONS_REFRESH_KEY, projectDensity, MODES, SORTS, PALETTE, normalizeState, assignSpace, setGroupColor, stepGroup, ungroup, foldAll } from "./model.js";
+import { RECENT_LIMIT_KEY, recentLimit, STATE_KEY, DENSITY_KEY, DENSITIES, ICONS_KEY, ICONS_REFRESH_KEY, projectDensity, MODES, SORTS, PALETTE, normalizeState, assignSpace, setGroupColor, stepGroup, ungroup, foldAll } from "./model.js";
 import { beginMenuTooltip, endMenuTooltip } from "./menu-tooltip.js";
 import { DIRECTORY_PINS_KEY, normalizeDirectoryPins, setDirectoryPin } from "./directory-pins.js";
 
@@ -37,7 +37,7 @@ export function openPrompt(props) {
 export function openMenu(role, props, rows, tooltipScope = null) {
   const tooltipToken = tooltipScope ? beginMenuTooltip(tooltipScope) : null;
   try {
-    const overlay = openOverlay({ mod: MOD, kind: "popup", width: 220, height: Math.min(460, 14 + rows * 31),
+    const overlay = openOverlay({ mod: MOD, kind: "popup", width: 220, height: Math.min(role === "view-menu" && props.unified ? 520 : 460, 14 + rows * 31),
       props: { role, ...props, ...(tooltipToken ? { tooltipScope, tooltipToken } : {}) } });
     if (typeof overlay !== "string" || !overlay) throw new Error("The workspace menu could not be opened.");
     return overlay;
@@ -110,6 +110,15 @@ function viewItems(p) {
   for (const density of DENSITIES) items.push({ label: density.label, checked: projectDensity(shared(DENSITY_KEY)) === density.id, keep: true, act: () => setShared(DENSITY_KEY, density.id) });
   const icons = shared(ICONS_KEY) !== false;
   items.push({ label: "Project icons", checked: icons, keep: true, act: () => setShared(ICONS_KEY, shared(ICONS_KEY) === false) });
+  if (p.unified) {
+    const limit = recentLimit(shared(RECENT_LIMIT_KEY));
+    items.push({ label: "Recently closed · " + (limit || "Off") + "…", icon: "chevron-right", act: () =>
+      openPrompt({ action: "recent-limit", title: "Recently closed", value: String(limit) }) });
+    for (const [key, title] of [["preview", "Preview on hover"], ["follow", "Follow active agent"]]) {
+      const setting = "project-spaces." + key + ".v1";
+      items.push({ label: title, checked: shared(setting) !== false, keep: true, act: () => setShared(setting, shared(setting) === false) });
+    }
+  }
   items.push({ section: "Group by" });
   for (const m of MODES.filter(mode => !p.unified || mode.id !== "none")) items.push({ label: m.label, checked: st.mode === m.id, keep: true, act: () => save({ ...state(), mode: m.id }) });
   items.push({ section: "Sort" });

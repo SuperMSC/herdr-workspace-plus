@@ -31,6 +31,14 @@ export function zenKeys(source, layoutName, layout, platform = process.platform)
       binding.args?.id === ZEN_FOOTER && Object.keys(binding.args).length === 1));
 }
 
+export function attentionKeys(source, layoutName, layout, platform = process.platform) {
+  const shortcut = platform === "darwin" ? "cmd-alt-j" : "ctrl-shift-j";
+  const unified = node => node?.content?.mod === "project-spaces" && node.content.props?.unified || node?.children?.some(unified);
+  if (!unified(layout)) return { keys: source, changed: false, shortcut, unavailable: true };
+  if (source["mod:project-spaces"]?.[shortcut]) return { keys: source, changed: false, shortcut, conflict: "project-spaces" };
+  return bindLayoutKey(source, layoutName, shortcut, "project-spaces.next-attention");
+}
+
 // Only shadow the stock close actions in this layout. Never replace terminal or user shortcuts.
 export function workspaceKeys(source, layoutName, layout) {
   const keys = structuredClone(source), section = "layout:" + layoutName;
@@ -66,10 +74,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   catch (error) { if (error.code !== "ENOENT") throw error; }
   const before = readFileSync(path, "utf8"), launcher = launcherKeys(JSON.parse(before), name);
   const zen = zenKeys(launcher.keys, name, layout);
-  const guard = workspaceKeys(zen.keys, name, layout);
+  const attention = attentionKeys(zen.keys, name, layout);
+  if (attention.conflict) console.log("Preserved existing shortcut " + attention.shortcut);
+  const guard = workspaceKeys(attention.keys, name, layout);
   if (guard.added.length) console.log("Close protection enabled for " + guard.added.join(", "));
   if (guard.skipped.length) console.log("Preserved custom bindings for " + guard.skipped.join(", "));
-  if (launcher.changed || zen.changed || guard.added.length) {
+  if (launcher.changed || zen.changed || attention.changed || guard.added.length) {
     if (readFileSync(path, "utf8") !== before) throw new Error("Keys changed; retry without overwriting them.");
     writeFileSync(path, JSON.stringify(guard.keys, null, 2) + "\n");
   }

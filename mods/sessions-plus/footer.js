@@ -10,7 +10,7 @@ import Ports from "./ports.js";
 import { argvIdentity, liveKey, NAMES } from "./model.js";
 import { privacyEnabled } from "./privacy.js";
 import { LIVE_KEY, LIVE_LIMITS, updateLive } from "./live-model.js";
-import { TERMINAL_SESSIONS_KEY, AUTO_TITLES_KEY, AUTO_TITLES_ENABLED, AUTO_TITLE_INTERVAL, workspaceTerminals, localLayoutReady, updateTerminalSessions, planAutoTitles } from "./live-model.js";
+import { trackClosed, RECENT_KEY, TERMINAL_SESSIONS_KEY, AUTO_TITLES_KEY, AUTO_TITLES_ENABLED, AUTO_TITLE_INTERVAL, workspaceTerminals, localLayoutReady, updateTerminalSessions, planAutoTitles } from "./live-model.js";
 import { reconcileZen, ZEN_INTERVAL } from "./zen-model.js";
 
 function liveCandidates(items, stores) {
@@ -117,6 +117,10 @@ export default class Footer {
         // Readings pause while the window is inactive; refresh at once when it is active again.
         const active = Boolean(window()?.active);
         if (active && this.wasActive === false) this.live.tick(cx);
+        else if (active && this.tracked?.size && !this.live.pending) {
+          const ids = new Set(terminals().filter(term => term.state === "live").map(liveKey));
+          if ([...this.tracked.keys()].some(key => !ids.has(key))) this.live.tick(cx);
+        }
         this.wasActive = active;
         reconcileZen({ checking, layout, shared, setShared, run });
         const marks = shared(UNREAD_KEY);
@@ -148,7 +152,7 @@ export default class Footer {
 
   updateWorkspaces(items, probed, uncertain) {
     const ready = localLayoutReady(machines());
-    if (!ready) { this.restoreMisses = new Map(); return; }
+    if (!ready) { this.tracked = null; this.restoreMisses = new Map(); return; }
     const visibleSpaces = spaces(), now = Date.now(), knownAgents = new Set(), identities = { ...probed };
     for (const item of items) {
       if (item.state !== "live" || typeof item.address !== "string" || item.address.includes("/")) continue;
@@ -163,6 +167,10 @@ export default class Footer {
       }
     }
     const observed = workspaceTerminals(items, { identities, spaces: visibleSpaces, panes: panes(), agents: agents(), knownAgents });
+    const recent = shared(RECENT_KEY) ?? [];
+    const changes = trackClosed(this.tracked, recent, observed, now);
+    this.tracked = changes.tracked;
+    if (JSON.stringify(changes.recent) !== JSON.stringify(recent)) setShared(RECENT_KEY, changes.recent);
     const previous = shared(TERMINAL_SESSIONS_KEY) ?? {};
     const unresolved = new Set([...uncertain].filter(key => !identities[key]));
     const recovery = updateTerminalSessions(previous, this.restoreMisses, { terminals: observed, ready, uncertain: unresolved, now });

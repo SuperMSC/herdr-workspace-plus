@@ -50,6 +50,40 @@ export function workspaceTerminals(terminals, { identities = {}, spaces = [], pa
   });
 }
 
+export const RECENT_KEY = "sessions-plus.recent-closed.v1";
+export function recentEntries(value) {
+  return (Array.isArray(value) ? value : []).filter(item => recorded(item) && localID(item.tab) &&
+    localID(item.space) && positiveInt(item.closedAt) && item.key === sessionKey(item)).slice(0, 50);
+}
+
+// Keep observations in memory. A restart, a failed identity probe or a foreground
+// process change alone is not evidence that a user closed a terminal.
+export function trackClosed(previous, recent, terminals, now) {
+  const tracked = new Map(), live = new Set(), byKey = new Map();
+  for (const term of terminals) {
+    if (term.state !== "live") continue;
+    const key = terminalKey(term), old = previous?.get(key);
+    byKey.set(key, term);
+    if (exact(term.identity)) live.add(sessionKey(term.identity));
+    if (term.parent != null || !localID(term.tab) || !localID(term.space)) continue;
+    if (!exact(term.identity)) {
+      if (old && old.pid === term.pid && term.agent) { tracked.set(key, old); live.add(sessionKey(old)); }
+      continue;
+    }
+    const { provider, store, id, title } = term.identity;
+    const item = { address: term.address, created_ms: term.created_ms, pid: term.pid, provider, store, id,
+      cwd: term.cwd, tab: term.tab, space: term.space, lastSeen: now, key: sessionKey(term.identity),
+      title: String(title || term.title || term.name || "").slice(0, 160) };
+    if (recorded(item)) tracked.set(key, item);
+  }
+  const items = new Map();
+  for (const [key, item] of previous || []) {
+    if (!byKey.has(key) && !live.has(item.key)) items.set(item.key, { ...item, closedAt: now });
+  }
+  for (const item of recentEntries(recent)) if (!items.has(item.key) && !live.has(item.key)) items.set(item.key, item);
+  return { tracked, recent: [...items.values()].slice(0, 50) };
+}
+
 export function interruptedSessions(registry) {
   return entries(registry).filter(([key, record]) => recorded(record) && record.interrupted === true && terminalKey(record) === key)
     .sort(([, a], [, b]) => b.lastSeen - a.lastSeen).slice(0, LIVE_LIMITS.agents).map(([key, record]) => ({ ...record, key }));
