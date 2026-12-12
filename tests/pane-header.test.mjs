@@ -45,6 +45,22 @@ function harness({ pane = "file-pane", tree = null, termTab = "Claude", extraPan
   return { api, view, state, overlays, commands, cx: { notify() {}, stop_propagation() {} } };
 }
 
+test("closing a busy pane asks about that pane and an idle file closes directly", () => {
+  for (const pane of ["term-pane", "file-pane"]) {
+    const f = harness({ pane });
+    const button = f.view.controls({}, f.view.me()).at(-1);
+    button.events.on_click({}, f.cx);
+    if (pane === "term-pane") {
+      assert.deepEqual(f.commands, []);
+      assert.equal(f.overlays[0].mod, "confirm");
+      assert.deepEqual(f.overlays[0].props.command, { name: "pane.close", args: { pane } });
+    } else {
+      assert.deepEqual(f.commands, [["pane.close", { pane }]]);
+      assert.equal(f.overlays.length, 0);
+    }
+  }
+});
+
 test("the header is detected only on tab blocks that use the Files Plus role", () => {
   const { api } = harness();
   const on = { type: "row", children: [{ type: "block", content: { tab: "active", pane: { header: { content: { mod: "files-plus", props: { role: "pane-header" } } } } } }] };

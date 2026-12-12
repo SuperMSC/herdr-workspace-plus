@@ -105,6 +105,7 @@ function recapFixture({
     Input: { new: input => element().id(`input-${input.id}`) },
     InputState,
     ScrollHandle: { new: () => ({ scroll_to_item(index) { scrolledTo = index; } }) },
+    shared: () => undefined,
     agents: () => state.agentsList,
     terminals: () => state.terminalsList,
     spaces: () => state.spacesList,

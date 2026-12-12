@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import * as model from "../mods/sessions-plus/model.js";
+import * as answers from "../mods/sessions-plus/answer-model.js";
+import { activityTarget } from "../mods/sessions-plus/activity-model.js";
 import { createTrashClient } from "../mods/sessions-plus/trash-client.js";
 import { promptTargets } from "../mods/sessions-plus/prompt-queue-model.js";
 
@@ -77,7 +79,12 @@ function harness({ state = {}, target = session(), role, action = "trash", platf
   const contextSource = readFileSync(new URL("../mods/sessions-plus/project-context.js", import.meta.url), "utf8").replace(/^import .*;\n/gm, "").replaceAll("export ", "");
   const contextDeps = { focused: dependencies.focused, spaces: dependencies.spaces, panes: dependencies.panes, machines: () => [], shared: dependencies.shared };
   dependencies.projectContext = uiFunction(...Object.keys(contextDeps), contextSource + "\nreturn projectContext;")(...Object.values(contextDeps));
-  dependencies.Preview = viewClass("preview", dependencies);
+  dependencies.Preview = viewClass("preview", {
+    ...dependencies, ...answers, activityTarget,
+    TextView: { markdown: (id, value) => element().id(id).child(value) },
+    Textarea: { new: element },
+    TextareaState: { new: () => ({ on() {}, value: () => "Please revise this.", focus() {}, release() {} }) },
+  });
   dependencies.Rename = viewClass("rename", dependencies);
   dependencies.Actions = viewClass("actions", dependencies);
   dependencies.TrashDialog = viewClass("trash-dialog", dependencies);
@@ -503,34 +510,78 @@ test("source filtering uses metadata and preserves search, date groups, and shor
   panel.query = "no match"; assert.match(text(panel.render(f.cx)), /No sessions here/);
 });
 
-test("message preview is requested only after opening its action and never resumes a session", async () => {
+function answerFixture(overrides = {}) {
+  return { code: 0, stdout: JSON.stringify({
+    key: session().key, warnings: [], before: 0,
+    entries: [{ id: "a".repeat(64), end: 123, question: "Fictional latest question", answer: "Fictional latest answer",
+      parts: answers.answerParts("Fictional latest answer"), sections: answers.answerSections("Fictional latest answer") }],
+    ...overrides,
+  }) };
+}
+
+test("message preview is requested only after opening its action and never resumes a session", async t => {
+  globalThis.window = { viewport_size: () => ({ width: 1024, height: 768 }) };
+  t.after(() => { delete globalThis.window; });
   const f = harness(); const panel = f.panel(); await f.finish();
   panel.render(f.cx); assert.deepEqual(f.calls.map(call => call.args[1]), ["scan"]);
   const menu = f.menu(); menu.choose(2);
   assert.equal(f.overlays.at(-1).props.role, "preview"); assert.equal(f.calls.length, 1);
-  const g = harness({ role: "preview", response: async (_program, args) => ({ code: 0, stdout: JSON.stringify({ row: session(), available: true, limited: false, messages: [{ role: "user", text: "Fictional latest question" }, { role: "assistant", text: "Fictional latest answer" }] }) }) });
+  const g = harness({ role: "preview", response: async () => answerFixture() });
   const preview = g.panel(); await g.finish();
-  assert.deepEqual(g.calls.map(call => call.args[1]), ["preview"]); assert.match(text(preview.render(g.cx)), /Fictional latest answer/); assert.equal(g.launches.length, 0);
+  assert.deepEqual(g.calls.map(call => call.args[0]), ["/fixture/herdr/mods/sessions-plus/answer-helper.mjs"]);
+  assert.equal(JSON.parse(g.calls[0].args[1]).target.key, session().key);
+  assert.match(text(preview.render(g.cx)), /Fictional latest answer/); assert.equal(g.launches.length, 0);
 });
 
 test("preview failures remain retryable and Antigravity's unsupported body is explicit", async () => {
   let fail = true;
-  const f = harness({ role: "preview", response: async () => fail ? { code: 1, stdout: JSON.stringify({ error: "History changed" }) } : { code: 0, stdout: JSON.stringify({ row: session(), available: false, messages: [], message: "Antigravity message preview is unavailable." }) } });
+  const f = harness({ role: "preview", response: async () => fail ? { code: 1, stdout: JSON.stringify({ error: "History changed" }) } : answerFixture() });
   const panel = f.panel(); await f.finish(); assert.match(text(panel.render(f.cx)), /History changed/);
-  fail = false; find(panel.render(f.cx), "preview-retry").events["on_click:"]({}, f.cx); await f.finish();
-  assert.match(text(panel.render(f.cx)), /Antigravity message preview is unavailable/);
+  fail = false; find(panel.render(f.cx), "answer-refresh").events["on_click:"]({}, f.cx); await f.finish();
+  assert.match(text(panel.render(f.cx)), /Fictional latest answer/);
+  const target = { ...session(), provider: "agy", store: "/fixture/agy" };
+  target.key = model.sessionKey(target);
+  const agy = harness({ role: "preview", target });
+  assert.match(text(agy.panel().render(agy.cx)), /Antigravity message preview is unavailable/);
+  assert.equal(agy.calls.length, 0);
   assert.equal(f.launches.length, 0);
 });
 
 test("message preview keeps its fixed explanation in a tooltip and only displays active size-limit notices", async () => {
   for (const limited of [false, true]) {
-    const f = harness({ role: "preview", response: async () => ({ code: 0, stdout: JSON.stringify({ row: session(), available: true, limited, messages: [{ role: "user", text: "Recorded message", truncated: true }] }) }) });
+    const warnings = ["Message shortened to 6,000 characters."];
+    if (limited) warnings.push("Reading a bounded page; older or oversized messages may be absent.");
+    const f = harness({ role: "preview", response: async () => answerFixture({ warnings, pending: "Recorded message", entries: [] }) });
     const panel = f.panel(); await f.finish(); const tree = panel.render(f.cx);
     assert.match(find(tree, "preview-info").attributes.tooltip, /Read-only excerpts.*No generated summary/);
     assert.doesNotMatch(text(tree), /Read-only excerpts|No generated summary|persistent message index/);
     assert.equal(/older or oversized messages may be absent/.test(text(tree)), limited);
     assert.match(text(tree), /Message shortened to 6,000 characters/);
   }
+});
+
+test("Last Answer keeps the selected Markdown, bookmarks only the location and queues one reviewed reply", async () => {
+  const f = harness({ role: "preview", response: async () => answerFixture() });
+  const panel = f.panel();
+  await f.finish();
+  const click = id => find(panel.render(f.cx), "answer-" + id).events["on_click:"]({}, f.cx);
+  click("star");
+  assert.equal(f.state[answers.BOOKMARK_KEY][0].key, session().key);
+  assert.doesNotMatch(JSON.stringify(f.state), /Fictional/);
+  for (const [start, end] of [[0, 9], [10, 16]]) {
+    const view = find(panel.render(f.cx), "answer-markdown-" + "a".repeat(64));
+    view.events["on_selection_change:"]({ range: { start, end }, text: "fallback" }, f.cx);
+    click("annotate");
+    if (!start) click("add-more");
+  }
+  click("review");
+  assert.equal(f.overlays.length, 0);
+  click("queue-reply");
+  assert.equal(f.overlays.length, 1);
+  const { role, text: reply } = f.overlays[0].props;
+  assert.equal(role, "prompt-queue");
+  assert.match(reply, /> Fictional[\s\S]*Please revise this\.[\s\S]*> latest[\s\S]*Please revise this\./);
+  assert.equal(f.launches.length, 0);
 });
 
 test("This folder stays on a center file preview's project and ignores a replaced pane", async () => {

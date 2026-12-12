@@ -52,6 +52,10 @@ export function menuItems(target, { preferences = false, showHidden = false } = 
     { id: "copyRelative", label: "Copy Relative Path" },
     { id: "copyName", label: "Copy Name" },
     { id: "queueReference", label: "Add reference to pending prompts…", separator: true },
+    ...(target.on && target.path.startsWith("/") && target.platform !== "windows" ? [
+      { id: "upload", label: "Upload file…", separator: true },
+      ...(!target.dir ? [{ id: "download", label: "Download file…" }] : []),
+    ] : []),
     ...(localActions(target) ? [
       { id: "createFile", label: "New File…", separator: true },
       { id: "createFolder", label: "New Folder…" },

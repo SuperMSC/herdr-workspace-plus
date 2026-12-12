@@ -2,6 +2,7 @@ import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { theme, spaces, agents, terminals, focused, shared, run, knownAgents, openOverlay, closeOverlay, keys } from "herdr";
+import { markedAgents, UNREAD_KEY } from "./workspace-model.js";
 import { COMMANDS_KEY } from "./commands-model.js";
 import { PRESETS_KEY } from "./presets-model.js";
 import { launcherRows, rankRows, sameLauncherTarget, TERMINAL_SESSIONS_KEY, NAMES } from "./launcher-model.js";
@@ -26,7 +27,9 @@ export default class Launcher {
     this.input.on("submit", (_e, cx) => { const row = this.rows()[this.index]; if (row) this.activate(row, cx); });
     this.input.focus();
   }
-  snapshot() { return { spaces: spaces(), agents: agents(), terminals: terminals(), commands: shared(COMMANDS_KEY), presets: shared(PRESETS_KEY),
+  snapshot() {
+    const all = terminals();
+    return { spaces: spaces(), agents: markedAgents(agents(), all, shared(UNREAD_KEY)), terminals: all, commands: shared(COMMANDS_KEY), presets: shared(PRESETS_KEY),
     interrupted: shared(TERMINAL_SESSIONS_KEY), names: shared(NAMES), zenLayout: this.zenLayout?.() }; }
   rows() {
     if (this.stage === "spaces") return rankRows(spaces().map(s => ({ id: s.id, kind: "choose-space", title: s.name, detail: `${s.machine || "local"} · ${s.folder}`, priority: s.active ? 0 : 1 })), this.query);

@@ -40,10 +40,17 @@ test("privacy suppresses sensitive role content across all four owned mods witho
 
 test("Tools places every feature in a bounded scrolling list without launching an operation", () => {
   let toggled=0;const overlays=[];
-  const deps={div:element,h_flex:element,v_flex:element,theme:()=>({}),openOverlay:s=>overlays.push(s),closeOverlay(){},settings:()=>({zoom:1}),privacyToggle:()=>toggled++,shared:()=>undefined,AUTO_TITLES_ENABLED:"titles"};
+  const deps={globalThis:{window:{viewport_size:()=>({width:1200,height:900})}},div:element,h_flex:element,v_flex:element,theme:()=>({}),openOverlay:s=>overlays.push(s),closeOverlay(){},settings:()=>({zoom:1}),privacyToggle:()=>toggled++,shared:()=>undefined,AUTO_TITLES_ENABLED:"titles"};
   const source=readFileSync(new URL("../mods/sessions-plus/tools.js",import.meta.url),"utf8").replace(/^import .*;\n/gm,"").replace("export default class","return class");
   const Tools=uiFunction(...Object.keys(deps),source)(...Object.values(deps)),view=new Tools();view.init({}, {focus_handle:()=>({focus(){}})});
   const tree=view.render(),nodes=flat(tree).filter(node=>typeof node==="object");
-  const scroll=nodes.find(node=>Object.hasOwn(node.attrs,"overflow_y_scrollbar"));assert(scroll);assert.equal(scroll.childNodes.length,7);
+  const scroll=nodes.find(node=>Object.hasOwn(node.attrs,"overflow_y_scrollbar"));assert(scroll);
+  assert.deepEqual(scroll.childNodes.map(node => node.attrs.id), [
+    "tool-launcher", "tool-docker", "tool-git-overview", "tool-usage-stats", "tool-deliverables",
+    "tool-screen-picker", "tool-presets", "tool-privacy",
+  ]);
   assert.equal(overlays.length,0);nodes.find(node=>node.attrs.id==="tool-privacy").events.on_click();assert.equal(toggled,1);assert.equal(overlays.length,0);
+  nodes.find(node => node.attrs.id === "tool-docker").events.on_click();
+  assert.equal(overlays.length, 1);
+  assert.equal(overlays[0].props.role, "docker");
 });

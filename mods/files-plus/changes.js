@@ -9,6 +9,7 @@ import { CHANGE_KEY, targetFor, menuHeight } from "./model.js";
 import { fileKey, fileTree, diffRows, splitRows, splitDisplay, inlineDisplay, diffCounts, treeFolders } from "./git-model.js";
 import { createGitReader, READ } from "./git-reader.js";
 import { diffView, splitHeader } from "./git-diff.js";
+import { overlappingFiles } from "./agent-changes.js";
 import { REVIEW_KEY, reviewState, saveReview, reviewFileKey, anchorFor, viewedVersion, setViewed } from "./review-model.js";
 
 function location() { const { cwd, on } = projectContext(); return { cwd, on }; }
@@ -35,6 +36,22 @@ export default class Changes {
     this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     this.refresh(cx);
     if (!checking()) cx.timer.every(10000, cx => { if (!this.disposed) this.refresh(cx); });
+    if (!checking() && !this.props.expanded) cx.timer.every(20000, cx => this.checkWriters(cx));
+  }
+
+  checkWriters(cx) {
+    const { root, context } = this;
+    if (this.readingWriters || this.on || !root || !this.current(context) || this.page !== "changes") return;
+    this.readingWriters = true;
+    cx.spawn(async cx => {
+      try {
+        const paths = this.files.length ? await overlappingFiles(root, this.files, this.props.node).catch(() => []) : [];
+        if (this.current(context) && this.root === root) {
+          this.overlaps = new Set(paths);
+          cx.notify();
+        }
+      } finally { this.readingWriters = false; }
+    });
   }
 
   sourceLocation() { return this.source ? { cwd: this.source.cwd, on: this.source.on ?? null } : location(); }
@@ -63,6 +80,7 @@ export default class Changes {
       this.loading = false; this.historyLoading = false; this.commitLoading = false; this.reloadAgain = false;
       this.reviewVersions = {};
       this.context = context; this.root = null; this.on = on; this.files = []; this.open = null; this.section = null; this.hasStaged = false;
+      this.overlaps = null;
       this.commits = []; this.historyFiles = []; this.selectedCommit = null; this.historyLoaded = false; this.branch = {};
       this.setLines([]); this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.watched = null; this.closed = false; this.limited = false;
     }
@@ -361,11 +379,16 @@ export default class Changes {
   close() { this.disposed = true; this.input?.release(); this.diffScroll?.release(); }
 
   openRepositoryTool(role) {
-    if (!["graph", "github", "tour"].includes(role)) return;
+    if (!["graph", "github", "tour", "agent-changes"].includes(role)) return;
     const source = this.sourceLocation(), root = this.root || source.cwd;
     if (!root) return;
     const viewport = globalThis.window.viewport_size(), zoom = Number(settings().zoom) || 1;
     const extra = role === "tour" && this.page === "history" && this.selectedCommit?.hash ? { scope: { kind: "commit", commitSha: this.selectedCommit.hash } } : {};
+    if (role === "agent-changes") {
+      if (source.on || !this.root || this.disposed || this.context !== this.contextKey()) return;
+      extra.terminal = focused()?.terminal;
+      extra.node = this.props.node;
+    }
     openOverlay({ mod: "files-plus", kind: "dialog", width: Math.min(1120, viewport.width / zoom * .94), height: Math.min(820, viewport.height / zoom * .9), props: { role, root, on: source.on ?? null, ...extra } });
   }
 
@@ -379,6 +402,7 @@ export default class Changes {
       .child(div().w(14).flex_none().text_size(TYPE.sm).text_color(file.status === "A" ? t.ansi2 : ["D", "U"].includes(file.status) ? t.ansi1 : t.blocked).child(file.status))
       .when(Boolean(this.reviewVersions[reviewFileKey(file)] && viewedVersion(this.reviewDraft(), file, this.reviewVersions[reviewFileKey(file)])), el => el.child(div().text_size(TYPE.xs).text_color(t.ansi2).tooltip("Viewed this content version").child("✓")))
       .child(fileIcon(file.path)).child(div().flex_1().min_w(0).truncate().tooltip(file.path).child(name))
+      .when(this.page === "changes" && this.overlaps?.has(file.path), e => e.child(div().text_color(t.ansi3).tooltip("Multiple agents wrote here in the last 15 minutes. Open By agent for details.").child("⚠")))
       .when(file.binary, e => e.child(div().text_size(TYPE.xs).text_color(t.dim).child("binary")))
       .when(file.add > 0, e => e.child(div().flex_none().text_size(TYPE.xs).text_color(t.ansi2).child(`+${file.add}`)))
       .when(file.del > 0, e => e.child(div().flex_none().text_size(TYPE.xs).text_color(t.ansi1).child(`−${file.del}`)));
@@ -546,7 +570,9 @@ export default class Changes {
       .child(div().id("git-header-divider").h(1).flex_none().bg(t.border))
       .child(h_flex().id("git-subheader").flex_none().h(28).px(8).gap(3).items_center()
         .child(this.headerPopover("mode", t))
-        .child(div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(this.page === "history" ? this.commits.length + " commits" : (this.fileCount ?? this.files.length) + " files")))
+        .child(div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(this.page === "history" ? this.commits.length + " commits" : (this.fileCount ?? this.files.length) + " files"))
+        .when(this.page === "changes" && this.root && !this.on, el => el.child(button("git-agent-changes", "By agent", false, () => this.openRepositoryTool("agent-changes"), t)
+          .tooltip("Filter writes by session or prompt and compare against the last review"))))
       .child(this.panes(t));
   }
 }

@@ -1,7 +1,9 @@
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Popover } from "gpui-base";
-import { appHome, home, checking, exec, shared, setShared, spaces, agents, terminals, panes, machines, theme, run, window, keys, nextCommand, openOverlay, layout } from "herdr";
+import { appHome, home, checking, exec, shared, setShared, focused, spaces, agents, terminals, panes, machines, theme, run, window, keys, nextCommand, openOverlay, layout } from "herdr";
+import { VisitHistory, UNREAD_KEY, reconcileUnread } from "./workspace-model.js";
+import { requestClose } from "./close-guard.js";
 import StatusBar from "./statusbar.js";
 import Resources from "./resources.js";
 import Ports from "./ports.js";
@@ -117,13 +119,28 @@ export default class Footer {
         if (active && this.wasActive === false) this.live.tick(cx);
         this.wasActive = active;
         reconcileZen({ checking, layout, shared, setShared, run });
+        const marks = shared(UNREAD_KEY);
+        if (marks && Object.keys(marks).length) {
+          const next = reconcileUnread(marks, agents(), terminals(), machines());
+          if (JSON.stringify(marks) !== JSON.stringify(next)) setShared(UNREAD_KEY, next);
+        }
         const titles = shared(AUTO_TITLES_KEY), screenshot = privacyEnabled();
         if (titles && Object.values(titles).some(entry => entry && (screenshot ? !entry.user : entry.hidden)) && localLayoutReady(machines())) {
           this.updateTitles(titles, spaces(), [], screenshot);
         }
       });
     });
-    cx.spawn(async () => { for (;;) { const command = await nextCommand(); if (this.disposed) return; if (command === "launcher") this.launcher(); } });
+    if (!checking()) cx.spawn(async () => {
+      while (!this.disposed) {
+        const command = await nextCommand();
+        if (this.disposed) return;
+        if (command === "launcher") this.launcher();
+        if (["close-tab", "close-pane", "quit"].includes(command)) requestClose(command);
+        if (command === "back" || command === "forward") {
+          this.navigate(this.visits?.entries[this.visits.index + (command === "back" ? -1 : 1)]);
+        }
+      }
+    });
   }
 
   launcher() { openOverlay({ mod: "sessions-plus", kind: "dialog", width: 760, height: 620, props: { role: "launcher", node: this.p.node } }); }
@@ -187,6 +204,47 @@ export default class Footer {
   showAgents() { openOverlay({ mod: "sessions-plus", kind: "dialog", width: 680, height: 560, props: { role: "live-agents" } }); }
   showRecap() { openOverlay({ mod: "sessions-plus", kind: "dialog", width: 820, height: 640, props: { role: "recap" } }); }
 
+  navigate(entry) {
+    this.recentOpen = false;
+    if (entry && this.visits.move(entry, panes(), spaces())) run("pane.focus", { pane: entry.pane });
+  }
+
+  navigation(t) {
+    const history = this.visits ??= new VisitHistory();
+    const workspace = spaces(), allPanes = panes();
+    history.observe(focused(), allPanes, workspace);
+    const labels = new Map();
+    for (const space of workspace) for (const tab of space.tabs || []) labels.set(tab.id, space.name + " / " + tab.name);
+    const names = new Map(allPanes.map(p => [p.pane, p.name || p.title || p.pane]));
+    const title = entry => labels.get(entry.tab) + " · " + names.get(entry.pane);
+    const arrow = (id, text, entry) => div().id("visit-" + id).w(20).h(24).text_size(TYPE.lg)
+      .flex().items_center().justify_center().rounded(4).text_color(entry ? t.foreground : t.dim)
+      .tooltip(id + (entry ? " · " + title(entry) : "") + " · Right-click for history")
+      .when(Boolean(entry), el => el.cursor_pointer().hover(el => el.bg(t.hover))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.navigate(entry); cx.notify(); }))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.recentOpen = true; cx.notify(); }).child(text);
+    const trigger = h_flex().items_center()
+      .child(arrow("Back", "‹", history.entries[history.index - 1]))
+      .child(arrow("Forward", "›", history.entries[history.index + 1]));
+    const menu = v_flex().w(320).max_h(360).min_h(0).p(6).rounded(7).bg(t.popover).border_1().border_color(t.border)
+      .text_size(TYPE.md).text_color(t.foreground).overflow_y_scrollbar().pr(14);
+    if (this.recentOpen) {
+      const seen = new Set();
+      for (let i = history.entries.length - 1; i >= 0; i--) {
+        const entry = history.entries[i];
+        if (seen.has(entry.pane) || entry.pane === history.entries[history.index]?.pane) continue;
+        seen.add(entry.pane);
+        menu.child(div().id("visit-entry-" + i).h(30).flex_none().px(8).py(6).rounded(5).truncate()
+          .tooltip(title(entry)).cursor_pointer().hover(el => el.bg(t.hover))
+          .on_click((_e, cx) => { this.navigate(entry); cx.notify(); }).child(title(entry)));
+      }
+      if (!seen.size) menu.child(div().p(8).text_color(t.dim).child("No other recent panes"));
+    }
+    return Popover.new("workspace-recent").open(Boolean(this.recentOpen)).anchor("bottom_left")
+      .on_open_change((open, cx) => { if (!open) this.recentOpen = false; cx.notify(); })
+      .trigger(trigger).content(menu);
+  }
+
   render() {
     const t = theme(), space = spaces().find(item => item.active), list = agents();
     const live = new Map(terminals().map(item => [item.address, item]));
@@ -227,6 +285,7 @@ export default class Footer {
     return h_flex().id("workspace-plus-footer").size_full().min_w(0).px(sheet ? 10 : 14).gap(16).items_center()
       .bg(t.chrome).when(!sheet, el => el.border_t(1).border_color(t.border)).text_size(TYPE.sm).line_height("16px").text_color(t.muted)
       .child(h_flex().id("workspace-status-context").h(24).line_height("16px").gap(16).items_center().flex_none()
+        .when(hasPopover && Boolean(space?.tabs?.length), el => el.child(this.navigation(t)))
         .when(!sheet, el => el.child(label("workspace-device", space?.machine ? "server" : "monitor", space?.machine ?? "This computer")))
         .when(Boolean(space?.branch), el => el.child(label("workspace-branch", "branch", space.branch)))
         .child(agentsControl))

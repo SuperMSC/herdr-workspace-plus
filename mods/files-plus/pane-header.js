@@ -70,7 +70,21 @@ export default class PaneHeader {
 
   button(t, id, name, command, args) {
     return div().id(id).p(3).rounded(4).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
-      .on_click((_e, cx) => { cx.stop_propagation(); run(command, args); })
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        if (command === "pane.close") {
+          const pane = this.me();
+          if (!pane || pane.pane !== args.pane) return;
+          if (["working", "blocked", "error"].includes(pane.status)) {
+            openOverlay({ mod: "confirm", kind: "dialog", width: 460, height: 205, props: {
+              title: "Close active pane?", detail: (pane.title || pane.terminal) + " · " + pane.status,
+              command: { name: command, args },
+            } });
+            return;
+          }
+        }
+        run(command, args);
+      })
       .child(svg(`mods/pane/${name}.svg`).size(14));
   }
 

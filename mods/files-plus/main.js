@@ -15,12 +15,14 @@ import HunkDialog from "./hunk-dialog.js";
 import ReviewComment from "./review-comment.js";
 import GitGraph from "./graph.js";
 import GithubPanel from "./github.js";
+import Transfer from "./transfer.js";
+import AgentChanges from "./agent-changes.js";
 import TourDialog from "./tour.js";
 
 export default class FilesPlus extends View {
   init(p, cx) {
     const pr = props() ?? p ?? {}; this.p = pr;
-    const Role = pr.role === "tour" ? TourDialog : pr.role === "graph" ? GitGraph : pr.role === "github" ? GithubPanel : pr.role === "hunk" ? HunkDialog : pr.role === "workspace-roots" ? WorkspaceRoots : pr.role === "review" ? Review : pr.role === "review-comment" ? ReviewComment : pr.role === HEADER_ROLE ? PaneHeader : pr.role === "file-preview" ? FilePreview : pr.role === "changes" ? Changes : pr.role === "search" ? Search : pr.role === "menu" ? Menu : pr.role === "dialog" ? Dialog : WorkspaceBrowser;
+    const Role = pr.role === "transfer" ? Transfer : pr.role === "agent-changes" ? AgentChanges : pr.role === "tour" ? TourDialog : pr.role === "graph" ? GitGraph : pr.role === "github" ? GithubPanel : pr.role === "hunk" ? HunkDialog : pr.role === "workspace-roots" ? WorkspaceRoots : pr.role === "review" ? Review : pr.role === "review-comment" ? ReviewComment : pr.role === HEADER_ROLE ? PaneHeader : pr.role === "file-preview" ? FilePreview : pr.role === "changes" ? Changes : pr.role === "search" ? Search : pr.role === "menu" ? Menu : pr.role === "dialog" ? Dialog : WorkspaceBrowser;
     this.role = new Role();
     this.role.init(pr, cx);
   }
@@ -29,5 +31,5 @@ export default class FilesPlus extends View {
     const content = privacyGuard("Files & Changes", this.p) || this.role.render(cx);
     return Number.isFinite(this.p.panelRadius) && !this.p.overlay ? content.rounded(this.p.panelRadius).overflow_hidden() : content;
   }
-  close(cx) { this.role?.close?.(cx); }
+  close(cx) { return this.role?.close?.(cx); }
 }

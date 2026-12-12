@@ -1,7 +1,7 @@
 import { TYPE } from "./type-scale.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Input, Popover } from "gpui-base";
-import { agents, terminals, spaces, panes, focused, theme, run, shared, setShared, setAgentOrder } from "herdr";
+import { agents, terminals, spaces, panes, focused, theme, run, openOverlay, shared, setShared, setAgentOrder } from "herdr";
 import { menuTooltipKey } from "./menu-tooltip.js";
 import { FILTER_KEY, SIDEBAR_COLUMNS, spacePath, echoesName } from "./model.js";
 import { DIRECTORY_PINS_KEY, normalizeDirectoryPins, setDirectoryPin } from "./directory-pins.js";
@@ -35,7 +35,12 @@ export default class UnifiedSidebar {
   heldDone(snapshot) {
     const agent = snapshot.agents.find(agent => agent.focused), terminal = agent && snapshot.terminals.find(terminal => terminal.address === agent.address);
     if (!agent || this.held?.address !== agent.address || this.held.created !== terminal?.created_ms || agent.status !== "idle") this.held = agent ? { address: agent.address, created: terminal?.created_ms, status: agent.status } : null;
-    return this.held?.status === "done" && agent?.status === "idle" ? [agent.address] : [];
+    const held = this.held?.status === "done" && agent?.status === "idle" ? [agent.address] : [];
+    const marks = shared("sessions-plus.unread.v1");
+    if (marks) for (const item of snapshot.terminals) {
+      if (marks[item.address + "@" + item.created_ms]) held.push(item.address);
+    }
+    return held;
   }
   signature(groups, snapshot, options) {
     // Keep argv bodies out of per-frame cache work; actions revalidate the exact model target.
@@ -206,6 +211,11 @@ export default class UnifiedSidebar {
     const body = h_flex().id(this.tooltipKey("unified-entity-" + row.id)).relative().min_w(0).min_h(detailed ? 26 : 28).py(detailed ? 3 : 0).when(!detailed, el => el.h(28)).flex_none().pl(4 + depth * TREE_STEP).pr(SIDEBAR_COLUMNS.inset).gap(5).items_start().when(!detailed, el => el.items_center()).rounded(7).when(!this.popupTooltipState?.open, el => el.tooltip(tooltip))
       .bg(row.focused ? t.selected : "#00000000").text_color(disabled ? t.dim : t.foreground).when(row.kind === "space", el => el.rounded(4)).cursor_pointer().hover(el => el.bg(row.focused ? t.selected : t.hover))
       .on_click((_event, cx) => this.navigate(row, cx))
+      .when(target?.kind === "agent" && !disabled && row.kind !== "record", el => el.on_mouse_down("right", (_event, cx) => {
+        cx.stop_propagation();
+        if (validateUnifiedTarget(target, this.fresh())) openOverlay({ mod: "sessions-plus", kind: "popup", width: 196, height: 74,
+          props: { role: "agent-menu", address: target.address, created: target.created_ms } });
+      }))
       .on_hover((on, cx) => this.hoverRow(row, on, cx))
       .children(this.guides(row, t, index)).child(folding).child(div().id("unified-icon-" + row.id).w(18).h(16).mr(3).flex_none().flex().items_center().justify_center().child(icon))
       .child(v_flex().flex_1().min_w(0).gap(2)

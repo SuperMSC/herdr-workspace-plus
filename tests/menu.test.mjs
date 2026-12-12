@@ -75,8 +75,19 @@ test("targets preserve punctuation, backslashes and platform roots", () => {
   assert.equal(copyValue("copyRelative", targetFor(root)), ".");
 });
 
-test("remote and non-Mac menus expose read-only copy, references and refresh", () => {
-  for (const target of [targetFor(root, "x", false, "server", "macos"), targetFor(root, "x", false, null, "linux"), targetFor(root, "x", false, null, "windows")]) {
+test("remote menus capture transfer targets while local non-Mac menus keep their read actions", () => {
+  const remote = targetFor(root, "x", false, "server", "macos");
+  assert.deepEqual(menuItems(remote).map(item => item.id), ["copyPath", "copyRelative", "copyName", "queueReference", "upload", "download", "refresh"]);
+  assert(!menuItems({ ...remote, dir: true }).some(item => item.id === "download"));
+  for (const action of ["upload", "download"]) {
+    const env = menuHarness(remote);
+    env.menu.choose(env.menu.items.findIndex(item => item.id === action), env.cx);
+    assert.deepEqual(env.overlays[0].props.target, remote);
+    assert.equal(env.overlays[0].props.role, "transfer");
+    assert.equal(env.overlays[0].props.action, action);
+    assert.equal(env.executions.length, 0);
+  }
+  for (const target of [targetFor(root, "x", false, null, "linux"), targetFor(root, "x", false, null, "windows")]) {
     assert.deepEqual(menuItems(target).map(item => item.id), ["copyPath", "copyRelative", "copyName", "queueReference", "refresh"]);
   }
   assert(!menuItems(targetFor(root, "", true, null, "macos")).some(item => ["rename", "trash"].includes(item.id)));

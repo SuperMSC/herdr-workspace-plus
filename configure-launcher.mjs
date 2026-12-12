@@ -31,6 +31,31 @@ export function zenKeys(source, layoutName, layout, platform = process.platform)
       binding.args?.id === ZEN_FOOTER && Object.keys(binding.args).length === 1));
 }
 
+// Only shadow the stock close actions in this layout. Never replace terminal or user shortcuts.
+export function workspaceKeys(source, layoutName, layout) {
+  const keys = structuredClone(source), section = "layout:" + layoutName;
+  const added = [], skipped = [];
+  if (zenFooter(layout)) {
+    for (const [shortcut, native, action] of [
+      ["cmd-w", "tab.close", "close-tab"],
+      ["cmd-shift-w", "pane.close", "close-pane"],
+      ["cmd-q", "app.quit", "quit"],
+    ]) {
+      const binding = "sessions-plus." + action;
+      if (keys[section]?.[shortcut] === binding) continue;
+      if (keys.global?.[shortcut] !== native) continue;
+      if (keys.terminal?.[shortcut] || keys[section]?.[shortcut] || keys["mod:sessions-plus"]?.[shortcut]) {
+        skipped.push(shortcut);
+        continue;
+      }
+      keys[section] ??= {};
+      keys[section][shortcut] = binding;
+      added.push(shortcut);
+    }
+  }
+  return { keys, added, skipped };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   if (args.length && (args.length !== 2 || args[0] !== "--home")) throw new Error("Usage: node configure-launcher.mjs [--home PATH]");
@@ -41,9 +66,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   catch (error) { if (error.code !== "ENOENT") throw error; }
   const before = readFileSync(path, "utf8"), launcher = launcherKeys(JSON.parse(before), name);
   const zen = zenKeys(launcher.keys, name, layout);
-  if (launcher.changed || zen.changed) {
+  const guard = workspaceKeys(zen.keys, name, layout);
+  if (guard.added.length) console.log("Close protection enabled for " + guard.added.join(", "));
+  if (guard.skipped.length) console.log("Preserved custom bindings for " + guard.skipped.join(", "));
+  if (launcher.changed || zen.changed || guard.added.length) {
     if (readFileSync(path, "utf8") !== before) throw new Error("Keys changed; retry without overwriting them.");
-    writeFileSync(path, JSON.stringify(zen.keys, null, 2) + "\n");
+    writeFileSync(path, JSON.stringify(guard.keys, null, 2) + "\n");
   }
   if (launcher.conflict) console.log(`Shortcut already used in ${launcher.conflict}; use the footer Launch button.`);
   else console.log(`Quick launcher${launcher.changed ? "" : " already bound"}: ${launcher.shortcut}`);

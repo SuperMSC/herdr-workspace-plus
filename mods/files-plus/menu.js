@@ -46,6 +46,10 @@ export default class Menu {
         } catch (error) { this.error = String(error.message || error); }
         finally { this.busy = false; cx.notify(); }
       });
+    } else if (action === "upload" || action === "download") {
+      closeOverlay(this.p.overlay);
+      openOverlay({ mod: "files-plus", kind: "dialog", modal: true, width: 600, height: 360,
+        props: { role: "transfer", action, target, node: this.p.node } });
     } else if (action === "toggleHidden") {
       setShared(SHOW_HIDDEN_KEY, shared(SHOW_HIDDEN_KEY) !== true);
       closeOverlay(this.p.overlay);
@@ -74,7 +78,7 @@ export default class Menu {
     const t = theme();
     const available = globalThis.window.viewport_size().height / (settings().zoom || 1) * 0.85;
     const height = menuHeight(this.target, this.options, available);
-    const hint = localActions(this.target) ? "↑ ↓ select · Enter run · Esc close" : "File actions require local macOS";
+    const hint = localActions(this.target) || this.target?.on ? "↑ ↓ select · Enter run · Esc close" : "File actions require local macOS";
     return v_flex().id("files-plus-menu").w_full().h(height).min_h(0).p(4).bg(t.popover).text_size(TYPE.md).text_color(t.foreground)
       .track_focus(this.handle)
       .on_key_down((event, cx) => {

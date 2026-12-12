@@ -21,12 +21,20 @@ const descendants = node => !node || typeof node !== "object" ? [] : [node, ...n
 const find = (tree, id) => descendants(tree).find(node => node.attributes.id === id);
 const text = node => typeof node === "string" ? node : (node?.children ?? []).map(text).join(" ");
 
-function fixture({ spaces = [], agents = [], bindings = [], platform = "macos", props = {}, unified = false, hidden = false, width = 268 } = {}) {
+function fixture({ spaces = [], navigation = false, agents = [], bindings = [], platform = "macos", props = {}, unified = false, hidden = false, width = 268 } = {}) {
   const state = { spaces, agents, bindings, platform, values: {}, tree: { id: "sidebar", hidden, size: { px: width }, children: unified ? [{ type: "block", content: { mod: "project-spaces", props: { unified: true } } }] : [] } }, calls = [], initialized = [], instances = [], resources = [];
   let renders = 0;
   const dependencies = {
     terminals: () => [], shared: key => state.values[key], setShared: (key, value) => { state.values[key] = value; }, layout: () => state.tree,
     div: element, svg: element, h_flex: element, theme: () => ({}),
+    ...(navigation ? { focused: () => state.focus, panes: () => state.panes, v_flex: element,
+      Popover: { new: id => {
+        const popup = element().id(id);
+        popup.trigger = node => popup.child(node);
+        popup.content = node => popup.child(node);
+        return popup;
+      } },
+    } : {}),
     spaces: () => state.spaces, agents: () => state.agents.map((agent, index) => ({ address: `t${index}`, ...agent })), keys: () => state.bindings,
     window: () => ({ platform: state.platform }), run: (...args) => calls.push(args), openOverlay: spec => calls.push(['overlay', spec]),
     Resources: class {
@@ -46,6 +54,24 @@ function fixture({ spaces = [], agents = [], bindings = [], platform = "macos", 
   footer.init(props, cx);
   return { footer, state, calls, initialized, instances, resources, cx, render: () => footer.render(), renders: () => renders };
 }
+
+test("footer arrows traverse visits and right-click lists other live panes by space and tab", () => {
+  const f = fixture({ navigation: true, spaces: [{ id: "s", active: true, name: "Repo", tabs: [{ id: "t", name: "Main" }] }] });
+  const cx = { ...f.cx, stop_propagation() {} };
+  f.state.panes = ["left", "right", "notes"].map(pane => ({ pane, tab: "t", name: pane, terminal: null }));
+  const focus = pane => { f.state.focus = { pane, tab: "t", space: "s" }; return f.render(); };
+  assert.equal(find(focus("left"), "visit-Back").events.on_click, undefined);
+  focus("right");
+  find(focus("notes"), "visit-Back").events.on_click({}, cx);
+  find(focus("right"), "visit-Forward").events.on_click({}, cx);
+  find(focus("notes"), "visit-Back").events.on_mouse_down({}, cx);
+  const recent = f.render();
+  assert.equal(text(find(recent, "visit-entry-0")), "Repo / Main · left");
+  assert.equal(find(recent, "visit-entry-2"), undefined);
+  find(recent, "visit-entry-0").events.on_click({}, cx);
+  assert.deepEqual(f.calls, ["right", "notes", "left"].map(pane => ["pane.focus", { pane }]));
+  assert.equal(f.footer.recentOpen, false);
+});
 
 test("the footer retains local device and zero-agent context without an active space", () => {
   const f = fixture(), context = text(find(f.render(), "workspace-status-context"));

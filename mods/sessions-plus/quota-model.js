@@ -93,9 +93,25 @@ export function quotaPace(row, now = Date.now(), stale = false) {
   const elapsed = 100 * (1 - left / duration), difference = row.used - elapsed;
   return { elapsed, difference, state: difference > 10 ? "ahead" : difference < -10 ? "under" : "steady" };
 }
+// Use the average consumption of the current window. Ignore the noisy first five minutes.
+export function quotaForecast(row, now = Date.now(), stale = false) {
+  const pace = quotaPace(row, now, stale);
+  if (!pace) return "";
+  if (row.used === 100) return "Quota exhausted";
+  const elapsedMinutes = row.minutes * pace.elapsed / 100;
+  if (elapsedMinutes < 5 || row.used <= 0) return "";
+  const left = (100 - row.used) * elapsedMinutes / row.used;
+  if (left >= (row.resetAt - now) / 60000) return "Window average · likely lasts to reset";
+  const minutes = Math.max(1, Math.ceil(left));
+  const span = minutes >= 1440 ? Math.floor(minutes / 1440) + "d " + Math.floor(minutes % 1440 / 60) + "h"
+    : minutes >= 60 ? Math.floor(minutes / 60) + "h " + minutes % 60 + "m" : minutes + "m";
+  return "Window average · runs out in ~" + span + " (before reset)";
+}
+
 export function paceLabel(row, now = Date.now(), stale = false) {
   const pace = quotaPace(row, now, stale);
   if (!pace) return "Pace unavailable";
   const label = pace.state === "ahead" ? "Using faster than time elapsed" : pace.state === "under" ? "Using slower than time elapsed" : "Near the time benchmark";
-  return `${label} · ${Math.round(pace.elapsed)}% time elapsed / ${Number(row.used.toFixed(1))}% used`;
+  const comparison = `${label} · ${Math.round(pace.elapsed)}% time elapsed / ${Number(row.used.toFixed(1))}% used`;
+  return [comparison, quotaForecast(row, now, stale)].filter(Boolean).join("\n");
 }

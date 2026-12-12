@@ -13,10 +13,10 @@ export default class Resources {
     this.snapshot = null; this.history = []; this.open = false; this.busy = false; this.error = "";
     this.folded = new Set(); this.last = 0;
     this.enabled = window()?.platform !== "windows";
-    if (!this.enabled) return;
+    if (!this.enabled || checking()) return;
     this.sample(cx);
     // Every 5 s in the bar, every 2 s while the panel is open.
-    if (!checking()) cx.timer.every(OPEN_SAMPLE_EVERY, cx => { if (this.open || Date.now() - this.last >= SAMPLE_EVERY - 100) this.sample(cx); });
+    cx.timer.every(OPEN_SAMPLE_EVERY, cx => { if (this.open || Date.now() - this.last >= SAMPLE_EVERY - 100) this.sample(cx); });
   }
 
   sample(cx) {

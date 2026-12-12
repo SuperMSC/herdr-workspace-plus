@@ -14,7 +14,7 @@ export default class Actions {
     this.promptTarget = this.pickerTarget && p.promptTarget?.address === this.target.address && p.promptTarget.created === this.target.updated ? { ...p.promptTarget } : null;
     this.canTrash = !this.target.live && !this.target.remote && window()?.platform === "macos";
     this.items = [{ id: "rename", label: "Rename" }, { id: "trash", label: "Move to Trash…", disabled: !this.canTrash },
-      { id: "preview", label: "Preview recent messages", disabled: this.target.remote || !this.target.id || !this.target.key },
+      { id: "preview", label: "Last Answer / Preview", disabled: this.target.remote || !this.target.id || !this.target.key },
       { id: "timeline", label: "Work timeline", disabled: this.target.remote || !this.target.id || !this.target.store },
       { id: "gallery", label: "Session images", disabled: this.target.remote || !this.target.id || !this.target.store },
       { id: "screen-picker", label: "Screen picker", disabled: !this.pickerTarget },
@@ -45,14 +45,14 @@ export default class Actions {
         props: { role: "prompt-queue", target: { ...this.promptTarget } } });
       return;
     }
-    const role = ["timeline", "gallery", "screen-picker"].includes(item.id) ? item.id : item.id === "preview" ? "preview" : item.id === "rename" ? "rename" : "trash-dialog";
-    if (["timeline", "gallery", "screen-picker"].includes(item.id)) {
+    const role = item.id === "trash" ? "trash-dialog" : item.id;
+    if (["timeline", "gallery", "screen-picker", "preview"].includes(item.id)) {
       const viewport = globalThis.window.viewport_size(), zoom = Number(settings().zoom) || 1;
       openOverlay({ mod: "sessions-plus", kind: "dialog", width: Math.min(940, viewport.width / zoom * .93), height: Math.min(760, viewport.height / zoom * .9),
         props: { role, target: item.id === "screen-picker" ? this.pickerTarget : { ...this.target }, node: this.p.node, stores: this.p.stores } });
       return;
     }
-    openOverlay({ mod: "sessions-plus", kind: "dialog", width: item.id === "preview" ? 600 : item.id === "rename" ? 420 : 460, height: item.id === "preview" ? 460 : item.id === "rename" ? 240 : 360,
+    openOverlay({ mod: "sessions-plus", kind: "dialog", width: item.id === "rename" ? 420 : 460, height: item.id === "rename" ? 240 : 360,
       props: { role, action: "trash", target: { ...this.target }, node: this.p.node, stores: this.p.stores } });
   }
 

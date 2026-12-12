@@ -256,8 +256,12 @@ export default class Agents extends View {
     const collapsed = narrow();
     const sort = sortOf(shared(SORT_KEY)), pins = pinModeOf(shared(PIN_KEY)).id;
     let list = agents();
+    const all = terminals(), marks = shared("sessions-plus.unread.v1");
+    if (marks) {
+      const unread = new Set(all.filter(term => marks[term.address + "@" + term.created_ms]).map(term => term.address));
+      list = list.map(a => a.status === "idle" && unread.has(a.address) ? { ...a, status: "done" } : a);
+    }
     this.listed = new Map(list.map((a) => [a.address, a.status]));
-    const all = terminals();
     const shown = focused()?.agent;
     const now = Date.now();
     const live = shared("sessions-plus.live.v1"), byAddress = new Map(all.map(terminal => [terminal.address, terminal]));
@@ -394,6 +398,11 @@ export default class Agents extends View {
           cx.notify();
         })
         .on_click(() => run("pane.focus", { pane: a.pane }))
+        .on_mouse_down("right", (_e, cx) => {
+          cx.stop_propagation();
+          openOverlay({ mod: "sessions-plus", kind: "popup", width: 196, height: 74,
+            props: { role: "agent-menu", address: a.address, created: byAddress.get(a.address)?.created_ms } });
+        })
         .when(Boolean(pic), el => el.child(div().id(`agent-fold-${a.address}`)
           .when(subs.length > 0, el => el.on_click((_e, cx) => {
             cx.stop_propagation();

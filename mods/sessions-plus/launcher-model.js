@@ -39,6 +39,7 @@ export function launcherRows(snapshot, query = "") {
   rows.push(...[
     ["recap", "Recap", "All agents by status with recent terminal output and inline reply"],
     ["new-agent", "Start an agent…", "Choose a space and an installed agent"],
+    ["docker", "Docker", "Local Compose projects, containers, logs, ports and mounts"],
     ["git-overview", "Git overview", "Pending work across local repositories"],
     ["usage-stats", "Usage stats", "Tokens and estimated cost per agent, 7 days and 30 days"],
     ["commands", "Project commands", "Saved commands and run output"],

@@ -3,7 +3,7 @@
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
-import { checking, exec, panes, spaces, theme, window } from "herdr";
+import { checking, exec, openOverlay, panes, spaces, theme, window } from "herdr";
 import { privacyEnabled } from "./privacy.js";
 import {
   SAMPLE_EVERY, OPEN_SAMPLE_EVERY, CONFIRM_TIMEOUT, LSOF_ARGS, SS_ARGS, lsofCwdArgs,
@@ -28,9 +28,9 @@ export default class Ports {
     this.platform = window()?.platform ?? "macos";
     this.enabled = this.platform !== "windows";
     if (!this.enabled) return;
-    this.sample(cx);
     // Every 5 s in the bar, every 2 s while the panel is open.
     if (!checking()) {
+      this.sample(cx);
       cx.timer.every(OPEN_SAMPLE_EVERY, cx => {
         if (this.disposed) return;
         if (this.open || Date.now() - this.last >= SAMPLE_EVERY - 100) this.sample(cx);
@@ -213,6 +213,12 @@ export default class Ports {
       .child(svg("mods/sessions-plus/plug.svg").size(13).flex_none().text_color(t.dim))
       .child(div().flex_1().font_medium().text_color(t.foreground).child("Live ports"))
       .when(snapshot.attributed > 0, el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child(String(snapshot.attributed))))
+      .when(!hidden, el => el.child(div().id("ports-docker").px(6).py(4).rounded(4).cursor_pointer().text_color(t.muted)
+        .hover(h => h.bg(t.hover).text_color(t.foreground)).child("Docker")
+        .on_click((_event, cx) => {
+          this.open = false; this.clearConfirm(); cx.notify();
+          openOverlay({ mod: "sessions-plus", kind: "dialog", width: 850, height: 680, props: { role: "docker" } });
+        })))
       .child(div().id("ports-refresh").size(24).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
         .text_color(this.busy ? t.accent : t.muted).hover(el => el.bg(t.hover).text_color(t.foreground)).tooltip("Refresh")
         .on_click((_e, cx) => this.sample(cx))

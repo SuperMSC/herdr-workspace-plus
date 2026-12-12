@@ -4,6 +4,22 @@
 
 Native Herdr mods for files, Git changes, saved agent sessions, project navigation and account quota. The personal layout is named **Agent-Workspace**; runtime mod IDs remain `files-plus`, `sessions-plus`, `project-spaces` and `agents-plus`.
 
+## 0.22.0
+
+For an existing installation, run `node update.mjs` and then `node configure-launcher.mjs` from this directory. Pass the same `--home PATH` to both commands for a custom home. The updater replaces installed mod files without a backup.
+
+- **Navigation** adds footer back and forward arrows across spaces, tabs and split panes. Right-click either arrow to jump to a recent pane. Each window remembers 50 visits.
+- **Mark unread** on an idle agent’s context menu puts it back in Done until you return, the agent resumes work, or you choose Mark read.
+- **Close protection** asks for confirmation if a working, blocked or errored agent would be affected. The configurator shadows stock **Cmd+W**, **Cmd+Shift+W** and **Cmd+Q** only in the workspace layout and respects custom shortcuts. Keep the Sessions Plus footer visible for command delivery. The custom pane header also checks its close button. Native tab close buttons and system menu actions remain under Herdr’s control.
+- **Quota** tooltips and details estimate whether the current window will run out before reset using its average consumption. Estimates require fresh data and at least five elapsed minutes.
+- **Sessions → ⋯ → Last Answer / Preview** and live agent context menus open local Claude Code and Codex answers. Browse Markdown, copy or save a new file, extract code, commands, paths and links, or bookmark a reply. Each page reads up to 16 MiB of records and shows up to 40 turns and 4 MiB of answer data. Each extract category is capped at 500 items or 512 KiB. The 200 bookmarks depend on the original records.
+- **Annotate selection** collects up to 20 quotes with individual notes. Review the combined message, then use **Pending prompts…** to prepare a draft up to 12,000 characters. Sending requires a separate action.
+- **Changes → By agent** filters local files by verified live Claude Code or Codex writes, the last prompt or unknown authorship. Shell edits can remain unattributed. Warnings flag files touched by multiple agents within 15 minutes.
+- **Mark worktree reviewed…** saves a branch-specific checkpoint for all agents after confirmation. **Since last review** compares disk content to that checkpoint. Private files in `data/review-checkpoints/` can include untracked text and local configuration. Limits are 1 MiB per file, 8 MiB total and 1,000 paths. The index is untouched.
+- **Launch → Docker** inspects up to 150 local containers through a Unix socket. Filter by project, inspect health, resources, ports and mounts, select log lines for a prompt draft, or confirm a start or restart.
+- **Git overview → Worktrees** lists disk usage, estimated last changes and associated terminals and agents. **Unused linked** lists linked worktrees without a matching local terminal for manual review.
+- **Remote Files** offers **Upload file…** and **Download file…** via local `hc` and a connected POSIX host with `dd` and either `sha256sum` or `shasum`. Transfers accept one regular file up to 256 MiB. SHA-256 verification precedes publication by hard link. Existing destinations are preserved.
+
 ## 0.18.1
 
 - **Panel header lines** now sit at the same height in the sidebar, the pane header, Files and Changes, and the sidebar and right panel lines run edge to edge.
@@ -158,7 +174,7 @@ Select a diff line, **Shift-click** a range, then **Comment selection / Comment 
 
 Click **Sessions** after Changes to use the full right panel; click again to close it. **This folder / All folders**, the Agent/Source filter menu and search by title, path, provider or ID narrow the list. Source options include Main, Auto review, Subagent and Unknown. The **…** menu holds Notes, Project commands, Pending prompts, Session Trash, Projects and Tools; row **⋯** actions apply to that captured session.
 
-Use **Switch** for a running Herdr session or **Resume** for local history in its original directory. Resume invokes `claude --resume <id>`, `codex resume <id>` or `agy --conversation <id>` with normal CLI configuration. **Rename** sets a local display name; empty restores the original. **Preview** reads the latest user/assistant text for local Claude/Codex on demand. History refreshes every 30 seconds, scanning up to 6,000 entries and 500 recent records/provider; large JSONL metadata is read from the ends. Codex archived records and nested Claude subagent files are excluded. Exact visible session IDs merge live/history entries; other live terminals remain separate.
+Use **Switch** for a running Herdr session or **Resume** for local history in its original directory. Resume invokes `claude --resume <id>`, `codex resume <id>` or `agy --conversation <id>` with normal CLI configuration. **Rename** sets a local display name; empty restores the original. **Last Answer / Preview** reads local Claude/Codex answers on demand and offers bookmarks, extracts and annotations. History refreshes every 30 seconds, scanning up to 6,000 entries and 500 recent records/provider; large JSONL metadata is read from the ends. Codex archived records and nested Claude subagent files are excluded. Exact visible session IDs merge live/history entries; other live terminals remain separate.
 
 History and agy summary metadata require local macOS; remote live sessions remain reachable in All folders. Set Sessions `content.props.node` if Node is outside Herdr's PATH, and `stores.claude` / `stores.codex` for custom stores; defaults follow `CLAUDE_CONFIG_DIR` / `CODEX_HOME`. agy resume uses its default store.
 

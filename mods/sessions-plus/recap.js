@@ -1,7 +1,8 @@
 import { TYPE } from "./type-scale.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
-import { agents, terminals, spaces, hc, theme, run, closeOverlay, checking } from "herdr";
+import { markedAgents, UNREAD_KEY } from "./workspace-model.js";
+import { agents, terminals, spaces, shared, hc, theme, run, closeOverlay, checking } from "herdr";
 import { privacyEnabled } from "./privacy.js";
 import {
   RECAP_LIMITS,
@@ -39,9 +40,10 @@ export default class Recap {
   }
 
   snapshot() {
+    const all = terminals();
     return buildRecapGroups({
-      agents: agents(),
-      terminals: terminals(),
+      agents: markedAgents(agents(), all, shared(UNREAD_KEY)),
+      terminals: all,
       spaces: spaces(),
       now: Date.now(),
     });

@@ -22,6 +22,7 @@ export default class WorkspaceTools {
     const t = theme();
     const rows = [
       ["launcher", "Quick launcher", "Find agents, projects and saved commands."],
+      ["docker", "Docker", "Local Compose projects, resources, mounts and logs."],
       ["git-overview", "Git overview", "Pending changes, unpushed commits, stash and conflicts across repositories."],
       ["usage-stats", "Usage stats", "Claude Code and Codex tokens and estimated cost for the last 7 days and the last 30 days."],
       ["deliverables", "Deliverables", "Files and links to read, review and archive."],
