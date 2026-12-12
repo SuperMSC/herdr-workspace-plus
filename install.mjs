@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { integrateWorkspace, useFullWidthFooter, usePanelFrames, restoreNativeSpaces, useProjectSpaces, useAgentsPlus, usePaneHeader, useUnifiedSidebar, hasUnifiedSidebar, isSheetLayout, useSheetWorkspace } from "./workspace-layout.mjs";
+import { alignSheetToolbar } from "./configure-toolbar.mjs";
 import { DISPLAY_NAME, installedLayoutName } from "./layout-name.mjs";
 
 const packageRoot = dirname(fileURLToPath(import.meta.url));
@@ -180,7 +181,6 @@ export function install({
   const agentFiles = agents ? sourceFiles(agentsSource) : [];
   if (agents && ["main.js", "mod.json", "model.js"].some(file => !agentFiles.includes(file))) throw new Error("Agents Plus source is incomplete.");
   const cloned = cloneLayout(JSON.parse(readFileSync(sourceLayout, "utf8")), { sessions, projects, agents, unifiedSidebar });
-  const serialized = JSON.stringify(cloned, null, 2) + "\n";
   let ownMod = false;
   let ownLayout = false;
   let ownSessions = false;
@@ -215,6 +215,8 @@ export function install({
         copyFileSync(join(agentsSource, file), join(agentsTarget, file), constants.COPYFILE_EXCL);
       }
     }
+    if (sessions) alignSheetToolbar(home, cloned);
+    const serialized = JSON.stringify(cloned, null, 2) + "\n";
     const layoutFile = openSync(layoutTarget, "wx");
     ownLayout = true;
     try { writeFileSync(layoutFile, serialized); }

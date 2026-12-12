@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { cloneLayout } from "../install.mjs";
+import { cloneLayout, install } from "../install.mjs";
+import { alignSheetToolbar, configureToolbar } from "../configure-toolbar.mjs";
 import { update } from "../update.mjs";
 import { isSheetLayout, useSheetWorkspace, useProjectSpaces, useAgentsPlus, usePaneHeader, useUnifiedSidebar, hasUnifiedSidebar, SHEET_FOOTER_HEIGHT } from "../workspace-layout.mjs";
 
@@ -183,6 +184,73 @@ function updateFixture(t, installedLayout) {
     projectsSource: join(sources, "project-spaces"), agentsSource: join(sources, "agents-plus") };
   return { home, original, options };
 }
+
+function nativeSheetTabs(home) {
+  const folder = join(home, "mods", "sheet-tabs");
+  const original = [
+    'const reserve = w?.buttons ? 98 : 0;',
+    'const right = compact ? 4 : 12;',
+    'return row.pr(right).child(panelButton("changes", "Changes"));',
+  ].join("\n");
+  write(join(folder, "main.js"), original);
+  write(join(folder, "sidebar.js"), "export const SIDEBAR = {};\n");
+  return original;
+}
+
+test("sheet toolbar removes exactly the internal margin and keeps the Sessions block and per-space choices", t => {
+  const old = cloneLayout(sheetMain(), { sessions: true });
+  const { home, options } = updateFixture(t, old);
+  const shipped = nativeSheetTabs(home);
+  const path = join(home, "layouts", "Agent-Workspace.json");
+  const target = join(home, "mods", "agent-workspace-tabs");
+  write(join(home, "data", "sheet-tabs", "store.json"), '{"panels":"{}"}');
+  assert.equal(configureToolbar(home), true);
+  const layout = JSON.parse(readFileSync(path, "utf8"));
+  find(old, "tabs").content.mod = "agent-workspace-tabs";
+  assert.deepEqual(layout, old);
+  assert.equal(isSheetLayout(layout), true);
+  assert.equal(useSheetWorkspace(layout).changed, false);
+  assert.equal(readFileSync(join(home, "mods", "sheet-tabs", "main.js"), "utf8"), shipped);
+  const code = readFileSync(join(target, "main.js"), "utf8");
+  const width = new Function("w", "compact", code.match(/const right = .*?;/)[0] + "return right;");
+  assert.equal(width({ buttons: false }, false), 0);
+  assert.equal(width({ buttons: true }, false), 12);
+  assert.equal(width({ buttons: true }, true), 4);
+  const store = join(home, "data", "agent-workspace-tabs", "store.json");
+  assert.equal(readFileSync(store, "utf8"), '{"panels":"{}"}');
+  write(store, '{"panels":"new"}');
+  assert.equal(configureToolbar(home), false);
+  assert.equal(update(options).layoutUpdated, false);
+  assert.equal(find(JSON.parse(readFileSync(path, "utf8")), "tabs").content.mod, "agent-workspace-tabs");
+  update({ ...options, rebuildLayout: true });
+  assert.equal(find(JSON.parse(readFileSync(path, "utf8")), "tabs").content.mod, "agent-workspace-tabs");
+  assert.equal(readFileSync(store, "utf8"), '{"panels":"new"}');
+});
+
+test("first installation with a supported native sheet automatically aligns the buttons", t => {
+  const { home, options } = updateFixture(t, {});
+  rmSync(join(home, "layouts", "Agent-Workspace.json"));
+  for (const name of ["files-plus", "sessions-plus"]) rmSync(join(home, "mods", name), { recursive: true });
+  nativeSheetTabs(home);
+  const result = install({ ...options, sessions: true });
+  assert.equal(find(JSON.parse(readFileSync(result.layout, "utf8")), "tabs").content.mod, "agent-workspace-tabs");
+});
+
+test("toolbar migration leaves unknown upstream code, unrelated layouts and personal mod collisions alone", t => {
+  const old = cloneLayout(sheetMain(), { sessions: true });
+  const { home, original } = updateFixture(t, old);
+  const target = join(home, "mods", "agent-workspace-tabs", "main.js");
+  nativeSheetTabs(home);
+  write(join(home, "mods", "sheet-tabs", "main.js"), "// Different version");
+  assert.equal(configureToolbar(home), false);
+  assert.equal(existsSync(target), false);
+  nativeSheetTabs(home);
+  assert.equal(alignSheetToolbar(home, sheetMain()), false);
+  write(target, "// My own mod");
+  assert.equal(configureToolbar(home), false);
+  assert.equal(readFileSync(target, "utf8"), "// My own mod");
+  assert.equal(readFileSync(join(home, "layouts", "Agent-Workspace.json"), "utf8"), original);
+});
 
 test("--rebuild-layout rebuilds the installed layout from the sheet main, keeps its choices and theme, and backs it up out of the layout list", (t) => {
   const old = cloneLayout(sheetMain(), { sessions: true, unifiedSidebar: true });

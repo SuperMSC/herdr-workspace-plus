@@ -140,6 +140,8 @@ The updater installs the current local source, replaces edits inside installed m
 | `--agents-plus` / `--native-agents` | Enable configurable agent pin groups or return to native Agents. |
 | `--unified-sidebar` / `--separate-sidebar` | Merge the two supported sidebar blocks or restore their recorded original structure. |
 
+New and rebuilt sheet layouts use a private `agent-workspace-tabs` copy when the installed Herdr tab bar is compatible. It leaves the outer margin to Sessions so the three panel buttons have equal spacing. For an existing layout, run `node configure-toolbar.mjs` once. It preserves the shipped mod and seeds the copy with the current per-space panel choices. The private copy stays independent of future Herdr updates.
+
 Ordinary updates preserve the selected layout structure and installed custom theme. Resolve an interrupted replacement error, then rerun the updater. A conflicting custom layout needs manual review before explicit migration. An existing Files-only layout is not automatically extended with Sessions.
 
 For manual Files/Changes installation, copy `mods/files-plus/` into the Herdr home and duplicate a layout. Change the Files block to `"mod":"files-plus"` with no `role`; change Changes to that mod with `"role":"changes"`. Check before selecting the copy. To remove the pack, switch to the original layout and remove the installed owned mod directories and personal layout after preserving local edits, notes, drafts and any `session-trash/` recovery records. Herdr upgrades normally retain personal mods and layouts; use check to diagnose API compatibility.

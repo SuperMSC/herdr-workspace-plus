@@ -278,12 +278,15 @@ function swapMod(source, native, plus, on) {
   return { layout, changed, found };
 }
 
+export const WORKSPACE_TABS = "agent-workspace-tabs";
+const isSheetTabs = node => ["sheet-tabs", WORKSPACE_TABS].includes(node?.content?.mod);
+
 /** Whether a layout is Herdr's sheet layout (the 0.1.19 look): `sheet-tabs` above a `#sheet` row. */
 export function isSheetLayout(source) {
   if (!object(source)) return false;
   const all = nodes(source);
   return all.some(({ node }) => node.id === "sheet" && node.type === "row") &&
-    all.some(({ node }) => node.type === "block" && node.content?.mod === "sheet-tabs");
+    all.some(({ node }) => node.type === "block" && isSheetTabs(node));
 }
 
 export const SHEET_FOOTER_HEIGHT = 32;
@@ -300,7 +303,7 @@ export function useSheetWorkspace(source) {
   const before = JSON.stringify(layout), all = nodes(layout);
   const named = id => { const found = all.filter(({ node }) => node.id === id); return found.length === 1 ? found[0] : null; };
   const tabs = named("tabs"), panel = named("panel"), body = named("panel-body"), work = named("work");
-  if (!tabs || !panel || !body || !work || tabs.node.content?.mod !== "sheet-tabs" || work.node.type !== "column" ||
+  if (!tabs || !panel || !body || !work || !isSheetTabs(tabs.node) || work.node.type !== "column" ||
       panel.node.type !== "column" || body.node.type !== "stack" || body.parent !== panel.node ||
       !Array.isArray(panel.node.children) || !Array.isArray(body.node.children) || !Array.isArray(work.node.children)) return unchanged();
   const ids = new Set(all.map(({ node }) => node.id));

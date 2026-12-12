@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { cloneLayout } from "./install.mjs";
+import { alignSheetToolbar } from "./configure-toolbar.mjs";
 import { integrateWorkspace, useFullWidthFooter, usePanelFrames, restoreNativeSpaces, useProjectSpaces, useAgentsPlus, usePaneHeader, useUnifiedSidebar, hasUnifiedSidebar } from "./workspace-layout.mjs";
 import { DISPLAY_NAME, installedLayoutName } from "./layout-name.mjs";
 
@@ -118,13 +119,16 @@ export function update({
     const next = cloneLayout(JSON.parse(readFileSync(join(layouts, `${layout}.json`), "utf8")), {
       sessions, projects: projects ?? mods.has("project-spaces"), agents: agents ?? mods.has("agents-plus"), unifiedSidebar: unified,
     });
+    if (sessions) alignSheetToolbar(home, next);
     if (typeof current.theme === "string" && !Object.hasOwn(next, "theme")) next.theme = current.theme;
     serialized = JSON.stringify(next, null, 2) + "\n";
     layoutUpdated = serialized !== originalLayout;
     if (!layoutUpdated) serialized = null;
     if (layoutUpdated) backup = join(layouts, ".agent-workspace-backups", `${layoutName}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
   } else if (!existingLayout) {
-    serialized = JSON.stringify(cloneLayout(JSON.parse(readFileSync(join(layouts, `${layout}.json`), "utf8")), { sessions, projects: projects === true, agents: agents === true, unifiedSidebar }), null, 2) + "\n";
+    const next = cloneLayout(JSON.parse(readFileSync(join(layouts, `${layout}.json`), "utf8")), { sessions, projects: projects === true, agents: agents === true, unifiedSidebar });
+    if (sessions) alignSheetToolbar(home, next);
+    serialized = JSON.stringify(next, null, 2) + "\n";
   } else if (integrateLayout || projects !== undefined || agents !== undefined || unifiedSidebar !== undefined) {
     originalLayout = readFileSync(layoutTarget, "utf8");
     let next = JSON.parse(originalLayout), changed = false;
