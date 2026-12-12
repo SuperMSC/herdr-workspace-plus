@@ -235,12 +235,68 @@ function uiFixture(data = sample()) {
   return { calls, overlays, tasks, state, cx, deps, settle: () => Promise.all(tasks) };
 }
 
-test("the quota popover gains a Stats page that reads usage once and opens the full dialog", async () => {
-  const f = uiFixture(), deps = { ...f.deps };
+function statsBar(f) {
+  const deps = { ...f.deps };
   deps.UsageStats = view("usage-stats", deps);
   deps.Quota = class { init() { this.data = {}; this.pending = new Set(); this.started = {}; } visibleProviders() { return []; } refresh() {} render() { return element().id("quota-body"); } };
   Object.assign(deps, { durationLabel: () => "", percentage: () => "", resetLabel: () => "", quotaWarning: () => "", quotaPace: () => null, paceLabel: () => "" });
   const StatusBar = view("statusbar", deps), bar = new StatusBar(); bar.init({ node: "/fixture/node", stores: { claude: "/c" } }, f.cx);
+  return bar;
+}
+
+test("first Stats load follows the latest normal Quota height without copying the expanded picker", async () => {
+  const f = uiFixture();
+  f.deps.settings = () => ({ zoom: 1.25 });
+  const bar = statsBar(f);
+  const content = () => find(bar.render(f.cx), "quota-popover-content");
+  content().events.on_size_change({ height: 550 }, f.cx);
+  content().events.on_size_change({ height: 600 }, f.cx);
+  content().events.on_size_change({ height: 0 }, f.cx);
+  bar.quota.showAgents = true;
+  assert.equal(content().events.on_size_change, undefined);
+  bar.showPage("stats", f.cx);
+  assert.equal(content().attributes.min_h, 480);
+  assert.equal(content().events.on_size_change, undefined);
+  await f.settle();
+  assert.equal(content().attributes.min_h, undefined);
+  bar.showPage("quota", f.cx);
+  assert.equal(content().attributes.min_h, undefined);
+});
+
+test("Stats reserves space only while waiting for the first result and fits a zoomed window", async () => {
+  const f = uiFixture();
+  let zoom = 1;
+  f.deps.settings = () => ({ zoom });
+  const bar = statsBar(f);
+  const size = () => find(bar.render(f.cx), "quota-status-popover").slots.content.attributes;
+  assert.equal(size().min_h, undefined);
+  bar.showPage("stats", f.cx);
+  assert.equal(size().w, 460);
+  assert.equal(size().min_h, 460);
+  zoom = 2;
+  assert.equal(size().min_h, 386);
+  bar.showPage("quota", f.cx);
+  assert.equal(size().min_h, undefined);
+  bar.showPage("stats", f.cx);
+  assert.equal(size().min_h, 386);
+  await f.settle();
+  assert.equal(size().min_h, undefined);
+  assert.equal(size().max_h, 760);
+  bar.stats.load(f.cx, true);
+  assert.equal(size().min_h, undefined, "refresh keeps the existing cards at their natural height");
+  await f.settle();
+
+  const failed = uiFixture();
+  failed.deps.exec = async () => ({ code: 1, stdout: '{"error":"Unavailable"}' });
+  const other = statsBar(failed);
+  other.showPage("stats", failed.cx);
+  await failed.settle();
+  assert.equal(other.stats.error, "Unavailable");
+  assert.equal(find(other.render(failed.cx), "quota-status-popover").slots.content.attributes.min_h, undefined);
+});
+
+test("the quota popover gains a Stats page that reads usage once and opens the full dialog", async () => {
+  const f = uiFixture(), bar = statsBar(f);
   let tree = bar.render(f.cx);
   assert(find(tree, "quota-body")); assert(find(tree, "quota-popover-page-stats"));
   find(tree, "quota-popover-page-stats").events.on_click({}, f.cx); await f.settle();

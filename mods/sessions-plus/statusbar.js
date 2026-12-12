@@ -1,7 +1,7 @@
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Popover } from "gpui-base";
-import { checking, theme, shared, setShared } from "herdr";
+import { checking, settings, theme, shared, setShared } from "herdr";
 import { PROVIDERS } from "./model.js";
 import { providerIcon } from "./icons.js";
 import { durationLabel, percentage, resetLabel, quotaWarning, quotaPace, paceLabel } from "./quota-model.js";
@@ -9,6 +9,7 @@ import Quota from "./quota.js";
 import UsageStats from "./usage-stats.js";
 
 const POPOVER_MAX_H = 760;
+const STATS_FALLBACK_H = 460;
 
 export default class StatusBar {
   init(p, cx) {
@@ -138,8 +139,17 @@ export default class StatusBar {
     const details = Popover.new("quota-status-popover").open(this.open).anchor("bottom_right")
       .on_open_change((open, cx) => { this.open = open; cx.notify(); })
       .trigger(groups)
-      // Sized to the shown page up to a cap; only a page taller than the cap scrolls.
-      .content(v_flex().w(460).max_h(POPOVER_MAX_H).rounded(9).border_1().border_color(t.border).bg(t.surface).overflow_hidden()
+      .content(v_flex().id("quota-popover-content").w(460).max_h(POPOVER_MAX_H).rounded(9).border_1().border_color(t.border).bg(t.surface).overflow_hidden()
+        // Remember the normal Quota page, excluding its temporary loading and agent picker states.
+        .when(this.page === "quota" && !loading && !this.quota.showAgents, el => el.on_size_change(({ height }) => {
+          if (Number.isFinite(height) && height > 0) this.quotaHeight = Math.round(height / (Number(settings().zoom) || 1));
+        }))
+        // Reserve that same height until Stats can lay out its own cards.
+        .when(this.page === "stats" && this.stats?.loading && !this.stats.data, el => {
+          const viewport = globalThis.window?.viewport_size?.()?.height || Infinity;
+          const available = Math.floor(viewport / (Number(settings().zoom) || 1)) - 64;
+          return el.min_h(Math.min(this.quotaHeight ?? STATS_FALLBACK_H, Math.max(0, available)));
+        })
         .child(h_flex().id("quota-popover-pages").flex_none().px(8).pt(7).gap(3)
           .children([["quota", "Quota", "Account quota windows"], ["stats", "Stats", "Usage for the last 7 days and the last 30 days"]].map(([page, label, hint]) => div().id(`quota-popover-page-${page}`).px(9).py(4).rounded(5)
             .bg(this.page === page ? t.selected : t.surface).text_color(this.page === page ? t.foreground : t.muted).cursor_pointer().hover(el => el.bg(t.hover)).tooltip(hint)
