@@ -36,7 +36,8 @@ export default class Quota {
     for (const provider of this.visibleProviders()) {
       if (onlyProvider && provider !== onlyProvider) continue;
       const previous = this.data[provider];
-      const paused = ["missing-cli", "signed-out"].includes(previous?.reason) || Boolean(previous?.blockedVersion);
+      // Recheck agy on the next poll after installation or unified sign-in.
+      const paused = Boolean(previous?.blockedVersion) || (provider !== "agy" && ["missing-cli", "signed-out"].includes(previous?.reason));
       if (this.pending.has(provider) || Date.now() - (this.started[provider] ?? 0) < 60000 || (automatic && paused)) continue;
       this.pending.add(provider);
       cx.spawn(async cx => {

@@ -30,15 +30,15 @@ const find = (tree, id) => nodes(tree).find(node => node.attributes.id === id);
 const text = tree => typeof tree === "string" ? tree : (tree?.childNodes ?? []).map(text).join(" ");
 const row = (label, used, resetAt = 1800003600000) => ({ label, used, remaining: 100 - used, resetAt, minutes: label.endsWith("7d") ? 10080 : 300 });
 
-function fixture(state = {}) {
+function fixture(state = {}, chrome = "#111214") {
   let now = 1800000000000, notifications = 0;
   const calls = [], tasks = [], timers = [], timeouts = [];
   const cx = { notify() { notifications++; }, spawn(task) { tasks.push(task(cx)); }, timer: { every(ms, task) { timers.push({ ms, task }); }, after(ms, task) { timeouts.push({ at: now + ms, task }); } } };
   const dependencies = {
     div: element, svg: element, h_flex: element, v_flex: element,
     Popover: { new: id => element().id(id) },
-    theme: () => ({ chrome: "chrome", surface: "surface", selected: "selected", ansi1: "red", ansi3: "yellow", foreground: "white" }),
-    window: () => ({ platform: "macos" }), appHome: () => "/fixture/herdr",
+    theme: () => ({ chrome, dim: "dim", muted: "muted", surface: "surface", selected: "selected", ansi1: "red", ansi3: "yellow", foreground: "white" }),
+    settings: () => ({ zoom: 1 }), window: () => ({ platform: "macos" }), appHome: () => "/fixture/herdr",
     shared: key => state[key], setShared: (key, value) => { state[key] = value; },
     providerIcon: (provider, size) => element().id(`icon-${provider}`).size(size),
     PROVIDERS, durationLabel, percentage, quotaWarning, quotaPace, paceLabel, resetLabel: value => resetLabel(value, now),
@@ -86,6 +86,18 @@ test("status bar shows only available unhidden accounts and keeps an empty Statu
   f.click("quota-show-agy");
   assert.match(text(find(f.render(), "quota-cards")), /All agents are hidden/);
   assert(find(f.render(), "quota-show-claude"));
+});
+
+test("agy appears after installation and unified login on the next automatic poll", async () => {
+  const f = fixture({ "sessions-plus.quota-hidden": ["claude", "codex"] });
+  for (const reason of ["missing-cli", "signed-out"]) {
+    await f.finish({ agy: { state: "unavailable", windows: [], reason } });
+    assert.equal(find(f.render(), "quota-status-agy"), undefined);
+    f.tick(300000);
+  }
+  await f.finish({ agy: { windows: [row("5h", 2), row("7d", 60)] } });
+  assert.deepEqual(f.calls.map(call => call.provider), ["agy", "agy", "agy"]);
+  assert.match(text(find(f.render(), "quota-status-agy")), /5h 98%.*7d 40%/);
 });
 
 test("multi-window summary selects the lowest remaining window and the mode changes that same reading", async () => {
@@ -202,24 +214,38 @@ test("weekly countdown remains labeled when the five-hour reset is unavailable",
   assert.equal(text(find(f.render(), "quota-status-claude")).trim(), "5h 100% 5h · 7d 65% 22h 50m");
 });
 
-test("narrowing hides bars then percentages while retaining both countdowns", async () => {
-  const f = fixture({ "sessions-plus.quota-hidden": ["codex", "agy"] });
-  await f.finish({ claude: { windows: [row("5h", 7, 1800012120000), row("7d", 35, 1800093600000)] } });
-  // Preserve the HEAD quota-area widths after removing the 60px Privacy control and its gap.
-  const resize = baselineWidth => find(f.render(), "quota-statusbar").events.on_size_change({ width: baselineWidth, height: 28 }, f.cx);
-  const hasBar = () => nodes(find(f.render(), "quota-status-claude")).some(node => node.attributes.w === 32);
-  assert(hasBar());
-  resize(350);
-  assert.equal(hasBar(), false);
-  assert.equal(text(find(f.render(), "quota-status-claude")).trim(), "5h 93% 3h 22m · 7d 65% 1d 2h");
-  resize(300);
-  assert.equal(hasBar(), false);
-  assert.equal(text(find(f.render(), "quota-status-claude")).trim(), "5h 3h 22m · 7d 1d 2h");
-  resize(1000);
-  assert(hasBar());
-  assert.equal(f.calls.length, 1);
+test("all three providers show percentages and countdowns without progress bars in either mode", async () => {
+  const f = fixture();
+  await f.finish({
+    claude: { windows: [row("5h", 5), row("7d", 17)] },
+    codex: { windows: [row("7d", 2)] },
+    agy: { windows: [row("5h", 1.2), row("7d", 58.4)] },
+  });
+  for (const mode of ["remaining", "used"]) {
+    const tree = f.render();
+    for (const provider of Object.keys(PROVIDERS)) {
+      const group = find(tree, "quota-status-" + provider);
+      assert(find(group, "icon-" + provider));
+      assert.match(text(group), /% 1h 0m/);
+      assert(!nodes(group).some(node => node.attributes.h === 5));
+      assert(nodes(find(tree, "quota-card-" + provider)).some(node => node.attributes.h === 5));
+    }
+    assert.match(text(find(tree, "quota-status-agy")), mode === "remaining" ? /98.8%.*41.6%/ : /1.2%.*58.4%/);
+    f.click("quota-status-mode");
+  }
+  assert.equal(f.calls.length, 3);
 });
 
+test("narrowing hides percentages while retaining both countdowns", async () => {
+  const f = fixture({ "sessions-plus.quota-hidden": ["codex", "agy"] });
+  await f.finish({ claude: { windows: [row("5h", 7, 1800012120000), row("7d", 35, 1800093600000)] } });
+  const resize = width => find(f.render(), "quota-statusbar").events.on_size_change({ width, height: 28 }, f.cx);
+  resize(300);
+  assert.equal(text(find(f.render(), "quota-status-claude")).trim(), "5h 3h 22m · 7d 1d 2h");
+  resize(350);
+  assert.equal(text(find(f.render(), "quota-status-claude")).trim(), "5h 93% 3h 22m · 7d 65% 1d 2h");
+  assert.equal(f.calls.length, 1);
+});
 
 test("a passed reset keeps the reported quota and shows zero remaining time", async () => {
   const f = fixture({ "sessions-plus.quota-hidden": ["codex", "agy"] });
@@ -371,18 +397,15 @@ test("status labels retain HEAD countdown formatting in remaining and used modes
   assert.doesNotMatch(text(find(tree, "quota-status-trigger")), /used/); assert.equal(f.calls.length, 2);
 });
 
-test("HEAD progress bars remain one 32px strip bar and one full-width detail bar per metered window", async () => {
+test("quota details keep one full-width progress bar per metered window in either mode", async () => {
   const f = fixture({ "sessions-plus.quota-hidden": ["codex", "agy"] });
   await f.finish({ claude: { windows: [row("5h", 10), row("7d", 80)] } });
-  let tree = f.render(), bars = nodes(find(tree, "quota-status-claude")).filter(node => node.attributes.w === 32 && node.attributes.h === 5);
-  assert.equal(bars.length, 1); assert.equal(bars[0].attributes.min_w, undefined); assert.equal(bars[0].childNodes[0].attributes.w, "20%");
+  let tree = f.render();
   let details = nodes(find(tree, "quota-card-claude")).filter(node => Object.hasOwn(node.attributes, "w_full") && node.attributes.h === 5);
   assert.equal(details.length, 2); assert(details.every(node => node.attributes.min_w === undefined));
   assert.match(text(find(tree, "quota-card-claude")), /Resets in/); assert.match(text(find(tree, "sessions-quota")), /Local accounts · Refreshes every 5 min/);
   assert.equal(find(tree, "quota-refresh").attributes.tooltip, "Refresh available in 60s");
   f.click("quota-status-mode"); tree = f.render();
-  bars = nodes(find(tree, "quota-status-claude")).filter(node => node.attributes.w === 32 && node.attributes.h === 5);
-  assert.equal(bars[0].childNodes[0].attributes.w, "80%");
   details = nodes(find(tree, "quota-card-claude")).filter(node => Object.hasOwn(node.attributes, "w_full") && node.attributes.h === 5);
   assert.deepEqual(details.map(node => node.childNodes[0].attributes.w), ["10%", "80%"]); assert.equal(f.calls.length, 1);
 });
@@ -402,8 +425,8 @@ test("every remaining clickable quota strip control shares centered 24px height 
     const control = find(tree, id); assert(control, id); assert(Object.hasOwn(control.attributes, "items_center"), id); assert.equal(control.attributes.h ?? control.attributes.size, 24, id); assert.equal(control.attributes.line_height, "16px", id);
   }
   for (const provider of Object.keys(PROVIDERS)) {
-    const group = find(tree, "quota-status-" + provider), label = find(tree, "quota-status-label-" + provider), bar = nodes(group).find(node => node.attributes.w === 32 && node.attributes.h === 5);
-    assert(Object.hasOwn(label.attributes, "items_center")); assert.equal(label.attributes.line_height, "16px"); assert.equal(label.attributes.h, 24); assert(bar); assert(group.childNodes.includes(find(tree, "icon-" + provider)));
+    const group = find(tree, "quota-status-" + provider), label = find(tree, "quota-status-label-" + provider);
+    assert(Object.hasOwn(label.attributes, "items_center")); assert.equal(label.attributes.line_height, "16px"); assert.equal(label.attributes.h, 24); assert(group.childNodes.includes(find(tree, "icon-" + provider)));
   }
 });
 
@@ -417,7 +440,7 @@ test("Antigravity shows only its own first quota group; third-party groups appea
   await f.finish({ agy: { windows } });
   const item = f.bar.summaries("remaining").find(item => item.provider === "agy");
   assert.deepEqual(item.row, windows[1]); assert.equal(item.extra, 0);
-  assert.deepEqual(item.compactParts.map(part => [part.main, part.primary]), [["5h 100%", false], ["7d 70%", true]]);
+  assert.deepEqual(item.parts.map(part => [part.main + " " + part.value, part.primary]), [["5h 100%", false], ["7d 70%", true]]);
   assert.doesNotMatch(item.tooltip, /Claude/);
   assert.doesNotMatch(text(find(f.render(), "quota-status-agy")), /Claude|\+2/);
   f.open(true);
@@ -425,23 +448,66 @@ test("Antigravity shows only its own first quota group; third-party groups appea
   assert.doesNotMatch(text(find(f.render(), "quota-cards")), /Claude/);
 });
 
-test("a lowest window folded past the first two takes the second slot, named by its group, so bar and label agree", async () => {
+test("a lowest window folded past the first two takes the second slot, named by its group", async () => {
   const f = fixture({ "sessions-plus.quota-hidden": ["codex", "agy"] });
   const windows = [row("5h", 0), row("7d", 0), { ...row("Opus · 7d", 60), minutes: 10080 }];
   await f.finish({ claude: { windows } });
   const item = f.bar.summaries("remaining").find(item => item.provider === "claude");
   assert.deepEqual(item.row, windows[2]); assert.equal(item.extra, 1);
-  assert.deepEqual(item.compactParts.map(part => [part.main, part.primary]), [["5h 100%", false], ["Opus 7d 40%", true]]);
+  assert.deepEqual(item.parts.map(part => [part.main + " " + part.value, part.primary]), [["5h 100%", false], ["Opus 7d 40%", true]]);
   const [first, , second] = find(f.render(), "quota-status-label-claude").childNodes;
   assert.equal(second.childNodes[0].attributes.text_color, "white"); assert.notEqual(first.childNodes[0].attributes.text_color, "white");
 });
 
-test("the bar's window is drawn in the stronger color and reset countdowns sit apart in the dim color", async () => {
+test("each provider colors only percentages, with low quota taking priority in Remaining and Used", async () => {
+  const f = fixture(), now = 1800000000000;
+  const windows = [row("5h", 31, now + 240 * 60000), row("7d", 90, now + 5040 * 60000)];
+  await f.finish(Object.fromEntries(Object.keys(PROVIDERS).map(provider => [provider, { windows }])));
+  f.bar.width = 1500;
+  for (const mode of ["remaining", "used"]) {
+    const tree = f.render();
+    for (const provider of Object.keys(PROVIDERS)) {
+      const [short, , week] = find(tree, "quota-status-label-" + provider).childNodes;
+      assert.deepEqual([short, week].map(group => group.childNodes[1].attributes.text_color), ["#ffa34d", "red"]);
+      assert.deepEqual([short, week].map(group => text(group.childNodes[1])), mode === "remaining" ? ["69%", "10%"] : ["31%", "90%"]);
+      assert.deepEqual([short, week].map(group => group.childNodes[0].attributes.text_color), ["muted", "white"]);
+      for (const group of [short, week]) assert.equal(group.childNodes[2].attributes.text_color, "dim");
+    }
+    f.click("quota-status-mode");
+  }
+  f.tick(3 * 60000);
+  assert.equal(find(f.render(), "quota-status-label-claude").childNodes[0].childNodes[1].attributes.text_color, "muted");
+  assert.equal(f.calls.length, 3);
+});
+
+test("pace warnings use dark orange on light footer backgrounds", async () => {
+  const f = fixture({}, "#fafafa");
+  await f.finish({ agy: { windows: [row("5h", 70, 1800009000000)] } });
+  const part = find(f.render(), "quota-status-label-agy").childNodes[0];
+  assert.equal(part.childNodes[1].attributes.text_color, "#a34800");
+});
+
+test("the ten-point boundary, stale data and passed resets do not trigger live pace warnings", async () => {
+  const f = fixture(), now = 1800000000000;
+  await f.finish({
+    claude: { windows: [row("5h", 30, now + 240 * 60000), row("7d", 65, now + 5040 * 60000)] },
+    codex: { state: "stale", windows: [row("5h", 95, now + 240 * 60000)] },
+    agy: { windows: [row("5h", 99, now), row("7d", 90, null)] },
+  });
+  const colors = provider => find(f.render(), "quota-status-label-" + provider).childNodes
+    .filter(group => group.childNodes.length === 3).map(group => group.childNodes[1].attributes.text_color);
+  assert.deepEqual(colors("claude"), ["muted", "#ffa34d"]);
+  assert.deepEqual(colors("codex"), ["muted"]);
+  assert.deepEqual(colors("agy"), ["white", "red"]);
+  assert(find(f.render(), "quota-status-warning-codex"));
+});
+
+test("the lowest remaining window is drawn in the stronger color and reset countdowns sit apart in the dim color", async () => {
   const f = fixture({ "sessions-plus.quota-hidden": ["codex", "agy"] });
   await f.finish({ claude: { windows: [row("5h", 7, 1800012120000), row("7d", 35, 1800093600000)] } });
   const label = find(f.render(), "quota-status-label-claude"), [first, dot, second] = label.childNodes;
   assert.equal(text(first), "5h 93% 3h 22m"); assert.equal(text(dot), "·"); assert.equal(text(second), "7d 65% 1d 2h");
-  const [firstMain, firstReset] = first.childNodes, [secondMain, secondReset] = second.childNodes;
+  const [firstMain, , firstReset] = first.childNodes, [secondMain, , secondReset] = second.childNodes;
   assert.equal(secondMain.attributes.text_color, "white"); assert.notEqual(firstMain.attributes.text_color, "white");
   assert.equal(firstReset.attributes.text_color, dot.attributes.text_color); assert.equal(secondReset.attributes.text_color, dot.attributes.text_color);
 });

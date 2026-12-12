@@ -38,6 +38,7 @@ export default class StatusBar {
   }
 
   summaries(mode) {
+    const now = Date.now();
     return this.quota.visibleProviders().flatMap(provider => {
       const data = this.quota.data[provider], warning = quotaWarning(data);
       if (!["ok", "stale"].includes(data?.state) || !Array.isArray(data.windows)) return warning ? [{
@@ -50,41 +51,49 @@ export default class StatusBar {
       if (!row) return [];
       const windows = data.windows.filter(item => item?.unlimited || (Number.isFinite(item?.remaining) && Number.isFinite(item?.used)));
       const label = mode === "used" ? "Used" : "Remaining", stale = data.state === "stale";
-      const details = windows.map(item => `${item.label}: ${percentage(item, mode)}${item.unlimited ? "" : ` · ${resetLabel(item.resetAt)}${!Number.isFinite(item.resetAt) && item.minutes === 300 ? " · Showing default 5h" : ""}\n${paceLabel(item, Date.now(), stale)}`}`);
+      const details = windows.map(item => `${item.label}: ${percentage(item, mode)}${item.unlimited ? "" : ` · ${resetLabel(item.resetAt)}${!Number.isFinite(item.resetAt) && item.minutes === 300 ? " · Showing default 5h" : ""}\n${paceLabel(item, now, stale)}`}`);
       const tooltip = [`${PROVIDERS[provider]} · ${label}${stale ? " · Stale" : ""}`, ...details, warning].filter(Boolean).join("\n");
       // The reset countdown is kept apart from the window name and percentage so it can take a dimmer color;
-      // the bar shows the lowest window, and that window is marked primary so the two read together.
+      // emphasize the window with the lowest remaining quota.
       // When that window is folded past the first two (e.g. a per-model Claude window), it takes the second
       // slot and keeps its group name, so it is not mistaken for the first group's window of the same length.
       const shown = windows.slice(0, 2), swapped = shown.length > 1 && !shown.includes(row);
       if (swapped) shown[1] = row;
-      const parts = withPercentage => shown.map(item => {
+      const parts = shown.map(item => {
         const group = swapped && item === row && item.label.includes(" · ") ? item.label.split(" · ")[0].trim() : "";
-        const main = item.unlimited ? "∞" : [group, Number.isFinite(item.minutes) && item.minutes > 0 ? durationLabel(item.minutes) : "", withPercentage ? percentage(item, mode) : ""].filter(Boolean).join(" ");
+        const main = item.unlimited ? "∞" : [group, Number.isFinite(item.minutes) && item.minutes > 0 ? durationLabel(item.minutes) : ""].filter(Boolean).join(" ");
+        const value = item.unlimited ? "" : percentage(item, mode);
         const reset = item.unlimited ? "" : this.countdown(item.resetAt, item.minutes);
-        return { primary: item === row && windows.length > 1, main, reset, text: [main, reset].filter(Boolean).join(" ") };
+        const current = !stale && !item.unlimited && (!Number.isFinite(item.resetAt) || item.resetAt > now);
+        const low = current && item.remaining <= 10;
+        const ahead = current && quotaPace(item, now)?.state === "ahead";
+        return { primary: item === row && windows.length > 1, main, value, reset, low, ahead };
       });
-      const format = withPercentage => parts(withPercentage).map(part => part.text).join(" · ");
-      return [{ provider, row, pace: quotaPace(row, Date.now(), stale), text: row.unlimited ? "∞" : percentage(row, mode), compact: format(true), brief: format(false), compactParts: parts(true), briefParts: parts(false), extra: Math.max(0, windows.length - 2), stale, warning, tooltip }];
+      const format = full => parts.map(part => [part.main, full && part.value, part.reset].filter(Boolean).join(" ")).join(" · ");
+      return [{ provider, row, text: row.unlimited ? "∞" : percentage(row, mode), compact: format(true), brief: format(false), parts, extra: Math.max(0, windows.length - 2), stale, warning, tooltip }];
     });
   }
 
-  /** One provider's windows: name and percentage, then the reset countdown in the dim color; the bar's window is stronger. */
-  labelParts(item, withPercentage, bars, t) {
-    const parts = (withPercentage ? item.compactParts : item.briefParts) ?? [{ main: withPercentage ? item.compact : item.brief, reset: "", primary: false }];
-    const tone = primary => item.stale ? t.ansi3 : primary && bars ? t.foreground : t.muted;
-    return h_flex().id(`quota-status-label-${item.provider}`).h(24).line_height("16px").gap(4).items_center().whitespace_nowrap().text_color(item.stale ? t.ansi3 : t.muted)
+  /** Keep reset countdowns dim and emphasize the lowest remaining window. */
+  labelParts(item, withPercentage, t, orange) {
+    const parts = item.parts ?? [{ main: item.compact }];
+    const tone = part => part.primary ? t.foreground : t.muted;
+    const valueColor = part => part.low ? t.ansi1 : part.ahead ? orange : tone(part);
+    return h_flex().id(`quota-status-label-${item.provider}`).h(24).line_height("16px").gap(4).items_center().whitespace_nowrap().text_color(t.muted)
       .children(parts.flatMap((part, index) => [
         ...(index ? [div().text_color(t.dim).child("·")] : []),
         h_flex().gap(4).items_center()
-          .when(Boolean(part.main), el => el.child(div().text_color(tone(part.primary)).child(part.main)))
-          .when(Boolean(part.reset), el => el.child(div().text_color(item.stale ? t.ansi3 : t.dim).child(part.reset))),
+          .when(Boolean(part.main), el => el.child(div().text_color(tone(part)).child(part.main)))
+          .when(withPercentage && Boolean(part.value), el => el.child(div().text_color(valueColor(part)).child(part.value)))
+          .when(Boolean(part.reset), el => el.child(div().text_color(t.dim).child(part.reset))),
       ]))
       .when(item.extra > 0, el => el.child(div().text_color(t.dim).child(`+${item.extra}`)));
   }
 
   render() {
     const t = theme(), mode = shared("sessions-plus.quota-mode") === "used" ? "used" : "remaining";
+    const [r, g, b] = (t.chrome?.match(/[\da-f]{2}/gi) ?? []).map(hex => parseInt(hex, 16));
+    const orange = 0.299 * r + 0.587 * g + 0.114 * b > 128 ? "#a34800" : "#ffa34d";
     const summaries = this.summaries(mode);
     const visible = this.quota.visibleProviders();
     const loading = visible.some(provider => this.quota.pending.has(provider));
@@ -103,20 +112,19 @@ export default class StatusBar {
     const stop = (_event, cx) => cx.stop_propagation();
     const quotaWidth = Math.max(0, (this.width ?? 1000) - (this.modeWidth ?? 68) - 46);
     const size = field => (value, cx) => {
-      if (Number.isFinite(value.width) && Math.abs(value.width - (this[field] ?? -1)) > 0.5) {
-        this[field] = value.width; cx.notify();
+      const width = value.width / (Number(settings().zoom) || 1);
+      if (Number.isFinite(width) && Math.abs(width - (this[field] ?? -1)) > 0.5) {
+        this[field] = width; cx.notify();
       }
     };
     const full = item => `${item.compact}${item.extra ? ` +${item.extra}` : ""}`;
     const brief = item => `${item.brief}${item.extra ? ` +${item.extra}` : ""}`;
-    // Account for fixed icons and their gaps before choosing whole labels.
-    const needed = (label, bars) => summaries.reduce((sum, item) => sum + label(item).length * 7 + 31 + (item.warning ? 19 : 0) + (bars && item.row && !item.row.unlimited ? 38 : 0), Math.max(0, summaries.length - 1) * 6);
+    // Reserve the icon, padding and gaps for each provider before choosing labels.
+    const needed = label => summaries.reduce((sum, item) => sum + label(item).length * 7 + 31 + (item.warning ? 19 : 0), Math.max(0, summaries.length - 1) * 6);
     const warnings = summaries.filter(item => item.warning);
-    // Hide bars, then percentages; retain per-agent warning icons when labels no longer fit.
-    const bars = needed(full, true) <= quotaWidth;
-    const label = bars || needed(full, false) <= quotaWidth ? full : brief;
-    const minimal = needed(label, bars) > quotaWidth && warnings.length > 0 && needed(() => "", false) <= quotaWidth;
-    const collapsed = !minimal && needed(label, bars) > quotaWidth;
+    const label = needed(full) <= quotaWidth ? full : brief;
+    const minimal = needed(label) > quotaWidth && warnings.length > 0 && needed(() => "") <= quotaWidth;
+    const collapsed = !minimal && needed(label) > quotaWidth;
     const refresh = div().id("quota-status-refresh").size(24).line_height("16px").p(0).ml(2).flex_none().flex().items_center().justify_center().rounded(4)
       .text_color(loading ? t.accent : t.muted).disabled(refreshDisabled).accessibility_label("Refresh quota")
       .when(refreshDisabled, el => el.cursor_default().opacity(loading ? 1 : 0.45))
@@ -128,9 +136,7 @@ export default class StatusBar {
       .children((collapsed ? [] : summaries).map(item => h_flex().id(`quota-status-${item.provider}`).h(24).line_height("16px").px(5).gap(6).flex_none().items_center().rounded(5)
         .hover(el => el.bg(t.hover)).tooltip(item.tooltip)
         .child(providerIcon(item.provider, 15))
-        .when(bars && item.row && !item.row.unlimited, el => el.child(div().w(32).h(5).flex_none().overflow_hidden().rounded(3).bg(t.raised)
-          .child(div().h_full().w(`${Math.max(0, Math.min(100, item.row[mode]))}%`).rounded(3).bg(item.stale || item.pace?.state === "ahead" ? t.ansi3 : t.dim))))
-        .when(!minimal, el => el.child(this.labelParts(item, label === full, bars, t)))
+        .when(!minimal, el => el.child(this.labelParts(item, label === full, t, orange)))
         .when(Boolean(item.warning), el => el.child(div().id(`quota-status-warning-${item.provider}`).size(13).flex_none().text_color(t.ansi3).tooltip(item.warning).accessibility_label(`${PROVIDERS[item.provider]}: ${item.warning}`).child(svg("mods/sessions-plus/warning.svg").size(13))))))
       .when(collapsed || (!summaries.length && !loading), el => el.child(div().text_color(t.muted).tooltip("Open quota details").child("Quota")))
       .when(collapsed && warnings.length > 0, el => el.child(div().id("quota-status-warning").size(13).flex_none().text_color(t.ansi3)

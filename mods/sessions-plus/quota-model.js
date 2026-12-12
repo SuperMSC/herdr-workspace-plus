@@ -90,7 +90,7 @@ export function quotaPace(row, now = Date.now(), stale = false) {
     !finite(row.resetAt) || !finite(row.minutes) || row.minutes <= 0 || !finite(now)) return null;
   const duration = row.minutes * 60000, left = row.resetAt - now;
   if (left <= 0 || left > duration || !finite(duration)) return null;
-  const elapsed = 100 * (1 - left / duration), difference = row.used - elapsed;
+  const elapsed = 100 * (duration - left) / duration, difference = row.used - elapsed;
   return { elapsed, difference, state: difference > 10 ? "ahead" : difference < -10 ? "under" : "steady" };
 }
 // Use the average consumption of the current window. Ignore the noisy first five minutes.

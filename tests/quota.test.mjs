@@ -19,7 +19,7 @@ test("missing CLI executables or login return unavailable without launching work
   const results = [
     await claudeQuota({ executable: null, readCredential: unexpected, request: unexpected }),
     await codexQuota({ executable: null, spawnProcess: unexpected }),
-    agyQuota({ executable: null, run: unexpected, hasCredentials: unexpected }),
+    agyQuota({ executable: null, run: unexpected, readKeychain: unexpected }),
     await fetchClaude({ token: null, request: unexpected }),
   ];
   for (const result of results) { assert.equal(result.state, "unavailable"); assert.deepEqual(result.windows, []); assert(result.message); }
@@ -31,7 +31,7 @@ test("a CLI removed after discovery degrades gracefully and cleans its temporary
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const missing = join(root, "missing-cli");
   const codex = await codexQuota({ executable: missing, temp: root });
-  const agy = agyQuota({ executable: missing, hasCredentials: () => assert.fail("Missing agy must not query credentials") });
+  const agy = agyQuota({ executable: missing, readKeychain: () => assert.fail("Missing agy must not query credentials") });
   assert.equal(codex.state, "unavailable"); assert.equal(agy.state, "unavailable");
   assert.equal(codex.reason, "missing-cli"); assert.equal(agy.reason, "missing-cli");
   assert.deepEqual(readdirSync(root), []);
@@ -130,8 +130,8 @@ test("Claude authentication, rate-limit and transport errors expose no server bo
 test("missing credentials hide the account while network and rate-limit failures remain temporary", async () => {
   const claude = await claudeQuota({ executable: "/fixture/claude", readCredential: () => null, request: () => assert.fail("Signed-out Claude must not send a request") });
   assert.equal(claude.reason, "signed-out");
-  const agy = agyQuota({ executable: "/fixture/agy", hasCredentials: () => false, run: (_p, args) => {
-    assert.deepEqual(args, ["--version"]); return { status: 0, stdout: "1.4.12" };
+  const agy = agyQuota({ executable: "/fixture/agy", readKeychain: () => false, run: (_p, args) => {
+    assert.deepEqual(args, ["--version"]); return { status: 0, stdout: "1.5.30" };
   } });
   assert.equal(agy.reason, "signed-out");
   for (const status of [401, 403, 429, 500]) {
@@ -140,28 +140,31 @@ test("missing credentials hide the account while network and rate-limit failures
   }
 });
 
-test("agy gates old versions before a print command and never bypasses slash commands", () => {
-  assert.equal(supportsAgyUsage("1.1.10"), false); assert.equal(supportsAgyUsage("1.1.11"), true); assert.equal(supportsAgyUsage("1.4.12"), true); assert.equal(supportsAgyUsage("unknown"), false);
+test("agy checks the unified login and uses only the native quota command on supported versions", () => {
+  assert.equal(supportsAgyUsage("1.5.29"), false); assert.equal(supportsAgyUsage("1.5.30"), true); assert.equal(supportsAgyUsage("v1.6.0"), true); assert.equal(supportsAgyUsage("unknown"), false);
   const calls = [];
-  const old = agyQuota({ executable: "/fixture/agy", hasCredentials: () => true, run: (_p, args) => { calls.push(args); return { status: 0, stdout: "1.1.10" }; } });
+  const old = agyQuota({ executable: "/fixture/agy", readKeychain: () => true, run: (_p, args) => { calls.push(args); return { status: 0, stdout: "1.5.29" }; } });
   assert.equal(old.state, "unavailable"); assert.deepEqual(calls, [["--version"]]);
-  const current = agyQuota({ executable: "/fixture/agy", hasCredentials: () => true, run: (_p, args, options) => {
+  const current = agyQuota({ executable: "/fixture/agy", readKeychain: (...args) => {
+    assert.deepEqual(args, ["gemini", false, "antigravity-unified"]);
+    return true;
+  }, run: (_p, args, options) => {
     assert.equal(options.env.AGY_CLI_DISABLE_AUTO_UPDATE, "true");
-    if (args[0] === "--version") return { status: 0, stdout: "1.4.12" };
-    assert.deepEqual(args, ["-p", "/usage", "--output-format", "json", "--print-timeout", "15s"]);
-    return { status: 0, stdout: JSON.stringify(agyReply) };
+    if (args[0] === "--version") return { status: 0, stdout: "1.5.30" };
+    assert.deepEqual(args, ["usage", "--json"]);
+    return { status: 0, stdout: JSON.stringify(agyReply, null, 2) };
   } });
   assert.equal(current.state, "ok");
 });
 
 test("agy pauses a version that unexpectedly runs a model turn and skips signed-out accounts", () => {
-  const run = (_p, args) => ({ status: 0, stdout: args[0] === "--version" ? "1.4.12" : JSON.stringify({ status: "SUCCESS", num_turns: 1, conversation_id: "fixture", response: "private answer" }) });
-  const result = agyQuota({ executable: "/fixture/agy", hasCredentials: () => true, run });
-  assert.equal(result.blockedVersion, "1.4.12"); assert(!JSON.stringify(result).includes("private answer"));
+  const run = (_p, args) => ({ status: 0, stdout: args[0] === "--version" ? "1.5.30" : JSON.stringify({ status: "SUCCESS", num_turns: 1, conversation_id: "fixture", response: "private answer" }) });
+  const result = agyQuota({ executable: "/fixture/agy", readKeychain: () => true, run });
+  assert.equal(result.blockedVersion, "1.5.30"); assert(!JSON.stringify(result).includes("private answer"));
   let printed = false;
-  const guarded = (_p, args) => { if (args[0] !== "--version") printed = true; return { status: 0, stdout: "1.4.12" }; };
-  agyQuota({ executable: "/fixture/agy", blockedVersion: "1.4.12", hasCredentials: () => true, run: guarded });
-  agyQuota({ executable: "/fixture/agy", hasCredentials: () => false, run: guarded });
+  const guarded = (_p, args) => { if (args[0] !== "--version") printed = true; return { status: 0, stdout: "1.5.30" }; };
+  agyQuota({ executable: "/fixture/agy", blockedVersion: "1.5.30", readKeychain: () => true, run: guarded });
+  agyQuota({ executable: "/fixture/agy", readKeychain: () => false, run: guarded });
   assert.equal(printed, false);
 });
 
@@ -353,7 +356,8 @@ test("missing CLI and signed-out providers are omitted while another account rem
   for (const provider of Object.keys(PROVIDERS)) assert(f.find(`quota-show-${provider}`));
   assert.equal(f.find("quota-show-claude").attributes.bg, "selected");
   f.tick(300000); f.refresh(true); await f.finish();
-  assert.deepEqual(f.calls.map(call => call.provider), ["claude", "codex", "agy", "codex"]);
+  assert.deepEqual(f.calls.map(call => call.provider), ["claude", "codex", "agy", "codex", "agy"]);
+  assert.deepEqual(f.providers(), ["codex", "agy"]);
   f.tick(60000); f.click("quota-refresh"); await f.finish();
   assert.deepEqual(f.providers(), ["claude", "codex", "agy"]);
 });
@@ -407,7 +411,7 @@ test("only missing CLI, signed-out, or explicitly blocked versions pause automat
   await f.finish({
     claude: { state: "unavailable", windows: [], reason: "missing-cli" },
     codex: { state: "unavailable", windows: [], reason: "signed-out" },
-    agy: { state: "unavailable", windows: [], blockedVersion: "1.1.11" },
+    agy: { state: "unavailable", windows: [], blockedVersion: "1.5.30" },
   });
   f.tick(300000); f.refresh(true);
   assert.equal(f.calls.length, 3);
@@ -422,9 +426,9 @@ test("only missing CLI, signed-out, or explicitly blocked versions pause automat
 test("an explicitly blocked version also pauses automatic reads when a prior reading remains stale", async () => {
   const f = quotaFixture(); await f.finish();
   f.tick(60000); f.click("quota-refresh");
-  await f.finish({ agy: { state: "unavailable", windows: [], blockedVersion: "1.1.11", message: "Version paused" } });
+  await f.finish({ agy: { state: "unavailable", windows: [], blockedVersion: "1.5.30", message: "Version paused" } });
   assert.equal(f.quota.data.agy.state, "stale");
-  assert.equal(f.quota.data.agy.blockedVersion, "1.1.11");
+  assert.equal(f.quota.data.agy.blockedVersion, "1.5.30");
   f.tick(300000); f.refresh(true);
   assert.deepEqual(f.calls.slice(6).map(call => call.provider), ["claude", "codex"]);
   await f.finish();

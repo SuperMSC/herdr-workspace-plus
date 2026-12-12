@@ -127,21 +127,21 @@ export function supportsAgyUsage(version) {
   const parts = /(?:^|\s)v?(\d+)\.(\d+)\.(\d+)(?:\s|$)/.exec(version.trim());
   if (!parts) return false;
   const [major, minor, patch] = parts.slice(1).map(Number);
-  return major > 1 || major === 1 && (minor > 1 || minor === 1 && patch >= 11);
+  return major > 1 || major === 1 && (minor > 5 || minor === 5 && patch >= 30);
 }
-export function agyQuota({ executable = command("agy"), run = spawnSync, hasCredentials = () => keychain("gemini", false, "antigravity"), blockedVersion } = {}) {
+export function agyQuota({ executable = command("agy"), run = spawnSync, readKeychain = keychain, blockedVersion } = {}) {
   if (!executable) return unavailable("agy", "Install and sign in to the Antigravity CLI, then refresh.", { reason: "missing-cli" });
   const options = { encoding: "utf8", maxBuffer: MAX, timeout: 4000, cwd: homedir(), stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: "true" } };
   const check = run(executable, ["--version"], options), version = (check.stdout || check.stderr || "").trim();
   if (check.error?.code === "ENOENT") return unavailable("agy", "Install and sign in to the Antigravity CLI, then refresh.", { reason: "missing-cli" });
-  if (check.status !== 0 || !supportsAgyUsage(version) || blockedVersion === version) return unavailable("agy", "Antigravity CLI 1.1.11+ with the local /usage command is required. Update Antigravity before retrying.");
-  if (!hasCredentials()) return unavailable("agy", "Sign in to the Antigravity CLI outside Herdr, then refresh.", { reason: "signed-out" });
-  const output = run(executable, ["-p", "/usage", "--output-format", "json", "--print-timeout", "15s"], { ...options, timeout: 19000 });
+  if (check.status !== 0 || !supportsAgyUsage(version) || blockedVersion === version) return unavailable("agy", "Update to Antigravity CLI 1.5.30+ with the usage subcommand, then refresh.");
+  if (!readKeychain("gemini", false, "antigravity-unified")) return unavailable("agy", "Sign in to the Antigravity CLI outside Herdr, then refresh.", { reason: "signed-out" });
+  const output = run(executable, ["usage", "--json"], { ...options, timeout: 19000 });
   if (output.error?.code === "ENOENT") return unavailable("agy", "Install and sign in to the Antigravity CLI, then refresh.", { reason: "missing-cli" });
-  const envelopes = (output.stdout ?? "").split("\n").map(parse).filter(Boolean);
-  const valid = envelopes.map(agyWindows).find(windows => windows !== null);
-  if (output.status === 0 && valid) return reading("agy", valid);
-  if (envelopes.some(value => value.num_turns > 0 || Boolean(value.conversation_id))) return unavailable("agy", "This Antigravity version treated /usage as a conversation. Quota checks are paused until Antigravity changes.", { blockedVersion: version });
+  const response = parse(output.stdout);
+  if (response?.num_turns > 0 || response?.conversation_id) return unavailable("agy", "Antigravity unexpectedly started a conversation. Quota checks are paused until Antigravity changes.", { blockedVersion: version });
+  const windows = agyWindows(response);
+  if (output.status === 0 && windows) return reading("agy", windows);
   return unavailable("agy", output.error?.code === "ETIMEDOUT" ? "Antigravity quota query timed out." : "Antigravity did not return quota. Open the Antigravity CLI to check sign-in, then refresh.");
 }
 
