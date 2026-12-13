@@ -1,3 +1,5 @@
+import { dialogScroll } from "./dialog-scroll.js";
+import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Textarea, TextareaState } from "gpui-base";
@@ -125,8 +127,9 @@ export default class Deliverables {
       body = v_flex().flex_1().min_h(0).gap(8)
         .child(h_flex().gap(5).items_center().children([["unread", `Unread ${data.counts.unread}`], ["all", `Active ${data.counts.all}`], ["archived", `Archived ${data.counts.archived}`]].map(([filter, label]) => button(`delivery-filter-${filter}`, label, cx => { this.filter = filter; this.page = 0; this.load(cx); }, this.busy, this.filter === filter)))
           .child(div().flex_1()).child(button("delivery-add", "Add file / URL", cx => this.openForm(null, cx), this.busy || !this.scope)))
-        .child(h_flex().gap(6).child(Input.new(this.query).h(30).px(7).flex_1().min_w(0).border_1().border_color(t.input).rounded(5)).child(button("delivery-refresh", this.loading ? "Loading…" : "Refresh", cx => this.load(cx), this.loading || this.busy)))
-        .child(v_flex().id("delivery-items").flex_1().min_h(0).gap(7).overflow_y_scrollbar().pr(16).children(data.items.map(item => v_flex().id(`delivery-${item.id}`).gap(5).p(9).rounded(6).bg(t.raised)
+        .child(h_flex().gap(6).items_center().child(Input.new(this.query).h(30).px(7).flex_1().min_w(0).border_1().border_color(t.input).rounded(5))
+          .child(refreshButton(t, "delivery-refresh", "Refresh deliverables", cx => this.load(cx), { loading: this.loading, disabled: this.busy })))
+        .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("delivery-items").flex_1().min_h(0).gap(7).children(data.items.map(item => v_flex().id(`delivery-${item.id}`).gap(5).p(9).rounded(6).bg(t.raised)
           .child(h_flex().gap(6).items_center().child(div().flex_1().min_w(0).truncate().font_semibold().child(`${item.read ? "✓" : "●"} ${item.title}`))
             .child(button(`delivery-open-${item.id}`, item.kind === "url" ? "Open URL" : "Open file", cx => this.open(item, cx), this.opening))
             .child(button(`delivery-edit-${item.id}`, "Edit", cx => this.openForm(item, cx), this.busy)))
@@ -135,14 +138,14 @@ export default class Deliverables {
           .child(h_flex().gap(6).justify_end().child(button(`delivery-read-${item.id}`, item.read ? "Mark unread" : "Mark reviewed", cx => this.change("read", { id: item.id, expected: item.revision, value: !item.read }, cx), this.busy))
             .child(button(`delivery-archive-${item.id}`, item.archived ? "Restore" : "Archive", cx => this.change("archive", { id: item.id, expected: item.revision, value: !item.archived }, cx), this.busy))
             .when(item.archived, el => el.child(button(`delivery-remove-${item.id}`, this.confirmRemove === item.id ? "Confirm remove record" : "Remove record", cx => { if (this.confirmRemove === item.id) { this.confirmRemove = null; this.change("remove", { id: item.id, expected: item.revision }, cx); } else { this.confirmRemove = item.id; cx.notify(); } }, this.busy))))))
-          .when(!data.items.length, el => el.child(div().p(12).text_color(t.muted).child(this.loading ? "Loading deliveries…" : "No matching deliveries. Add a file or link explicitly; folders are never scanned."))))
+          .when(!data.items.length, el => el.child(div().p(12).text_color(t.muted).child(this.loading ? "Loading deliveries…" : "No matching deliveries. Add a file or link explicitly; folders are never scanned.")))))
         .child(h_flex().gap(7).items_center().child(div().flex_1().text_size(TYPE.xs).text_color(t.dim).child(`${data.total} matching · page ${data.page + 1}/${data.pages} · 20 per page`))
           .child(button("delivery-previous", "Previous", cx => { this.page = Math.max(0, data.page - 1); this.load(cx); }, data.page === 0 || this.loading || this.busy))
           .child(button("delivery-next", "Next", cx => { this.page = data.page + 1; this.load(cx); }, data.page + 1 >= data.pages || this.loading || this.busy)))
-        .when(drafts.length > 0, el => el.child(v_flex().max_h(120).gap(4).overflow_y_scrollbar().pr(16).child(div().text_size(TYPE.xs).text_color(t.dim).child("Saved forms · restoring keeps the original"))
+        .when(drafts.length > 0, el => el.child(dialogScroll(v_flex().max_h(120), v_flex().max_h(120).gap(4).child(div().text_size(TYPE.xs).text_color(t.dim).child("Saved forms · restoring keeps the original"))
           .children(drafts.map(draft => h_flex().gap(6).items_center().child(div().flex_1().truncate().tooltip(`${draft.scope.on || "This computer"} · ${draft.scope.root}`).child(draft.title || draft.location || "Untitled form"))
             .child(button(`delivery-restore-${draft.id}`, draft.scope.key === this.scope.key ? "Restore copy" : "Open project", cx => this.restore(draft, cx), this.busy))
-            .child(button(`delivery-discard-${draft.id}`, this.confirmDraft === draft.id ? "Confirm discard" : "Discard", cx => { if (this.confirmDraft === draft.id) this.discard(draft, cx); else { this.confirmDraft = draft.id; cx.notify(); } }, this.busy))))));
+            .child(button(`delivery-discard-${draft.id}`, this.confirmDraft === draft.id ? "Confirm discard" : "Discard", cx => { if (this.confirmDraft === draft.id) this.discard(draft, cx); else { this.confirmDraft = draft.id; cx.notify(); } }, this.busy)))))));
     }
     return v_flex().id("deliverables").size_full().min_h(0).p(14).gap(9).bg(t.popover).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
       .on_key_down((event, cx) => { if (event.key === "escape" && !this.busy) { closeOverlay(this.p.overlay); cx.stop_propagation(); } })

@@ -1,3 +1,5 @@
+import { dialogScroll } from "./dialog-scroll.js";
+import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Editor, EditorState } from "gpui-base";
@@ -98,7 +100,7 @@ export default class ScreenPicker {
     return v_flex().id("terminal-screen-picker").size_full().min_h(0).min_w(0).p(14).gap(8).bg(t.popover).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle).on_key_down((event, cx) => this.key(event, cx))
       .child(h_flex().gap(7).items_center().child(div().flex_1().font_semibold().text_size(TYPE.lg).child("Screen picker"))
         .child(button("screen-picker-depth", this.history ? "+ 200 history lines" : "Screen only", cx => { this.history = this.history ? 0 : SCREEN_LIMITS.history; this.refresh(cx); }, disabled || !this.client))
-        .child(button("screen-picker-refresh", this.loading ? "Reading…" : "Refresh", cx => this.refresh(cx), disabled || !this.client)))
+        .child(refreshButton(t, "screen-picker-refresh", "Refresh terminal screen", cx => this.refresh(cx), { loading: this.loading, disabled: this.busy || !this.client })))
       .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(`${this.target?.address || ""}\n${this.target?.cwd || ""}\nRoot: ${this.target?.root || "unverified"}`).child(this.target ? `${this.target.on || "This computer"} · ${this.target.address} · ${this.target.cwd || "Folder unknown"}` : "No captured live terminal"))
       .child(Input.new(this.input).h(32).flex_none())
       .child(h_flex().flex_1().min_h(0).min_w(0).items_stretch().gap(9)
@@ -115,7 +117,7 @@ export default class ScreenPicker {
         .child(button("screen-picker-file", "Preview file", cx => this.action("file", cx), disabled || this.stale || !selected?.previewable))
         .child(button("screen-picker-url", "Open URL", cx => this.action("url", cx), disabled || this.stale || !selected?.openable))
         .child(button("screen-picker-reference", "Add to pending prompts…", cx => this.action("reference", cx), disabled || this.stale || !selected)))
-      .when(Boolean(this.error), el => el.child(div().max_h(70).overflow_y_scrollbar().text_size(TYPE.sm).text_color(t.ansi1).pr(16).child(this.error)))
+      .when(Boolean(this.error), el => el.child(dialogScroll(v_flex().max_h(70), div().max_h(70).text_size(TYPE.sm).text_color(t.ansi1).child(this.error))))
       .when(Boolean(this.status), el => el.child(div().text_size(TYPE.xs).text_color(t.muted).child(this.status)))
       .when(Boolean(this.snapshot?.limited || this.snapshot?.truncated || this.snapshot?.lineLimited), el => el.child(div().text_size(TYPE.xs).text_color(t.blocked).child(`${this.snapshot?.limited ? "First 200 unique candidates. " : ""}${this.snapshot?.truncated ? "Screen read reached 1 MiB; incomplete final line omitted. " : ""}${this.snapshot?.lineLimited ? "Long lines or excess lines were bounded. " : ""}`)))
       .child(div().text_size(TYPE.xs).text_color(t.dim).child("a–t select · Enter copies · / searches · Page Up/Down changes page · only explicit buttons open files, URLs or a reference"));

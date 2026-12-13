@@ -1,3 +1,5 @@
+import { dialogScroll } from "./dialog-scroll.js";
+import { refreshButton } from "./refresh-button.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, VirtualListScrollHandle } from "gpui-base";
 import { appHome, checking, closeOverlay, exec, focused, settings, shared, terminals, theme, window } from "herdr";
@@ -190,7 +192,7 @@ export default class AgentChanges {
       .child(h_flex().flex_none().gap(6).items_center()
         .child(div().font_semibold().text_size(TYPE.lg).child("Agent changes"))
         .child(div().flex_1().min_w(0).truncate().text_color(t.muted).tooltip(this.p.root).child((branch || "") + " · " + this.p.root))
-        .child(button("refresh", this.loading ? "Reading…" : "Refresh", false, this.loading, cx => this.refresh(cx)))
+        .child(refreshButton(t, "agent-changes-refresh", "Refresh agent changes", cx => this.refresh(cx), { loading: this.loading }))
         .child(button("mark", "Mark worktree reviewed…", false, disabled, cx => { this.confirm = !this.confirm; cx.notify(); })))
       .when(this.confirm, el => el.child(h_flex().flex_none().items_center().gap(6)
         .child(div().flex_1().min_w(0).text_color(t.ansi3).child("Replace this branch’s checkpoint for every agent? Saves " + savedCount + " changed text files privately, including untracked files. Skipped: " + skipped + "."))
@@ -209,11 +211,11 @@ export default class AgentChanges {
           .child(h_flex().flex_none().gap(6).items_center()
             .child(div().flex_1().min_w(0).truncate().tooltip(this.selected || "").child(this.selected || "Working tree"))
             .child(button("split", split ? "Inline" : "Side by side", false, false, cx => { this.diffMode = split ? "inline" : "split"; this.diffScroll.scroll_to_item(0); cx.notify(); })))
-          .when(Boolean(row?.writers.length), el => el.child(v_flex().id("agent-writer-times").max_h(88).flex_none().overflow_y_scrollbar().pr(14)
+          .when(Boolean(row?.writers.length), el => el.child(dialogScroll(v_flex().flex_none().max_h(88), v_flex().id("agent-writer-times").max_h(88).flex_none()
             .children(row.writers.map(writer => {
               const agent = agents[writer.index];
               return div().flex_none().truncate().text_size(TYPE.sm).text_color(t.muted).child(label(agent) + " · " + date(writer.time) + " · " + agent.title);
-            }))))
+            })))))
           .when(Boolean(this.diffError), el => el.child(div().text_color(t.ansi1).child(this.diffError)))
           .when(split, el => el.child(splitHeader(this.count, t)))
           .child(diffView(this, t, settings().font_family || "JetBrains Mono"))))

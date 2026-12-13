@@ -1,3 +1,5 @@
+import { dialogScroll } from "./dialog-scroll.js";
+import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
@@ -335,10 +337,10 @@ export default class GithubPanel {
       .on_click((_event, cx) => { cx.stop_propagation(); if (!disabled) callback(cx); }).child(label);
     const tone = status => status === "failed" ? t.ansi1 : status === "passed" ? t.ansi2 : status === "pending" ? t.working : t.muted;
     const statusText = pr => `${pr.isDraft ? "Draft" : pr.state === "MERGED" ? "Merged" : pr.state === "CLOSED" ? "Closed" : "Open"} · ${pr.reviewDecision.replace(/_/g, " ").toLowerCase() || "No review decision"}`;
-    const list = v_flex().id("github-pr-list").min_h(0).gap(5).overflow_y_scrollbar().pr(16).children(this.prs.map(pr => div().id(`github-pr-${pr.number}`).p(8).rounded(5).bg(this.selected === pr.number ? t.selected : t.raised).cursor_pointer().hover(row => row.bg(t.hover))
+    const list = dialogScroll(v_flex().min_h(0), v_flex().id("github-pr-list").min_h(0).gap(5).children(this.prs.map(pr => div().id(`github-pr-${pr.number}`).p(8).rounded(5).bg(this.selected === pr.number ? t.selected : t.raised).cursor_pointer().hover(row => row.bg(t.hover))
       .on_click((_event, cx) => this.choose(pr.number, cx)).child(div().font_semibold().child(`#${pr.number} ${pr.title}`))
       .child(div().text_size(TYPE.xs).text_color(t.muted).child(statusText(pr)))
-      .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(pr.headRefName).child(`${pr.headRefName === this.branch ? "Branch name match · " : ""}${pr.headRefName}`))));
+      .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(pr.headRefName).child(`${pr.headRefName === this.branch ? "Branch name match · " : ""}${pr.headRefName}`)))), this.width >= 680 ? 0 : 14);
     const detail = this.detail;
     let preview = v_flex().id("github-pr-detail").flex_1().min_w(0).min_h(0).gap(8);
     if (detail) {
@@ -363,7 +365,7 @@ export default class GithubPanel {
         .when(Boolean(this.actionStatus), el => el.child(div().id("github-action-status").text_size(TYPE.sm).text_color(t.ansi2).child(this.actionStatus)))
         .child(div().font_semibold().child(checks.length ? `${counts.passed} passed · ${counts.failed} failed · ${counts.pending} pending` : "No checks reported"))
         .when(Boolean(counts.skipped || counts.cancelled || counts.unknown), el => el.child(div().text_size(TYPE.xs).text_color(t.muted).child(`${counts.skipped} skipped · ${counts.cancelled} cancelled · ${counts.unknown} unknown`)));
-      const contents = v_flex().id("github-detail-scroll").flex_1().min_h(0).gap(7).overflow_y_scrollbar().pr(16)
+      const contents = dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("github-detail-scroll").flex_1().min_h(0).gap(7)
         .children(checks.map(check => h_flex().id(`github-check-${check.index}`).gap(6).items_center().flex_none()
           .child(div().flex_1().min_w(0).text_color(tone(check.status)).child(`${check.name} · ${check.state}`))
           .when(Boolean(check.url), el => el.child(button(`github-check-open-${check.index}`, "Open", cx => this.open(check.url, cx))))
@@ -400,7 +402,7 @@ export default class GithubPanel {
           .child(h_flex().gap(6).items_center()
             .child(button("github-comment-submit", this.actionBusy === "comment" ? "Posting…" : commentArmed ? "Confirm comment" : "Comment", cx => this.submitComment(cx), writing, commentArmed ? t.accent : null))))
         .when(Boolean(pr.body), el => el.child(div().pt(8).font_semibold().child("Description")).child(div().text_size(TYPE.sm).child(pr.body.slice(0, 4000))))
-        .when(pr.bodyTruncated || pr.body.length > 4000, el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child("Description excerpt · open GitHub for the full text.")));
+        .when(pr.bodyTruncated || pr.body.length > 4000, el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child("Description excerpt · open GitHub for the full text."))));
       preview = preview.child(contents);
     } else preview = preview.child(div().p(10).text_color(t.muted).child(this.detailLoading ? "Reading checks and review threads…" : this.repo && !this.prs.length ? "No pull requests found for this branch or the open list." : "Choose a pull request to read checks and review threads."));
     if (this.logEditor) preview = v_flex().flex_1().min_h(0).gap(7)
@@ -414,7 +416,7 @@ export default class GithubPanel {
             .child(svg("mods/files-plus/github.svg").size(15).flex_none().text_color(t.dim))
             .child(div().id("github-setup-title").font_medium().text_size(TYPE.md).text_color(t.muted).child(this.setup.title)))
           .child(div().id("github-setup-hint").max_w(560).text_center().text_size(TYPE.sm).text_color(t.dim).child(this.setup.hint))
-          .child(div().pt(4).child(button("github-setup-refresh", "Refresh", cx => this.refresh(cx), busy || !this.context)))
+          .child(div().pt(4).child(refreshButton(t, "github-setup-refresh", "Refresh GitHub setup", cx => this.refresh(cx), { loading: busy, disabled: !this.context })))
       : this.width >= 680 ? h_flex().flex_1().min_h(0).min_w(0).gap(10).child(list.w(260).flex_none()).child(preview) : v_flex().flex_1().min_h(0).gap(8).child(list.max_h(175).flex_none()).child(preview);
     return v_flex().id("github-panel").size_full().min_h(0).min_w(0).p(14).gap(8).bg(t.background).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
       .on_size_change((size, cx) => { if (Math.abs(this.width - size.width) > 1) { this.width = size.width; cx.notify(); } })
@@ -425,8 +427,9 @@ export default class GithubPanel {
         }
       })
       .child(h_flex().gap(7).items_center().flex_none().child(svg("mods/files-plus/github.svg").size(16).text_color(t.muted)).child(div().flex_1().font_semibold().text_size(TYPE.lg).child("Pull requests / CI"))
-        .child(div().id("github-refresh").w(26).h(26).flex_none().rounded(5).flex().items_center().justify_center().text_color(t.muted).tooltip([busy ? "Reading GitHub…" : "Refresh captured repository", `Manual refresh · ${this.fetched ? new Date(this.fetched).toLocaleString() : "No successful read yet"}`].join("\n")).accessibility_label("Refresh pull requests")
-          .when(!busy && Boolean(this.context), el => el.cursor_pointer().hover(row => row.bg(t.hover))).on_click((_event, cx) => { if (!busy) this.refresh(cx); }).child(svg("mods/files-plus/refresh.svg").size(14).when(busy, el => el.spin(850)))))
+        .child(refreshButton(t, "github-refresh", "Refresh pull requests", cx => this.refresh(cx), {
+          loading: busy, disabled: !this.context, hint: `Manual refresh · ${this.fetched ? new Date(this.fetched).toLocaleString() : "No successful read yet"}`
+        })))
       .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(this.context ? `${this.context.on || "This computer"} · ${this.context.root}` : "").child(this.repo ? `${this.repo.nameWithOwner} · ${this.context.on || "This computer"}` : this.context ? `${this.context.on || "This computer"} · ${this.context.root}` : "No captured repository"))
       .when(Boolean(this.setup && !setupEmpty), el => el.child(v_flex().id("github-setup-banner").flex_none().gap(2).p(8).rounded(5).bg(t.raised)
         .child(div().text_size(TYPE.sm).font_medium().text_color(t.muted).child(this.setup.title))
@@ -437,7 +440,7 @@ export default class GithubPanel {
       .child(body)
       .when(this.detailLoading && Boolean(detail), el => el.child(div().text_size(TYPE.xs).text_color(t.muted).child("Refreshing PR details…")))
       .when(this.logLoading, el => el.child(div().text_size(TYPE.xs).text_color(t.muted).child("Reading failed-step log…")))
-      .when(Boolean(this.actionError || this.detailError || this.logError), el => el.child(div().id("github-error-box").max_h(75).overflow_y_scrollbar().text_size(TYPE.sm).text_color(t.ansi1).pr(16).child(this.actionError || this.detailError || this.logError)))
+      .when(Boolean(this.actionError || this.detailError || this.logError), el => el.child(dialogScroll(v_flex().max_h(75), div().id("github-error-box").max_h(75).text_size(TYPE.sm).text_color(t.ansi1).child(this.actionError || this.detailError || this.logError))))
       .when(this.limited, el => el.child(div().text_size(TYPE.xs).text_color(t.ansi3).child("List limited to 40 pull requests, with the current branch first.")));
   }
 }

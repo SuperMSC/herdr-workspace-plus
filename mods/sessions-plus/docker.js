@@ -1,4 +1,6 @@
-import { div } from "gpui-kit";
+import { dialogScroll } from "./dialog-scroll.js";
+import { refreshButton } from "./refresh-button.js";
+import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Editor, EditorState } from "gpui-base";
 import { checking, closeOverlay, exec, openOverlay, theme } from "herdr";
 import { TYPE } from "./type-scale.js";
@@ -154,17 +156,22 @@ export default class Docker {
 
   detailPanel(row, t) {
     return v_flex().h(260).flex_none().gap(8).border_t(1).border_color(t.border).pt(8)
-      .child(h_flex().items_center().gap(5)
-        .child(div().flex_1().truncate().font_semibold().child(row.name + " · " + row.id.slice(0, 12)))
-        .when(this.logs, el => el.child(button("reload", this.loadingLogs ? "Reading…" : "Reload logs", cx => this.details(row, true, cx), this.loadingLogs))
-          .child(button("draft", "Selection → Pending prompts…", cx => this.draft(row, cx), this.loadingLogs)))
-        .child(button("hide", "Close", cx => { this.row = null; ++this.generation; cx.notify(); })))
+      .child(h_flex().id("docker-detail-header").items_center().gap(5)
+        .child(div().flex_1().min_w(0).truncate().font_semibold().child(row.name + " · " + row.id.slice(0, 12)))
+        .when(this.logs, el => el
+          .child(button("draft", "Selection → Pending prompts…", cx => this.draft(row, cx), this.loadingLogs))
+          .child(refreshButton(t, "docker-reload", "Reload logs", cx => this.details(row, true, cx), { loading: this.loadingLogs })))
+        .child(div().id("docker-hide").size(24).flex_none().flex().items_center().justify_center().rounded(4)
+          .text_color(t.muted).cursor_pointer().hover(el => el.bg(t.hover).text_color(t.foreground))
+          .tooltip("Close").accessibility_label(this.logs ? "Close logs" : "Close container details")
+          .on_click((_e, cx) => { cx.stop_propagation(); this.row = null; ++this.generation; cx.notify(); })
+          .child(svg("mods/workspace-chrome/x.svg").size(14).flex_none())))
       .when(this.logs, el => el.child(div().flex_1().min_h(0).child(Editor.new(this.editor).size_full())))
-      .when(!this.logs, el => el.child(v_flex().id("docker-mounts").flex_1().min_h(0).gap(5).overflow_y_scrollbar().pr(16)
+      .when(!this.logs, el => el.child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("docker-mounts").flex_1().min_h(0).gap(5)
         .child(div().text_color(t.muted).child([row.image, row.service, row.cwd].filter(Boolean).join(" · ")))
         .child(div().child(row.mounts.length ? "Mounts & volumes" : "No mounts"))
         .children(row.mounts.map(m => div().text_size(TYPE.sm).child(
-          [m.type, m.name, m.writable ? "rw" : "ro", m.source + " → " + m.target].filter(Boolean).join(" · "))))));
+          [m.type, m.name, m.writable ? "rw" : "ro", m.source + " → " + m.target].filter(Boolean).join(" · ")))))));
   }
 
   render() {
@@ -178,15 +185,17 @@ export default class Docker {
         .child(button("scope", this.projectOnly ? "Current project" : "All containers", cx => {
           this.confirm = null; this.projectOnly = !this.projectOnly; this.row = null; ++this.generation; cx.notify();
         }, !this.folder || this.busy).tooltip(this.folder || "Local Docker only"))
-        .child(button("refresh", this.busy ? "Starting…" : this.loading ? "Refreshing…" : "Refresh", cx => this.refresh(cx), this.busy || this.loading)))
+        .child(refreshButton(t, "docker-refresh", "Refresh containers", cx => this.refresh(cx), {
+          loading: this.loading, disabled: this.busy, hint: this.busy ? "Starting container…" : ""
+        })))
       .child(Input.new(this.query).w_full())
       .when(this.limited, el => el.child(div().text_color(t.working).child("Showing the first 150 containers.")))
       .when(Boolean(this.error), el => el.child(div().text_color(t.blocked).child(this.error)))
-      .child(v_flex().id("docker-list").flex_1().min_h(0).gap(6).overflow_y_scrollbar().pr(16)
+      .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("docker-list").flex_1().min_h(0).gap(6)
         .when(!groups.length && !this.loading && !this.error, el => el.child(div().p(10).text_color(t.dim).child("No matching containers.")))
         .children(groups.map(group => v_flex().id("docker-project-" + group.key).flex_none().gap(3)
           .child(div().font_semibold().text_color(t.muted).child(group.name + " · " + group.items.length))
-          .children(group.items.map(row => this.item(row, t))))))
+          .children(group.items.map(row => this.item(row, t)))))))
       .when(Boolean(this.row), el => el.child(this.detailPanel(this.row, t)));
   }
 

@@ -1,3 +1,5 @@
+import { dialogScroll } from "./dialog-scroll.js";
+import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
 import { div, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, v_virtual_list, VirtualListScrollHandle, Input, InputState } from "gpui-base";
@@ -58,9 +60,11 @@ export default class GitGraph {
       .on_key_down((event, cx) => { if (event.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } })
       .child(h_flex().flex_none().gap(7).items_center().child(div().flex_1().font_semibold().text_size(TYPE.lg).child("Git graph"))
         .child(button("graph-branches", this.selection === "all" ? "All branches ▾" : this.selection === "HEAD" ? "Current HEAD ▾" : this.selection.replace(/^refs\/(heads|remotes|tags)\//, "") + " ▾", cx => { this.branchMenu = !this.branchMenu; cx.notify(); }, this.loading))
-        .child(button("graph-refresh", this.loading ? "Reading…" : "Refresh", cx => this.refresh(cx), this.loading).tooltip("Read only · refs are from the last fetch")))
+        .child(refreshButton(t, "graph-refresh", "Refresh commit graph", cx => this.refresh(cx), {
+          loading: this.loading, hint: "Read only · refs are from the last fetch"
+        })))
       .child(div().flex_none().truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(this.data?.root || this.context.cwd || "").child(`${this.context.on || "This computer"} · ${this.data?.root || this.context.cwd || "No folder"}`))
-      .when(this.branchMenu, el => el.child(v_flex().id("graph-branch-picker").max_h(220).flex_none().gap(3).overflow_y_scrollbar().pr(16).child(Input.new(this.branchInput).h(30).px(7).bg(t.background).border_1().border_color(t.border)).children(choices.map(ref => button(`graph-branch-${ref.name}`, ref.label, cx => this.chooseBranch(ref.name, cx))))))
+      .when(this.branchMenu, el => el.child(dialogScroll(v_flex().flex_none().max_h(220), v_flex().id("graph-branch-picker").max_h(220).flex_none().gap(3).child(Input.new(this.branchInput).h(30).px(7).bg(t.background).border_1().border_color(t.border)).children(choices.map(ref => button(`graph-branch-${ref.name}`, ref.label, cx => this.chooseBranch(ref.name, cx)))))))
       .when(Boolean(this.error), el => el.child(div().flex_none().text_color(t.blocked).child(`${this.stale ? "Stale graph · " : ""}${this.error}`)))
       .child(div().id("graph-list-wrap").flex_1().min_h(0).min_w(0).overflow_hidden().child(v_virtual_list("graph-commits", rows.length, 32, index => `${revision}:${rows[index].hash}`, range => rows.slice(range.start, range.end).map(row => this.row(row, t))).track_scroll(this.scroll).size_full().on_item_click((key, cx) => { const prefix = `${revision}:`; if (typeof key === "string" && key.startsWith(prefix)) this.pick(key.slice(prefix.length), cx, revision); })))
       .when(!rows.length && !this.loading && !this.error, el => el.child(div().p(12).text_color(t.dim).child("This checkout has no commits in the selected view.")))

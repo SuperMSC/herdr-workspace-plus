@@ -1,3 +1,4 @@
+import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
@@ -232,7 +233,7 @@ export default class UsageStats {
     const models = TOKEN_PROVIDERS.flatMap(provider => view.providers[provider].models.map(model => ({ provider, ...model })));
     const right = (width, value, color = t.muted) => h_flex().w(width).flex_none().justify_end().text_size(TYPE.sm).text_color(color).child(value);
     return content
-      .child(v_flex().id("usage-sections").flex_1().min_h(0).gap(14).overflow_y_scrollbar().pr(16)
+      .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("usage-sections").flex_1().min_h(0).gap(14)
         .child(h_flex().id("usage-card-row").flex_none().items_stretch().gap(8).child(v_flex().id("usage-card-total").w(150).flex_none().p(10).gap(4).rounded(8).bg(t.raised)
           .child(div().text_size(TYPE.sm).text_color(t.muted).child(view.label)).child(div().text_size(TYPE.lg).font_semibold().child(formatUsd(view.cost)))
           .child(div().text_size(TYPE.xs).text_color(t.dim).child("All agents · estimated"))).children(cards))
@@ -271,7 +272,7 @@ export default class UsageStats {
               .child(right(70, formatTokens(session.tokens))).child(right(80, formatUsd(session.cost), t.foreground));
           }),
           ...(view.sessions.length ? [] : [div().text_color(t.dim).child("No sessions in this period.")]),
-        ])))
+        ]))))
       .child(this.footer(t));
   }
 }

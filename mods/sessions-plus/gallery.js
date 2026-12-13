@@ -1,3 +1,5 @@
+import { dialogScroll } from "./dialog-scroll.js";
+import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
 import { div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -36,7 +38,7 @@ export default class SessionGallery {
       .child(h_flex().gap(6).child(button("gallery-back", "Back to images", cx => { this.selected = null; cx.notify(); })).child(button("gallery-zoom-out", "−", cx => { this.scale = Math.max(.125, this.scale / 1.5); cx.notify(); })).child(button("gallery-zoom-in", "+", cx => { this.scale = Math.min(3, this.scale * 1.5); cx.notify(); })))
       .child(div().flex_1().min_h(100).overflow_scroll().child(image(selected.image).w(selected.width * this.scale).h(selected.height * this.scale).flex_none()))
       .child(div().text_size(TYPE.xs).text_color(t.dim).child(`${selected.width} × ${selected.height} · ${(selected.bytes / 1024).toFixed(1)} KiB · ${selected.label}`)).child(actions(selected))
-      : v_flex().id("gallery-images").flex_1().min_h(0).gap(9).overflow_y_scrollbar().pr(16)
+      : dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("gallery-images").flex_1().min_h(0).gap(9)
         .child(h_flex().flex_wrap().gap(9).items_start().children(this.images.map(item => {
           const ratio = Math.min(220 / item.width, 160 / item.height, 1);
           return v_flex().id(`gallery-image-${item.id}`).w(238).p(8).gap(6).rounded(6).bg(t.raised).flex_none()
@@ -45,15 +47,18 @@ export default class SessionGallery {
             .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(item.path).child(item.label)).child(actions(item));
         })))
         .when(!this.images.length && !this.loading && !this.notice && !this.error, el => el.child(div().p(12).text_color(t.muted).child("No supported local session images in this byte page.")))
-        .child(h_flex().gap(6).child(button("gallery-newer", "Newer page", cx => this.showPage(this.pageIndex - 1, cx), this.loading || this.pageIndex === 0)).child(button("gallery-older", "Older page", cx => this.load(cx), this.loading || !this.next && this.pageIndex >= this.pages.length - 1)));
+        .child(h_flex().gap(6).child(button("gallery-newer", "Newer page", cx => this.showPage(this.pageIndex - 1, cx), this.loading || this.pageIndex === 0)).child(button("gallery-older", "Older page", cx => this.load(cx), this.loading || !this.next && this.pageIndex >= this.pages.length - 1))));
     return v_flex().id("session-gallery").size_full().min_h(0).min_w(0).p(14).gap(8).bg(t.popover).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
       .on_key_down((event, cx) => { if (event.key === "escape") { if (this.selected) { this.selected = null; cx.notify(); } else closeOverlay(this.p.overlay); cx.stop_propagation(); } })
-      .child(h_flex().gap(8).items_center().child(div().flex_1().font_semibold().text_size(TYPE.lg).child("Session images")).child(button("gallery-refresh", this.loading ? "Reading…" : "Refresh", cx => this.load(cx, true), this.loading || !this.target).tooltip("Local records only · cache ≤24h / 32 MiB · remote URLs are never fetched")))
+      .child(h_flex().gap(8).items_center().child(div().flex_1().font_semibold().text_size(TYPE.lg).child("Session images"))
+        .child(refreshButton(t, "gallery-refresh", "Refresh session images", cx => this.load(cx, true), {
+          loading: this.loading, disabled: !this.target, hint: "Local records only · cache ≤24h / 32 MiB · remote URLs are never fetched"
+        })))
       .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().child(this.target ? `${this.target.provider} · ${this.target.title} · ${this.target.id}` : "No verified local session"))
       .when(Boolean(this.error || this.notice), el => el.child(div().text_color(this.error ? t.ansi1 : t.muted).child(this.error || this.notice)))
       .when(this.stale, el => el.child(div().text_color(t.ansi3).child("Previous images retained; the source page needs refresh.")))
       .child(content)
-      .when(this.warnings.length > 0, el => el.child(div().flex_none().max_h(65).overflow_y_scrollbar().text_size(TYPE.xs).text_color(t.ansi3).pr(16).child(this.warnings.join("\n"))))
+      .when(this.warnings.length > 0, el => el.child(dialogScroll(v_flex().flex_none().max_h(65), div().flex_none().max_h(65).text_size(TYPE.xs).text_color(t.ansi3).child(this.warnings.join("\n")))))
       .child(div().text_size(TYPE.xs).text_color(t.dim).child(`${this.images.length}/12 images · Page ${this.page || 0}/20`));
   }
 }

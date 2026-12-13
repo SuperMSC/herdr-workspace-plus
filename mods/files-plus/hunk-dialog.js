@@ -1,3 +1,4 @@
+import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -37,7 +38,7 @@ export default class HunkDialog {
       .child(div().truncate().tooltip(request.root + "/" + request.file.path).child(request.file.path || "No file selected"))
       .child(div().text_color(t.muted).child(request.hunk.header || ""))
       .child(div().text_color(t.dim).child("Only this hunk changes in the Git index. Working files and other staged changes are kept."))
-      .child(div().flex_1().min_h(30).overflow_y_scrollbar().text_color(this.error ? t.ansi1 : t.muted).pr(16).child(this.error || "Checking source versions and updating the selected hunk…"))
+      .child(dialogScroll(v_flex().flex_1().min_h(30), div().flex_1().min_h(30).text_color(this.error ? t.ansi1 : t.muted).child(this.error || "Checking source versions and updating the selected hunk…")))
       .child(h_flex().flex_none().gap(8).justify_end()
         .child(button("hunk-close", "Close", () => closeOverlay(this.p.overlay), this.busy))
         .child(button("hunk-retry", this.busy ? "Working…" : "Retry captured hunk", cx => this.submit(cx), this.busy || this.done || this.invalid)));

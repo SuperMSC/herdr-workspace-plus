@@ -1,3 +1,5 @@
+import { dialogScroll } from "./dialog-scroll.js";
+import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Textarea, TextareaState, Editor, EditorState } from "gpui-base";
@@ -201,8 +203,8 @@ export default class Commands {
       .child(h_flex().gap(8).justify_end().child(button("commands-form-back", "Back · keep draft", cx => this.back(cx)).tooltip("Form drafts are kept locally.")).child(button("commands-form-save", "Save command", cx => this.save(cx), false, true)));
     else body = v_flex().flex_1().min_h(0).gap(8)
       .child(h_flex().flex_none().gap(8).items_center().child(button("commands-new", "New command", cx => this.openForm(null, cx), !this.context)).child(div().flex_1())
-        .child(button("commands-refresh", this.refreshing ? "Checking…" : "Check runs", cx => this.refresh(cx), this.refreshing || !project.runs.length)))
-      .child(v_flex().id("commands-list").flex_1().min_h(0).gap(10).overflow_y_scrollbar().pr(16)
+        .child(refreshButton(t, "commands-refresh", "Check runs", cx => this.refresh(cx), { loading: this.refreshing, disabled: !project.runs.length })))
+      .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("commands-list").flex_1().min_h(0).gap(10)
         .children(displayedCommands(project).sort((a, b) => Number(b.id === this.p.commandId) - Number(a.id === this.p.commandId)).map(command => v_flex().id(`command-${command.id}`).gap(6).p(9).rounded(6).bg(command.id === this.p.commandId ? t.selected : t.raised)
           .child(h_flex().gap(6).items_center()
             .child(button(`command-favorite-${command.id}`, command.favorite ? "★" : "☆", cx => this.favorite(command, cx)))
@@ -218,13 +220,13 @@ export default class Commands {
             .child(button(`command-remove-no-${command.id}`, "Keep", cx => { this.confirmDelete = null; cx.notify(); }))
             .child(button(`command-remove-yes-${command.id}`, "Remove command", cx => this.remove(command, cx)))))
           .children(project.runs.filter(record => record.commandId === command.id).slice(-3).reverse().map(runRow))))
-        .when(!project.commands.length, el => el.child(div().p(10).text_color(t.muted).child("Save a test, build, Python or Compose command for this project. Nothing runs until you click Run."))))
-      .when(project.drafts.length > 0, el => el.child(v_flex().max_h(140).flex_none().gap(4).overflow_y_scrollbar().border_t(1).border_color(t.border).pr(16)
+        .when(!project.commands.length, el => el.child(div().p(10).text_color(t.muted).child("Save a test, build, Python or Compose command for this project. Nothing runs until you click Run.")))))
+      .when(project.drafts.length > 0, el => el.child(dialogScroll(v_flex().flex_none().max_h(140), v_flex().max_h(140).flex_none().gap(4).border_t(1).border_color(t.border)
         .child(div().text_size(TYPE.sm).text_color(t.muted).child("Unfinished command forms"))
         .children(project.drafts.map(draft => h_flex().id(`command-draft-${draft.draftId}`).gap(6).items_center()
           .child(div().flex_1().truncate().child(draft.title || "Untitled command"))
           .child(button(`command-restore-${draft.draftId}`, "Restore copy", cx => this.openForm(null, cx, draft)).tooltip("Restore opens a separate copy; its original stays until discarded."))
-          .child(button(`command-discard-${draft.draftId}`, this.confirmDraft === draft.draftId ? "Confirm discard" : "Discard", cx => { if (this.confirmDraft === draft.draftId) this.discardDraft(draft, cx); else { this.confirmDraft = draft.draftId; cx.notify(); } }))))));
+          .child(button(`command-discard-${draft.draftId}`, this.confirmDraft === draft.draftId ? "Confirm discard" : "Discard", cx => { if (this.confirmDraft === draft.draftId) this.discardDraft(draft, cx); else { this.confirmDraft = draft.draftId; cx.notify(); } })))))));
     return v_flex().id("project-commands").size_full().min_h(0).p(14).gap(10).overflow_hidden().bg(t.popover).text_color(t.foreground).text_size(TYPE.md)
       .track_focus(this.handle).on_key_down((event, cx) => { if (event.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } })
       .child(h_flex().gap(8).items_center().child(svg("mods/sessions-plus/commands.svg").size(16).text_color(t.muted)).child(div().flex_1().font_semibold().text_size(TYPE.lg).child("Project commands")))

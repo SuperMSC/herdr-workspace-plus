@@ -1,3 +1,4 @@
+import { dialogScroll } from "./dialog-scroll.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, appHome, machines, exec, pickFiles, pickFolder, closeOverlay, readTextFile, writeTextFile } from "herdr";
@@ -123,7 +124,7 @@ export default class Transfer {
         if (event.key === "escape") { if (!this.busy) closeOverlay(this.p.overlay); cx.stop_propagation(); }
       })
       .child(div().font_semibold().text_size(TYPE.lg).child(action + " file"))
-      .child(v_flex().id("transfer-details").flex_1().min_h(0).gap(8).overflow_y_scrollbar().pr(16)
+      .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("transfer-details").flex_1().min_h(0).gap(8)
         .child(div().text_color(t.dim).child("From · " + from))
         .child(div().child(this.source || "Choose a local file"))
         .child(div().text_color(t.dim).child("To · " + to))
@@ -132,7 +133,7 @@ export default class Transfer {
         .when(this.busy || this.done, el => el
           .child(div().h(5).rounded(3).w_full().bg(t.raised).child(div().h_full().rounded(3).bg(t.accent).w(percent + "%")))
           .child(div().text_size(TYPE.sm).child(summary + (this.progress ? " · " + percent + "% · " + this.progress.total.toLocaleString() + " bytes" : ""))))
-        .when(Boolean(this.error), el => el.child(div().text_color(t.blocked).child(this.error))))
+        .when(Boolean(this.error), el => el.child(div().text_color(t.blocked).child(this.error)))))
       .child(h_flex().flex_none().justify_end().gap(7)
         .when(!this.busy && !this.done, el => el
           .child(button("pick", this.upload ? "Choose file…" : "Choose folder…", cx => this.choose(cx), this.picking))

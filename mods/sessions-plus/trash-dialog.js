@@ -1,3 +1,4 @@
+import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -125,7 +126,7 @@ export default class TrashDialog {
       .when(!trash && Boolean(this.target.message), el => el.child(div().flex_none().text_size(TYPE.sm).text_color(t.muted).child(this.target.message)))
       .when(trash, el => el.child(files))
       .when(!trash, el => el.child(div().flex_1().min_h(0).text_size(TYPE.sm).text_color(t.dim).child(status)))
-      .when(Boolean(this.error), el => el.child(div().flex_none().max_h(54).overflow_y_scrollbar().text_size(TYPE.md).text_color(t.blocked).pr(16).child(this.error)))
+      .when(Boolean(this.error), el => el.child(dialogScroll(v_flex().flex_none().max_h(54), div().flex_none().max_h(54).text_size(TYPE.md).text_color(t.blocked).child(this.error))))
       .child(h_flex().flex_none().gap(8).justify_end()
         .child(button("session-trash-cancel", "Cancel", false, () => { if (!this.busy) closeOverlay(this.p.overlay); }))
         .child(button("session-trash-confirm", label, true, (_event, cx) => this.submit(cx))));

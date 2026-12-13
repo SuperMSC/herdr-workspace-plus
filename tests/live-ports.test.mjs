@@ -318,10 +318,13 @@ test("Ports batches cwd lookup, hides count at zero, opens localhost URL, and en
 
   // Other group is collapsed by default with label "Other · 1", and expands/collapses on click.
   assert.equal(text(find(tree, "ports-group-other")).trim(), "Other · 1");
+  assert.equal(find(tree, "ports-list").attributes.pr, undefined);
+  assert.equal(find(tree, "ports-group-other").attributes.pl, 10);
+  assert.equal(find(tree, "ports-group-other").attributes.pr, 16);
   assert.equal(find(tree, "port-row-103:80"), undefined);
   find(tree, "ports-group-other").events.on_click(null, f.cx);
   tree = f.instance.render();
-  assert(find(tree, "port-row-103:80"));
+  assert.equal(find(tree, "port-row-103:80").attributes.pr, 16);
   // Root-owned port 80 cannot be stopped.
   assert.equal(find(tree, "port-stop-103:80").events.on_click, undefined);
   // Collapse Other back.

@@ -1,3 +1,4 @@
+import { dialogScroll } from "./dialog-scroll.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, closeOverlay, focused, openOverlay, panes, run, spaces, terminals, theme } from "herdr";
@@ -47,11 +48,11 @@ export default class CloseGuard {
         if (event.key === "escape") { cx.stop_propagation(); cancel(); }
       })
       .child(div().font_semibold().truncate().child(valid ? plan.label + "?" : "The target changed. Check it and try again."))
-      .child(v_flex().flex_1().min_h(0).gap(6).overflow_y_scrollbar().pr(12)
+      .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().flex_1().min_h(0).gap(6)
         .children((valid ? plan.busy : []).map(agent => h_flex().gap(8)
           .child(div().text_color(t[agent.status] || t.blocked).child(agent.status))
           .child(div().flex_1().truncate().tooltip(agent.name).child(agent.name))
-          .child(div().text_color(t.dim).child(agent.address)))))
+          .child(div().text_color(t.dim).child(agent.address)))), 16))
       .child(h_flex().justify_end().gap(8).child(button("guard-cancel", "Cancel", t.foreground, cancel))
         .when(Boolean(valid), el => el.child(button("guard-close", this.p.command === "quit" ? "Quit Herdr" : "Close", t.ansi1, () => this.confirm()))));
   }

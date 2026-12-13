@@ -1,3 +1,4 @@
+import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
@@ -96,13 +97,13 @@ export default class Launcher {
       .child(div().font_semibold().text_size(TYPE.lg).child(this.stage === "main" ? "Quick launcher" : this.stage === "spaces" ? "Choose a space" : `Start an agent · ${this.spaceName}`))
       .child(Input.new(this.input).w_full())
       .when(Boolean(this.error), el => el.child(div().text_color(t.blocked).child(this.error)))
-      .child(v_flex().id("launcher-results").flex_1().min_h(0).gap(3).overflow_y_scrollbar().track_scroll(this.scroll).pr(16)
+      .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("launcher-results").flex_1().min_h(0).gap(3).track_scroll(this.scroll)
         .children(rows.map((row, i) => v_flex().id(`launcher-row-${row.id}`).min_h(54).flex_none().p(8).gap(3).rounded(6).bg(i === this.index ? t.selected : t.surface).cursor_pointer().hover(el => el.bg(t.hover))
           .when(Boolean(row.group && row.group !== rows[i - 1]?.group), el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child(row.group)))
           .on_click((_e, cx) => this.activate(row, cx)).child(h_flex().gap(8).child(div().flex_1().truncate().child(row.title))
             .child(div().text_size(TYPE.xs).text_color(t.dim).child(row.kind === "interrupted" ? this.resuming ? "Resuming…" : "Resume" : row.kind)))
           .child(div().truncate().text_size(TYPE.sm).text_color(t.muted).tooltip(row.detail).child(row.detail))))
-        .when(!rows.length, el => el.child(div().p(12).text_color(t.dim).child(this.loading ? "Finding installed agents…" : "No matches"))))
+        .when(!rows.length, el => el.child(div().p(12).text_color(t.dim).child(this.loading ? "Finding installed agents…" : "No matches")))))
       .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child("↑ ↓ Select · Enter Open · Esc Back / Close · Saved commands open for review before Run"));
   }
 }

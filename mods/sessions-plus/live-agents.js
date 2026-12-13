@@ -1,3 +1,4 @@
+import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from './type-scale.js';
 import { div, image, svg } from 'gpui-kit';
 import { h_flex, v_flex, Input, InputState } from 'gpui-base';
@@ -37,7 +38,7 @@ export default class LiveAgents {
       .child(Input.new(this.input).w_full())
       .child(h_flex().flex_wrap().gap(4).children(['all', 'blocked', 'done', 'working', 'idle'].map(status => button('agents-filter-' + status,
         `${status === 'all' ? 'All' : LABEL[status]} · ${status === 'all' ? all.length : all.filter(a => a.status === status).length}`, this.filter === status, cx => { this.filter = status; cx.notify(); }))))
-      .child(v_flex().id('live-agents-list').flex_1().min_h(0).gap(4).overflow_y_scrollbar().pr(16).children(rows.flatMap(row => {
+      .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id('live-agents-list').flex_1().min_h(0).gap(4).children(rows.flatMap(row => {
         const group = row.pinned ? 'Pinned' : LABEL[row.status] || row.status, elements = [];
         if (group !== previous) elements.push(div().pt(7).pb(2).text_size(TYPE.xs).text_color(t.dim).child(group)); previous = group;
         const name = row.title || row.tab_name || row.program?.name || row.address, color = t[row.status] || t.dim;
@@ -56,6 +57,6 @@ export default class LiveAgents {
           .child(div().id('live-agent-pin-' + row.address).size(24).flex_none().flex().items_center().justify_center().rounded(4).tooltip(row.pinned ? 'Unpin agent' : 'Pin agent').hover(s => s.bg(t.selected))
             .on_click((_e, cx) => { cx.stop_propagation(); this.pin(row); }).child(svg(`mods/workspace-chrome/${row.pinned ? 'pin-off' : 'pin'}.svg`).size(13))));
         return elements;
-      })).when(!rows.length, el => el.child(div().p(12).text_color(t.dim).child(all.length ? 'No matching agents.' : 'No running agents report a status yet.'))));
+      })).when(!rows.length, el => el.child(div().p(12).text_color(t.dim).child(all.length ? 'No matching agents.' : 'No running agents report a status yet.')))));
   }
 }

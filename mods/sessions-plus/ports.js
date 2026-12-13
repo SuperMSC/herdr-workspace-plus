@@ -1,3 +1,4 @@
+import { refreshButton } from "./refresh-button.js";
 // Local listening-port discovery in the status bar: a plug badge and count that open a
 // popover grouped by Herdr space / checkout, with Open and confirmed Stop actions.
 import { TYPE } from "./type-scale.js";
@@ -200,7 +201,7 @@ export default class Ports {
         .on_click((_e, cx) => this.stopPort(entry, cx)))
       .child(busy ? "…" : (confirming ? "Confirm" : "Stop"));
 
-    return h_flex().id(`port-row-${key}`).h(30).px(10).gap(6).items_center().hover(el => el.bg(t.hover))
+    return h_flex().id(`port-row-${key}`).h(30).pl(10).pr(16).gap(6).items_center().hover(el => el.bg(t.hover))
       .child(div().w(48).flex_none().font_medium().text_color(t.foreground).child(`:${entry.port}`))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).tooltip(rowTooltip).child(processLabel))
       .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child(pidLabel))
@@ -219,10 +220,7 @@ export default class Ports {
           this.open = false; this.clearConfirm(); cx.notify();
           openOverlay({ mod: "sessions-plus", kind: "dialog", width: 850, height: 680, props: { role: "docker" } });
         })))
-      .child(div().id("ports-refresh").size(24).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
-        .text_color(this.busy ? t.accent : t.muted).hover(el => el.bg(t.hover).text_color(t.foreground)).tooltip("Refresh")
-        .on_click((_e, cx) => this.sample(cx))
-        .child(svg("mods/sessions-plus/refresh.svg").size(13).flex_none().when(this.busy, el => el.spin(850))));
+      .child(refreshButton(t, "ports-refresh", "Refresh live ports", cx => this.sample(cx), { loading: this.busy }));
 
     const errText = this.actionError || this.error;
     const errorBanner = errText
@@ -239,14 +237,14 @@ export default class Ports {
     return v_flex().size_full().min_h(0).text_size(TYPE.sm)
       .child(header)
       .when(Boolean(errorBanner), el => el.child(errorBanner))
-      .child(v_flex().id("ports-list").flex_1().min_h(0).overflow_y_scrollbar().pr(16)
+      .child(v_flex().id("ports-list").flex_1().min_h(0).overflow_y_scrollbar()
         .children(snapshot.groups.map((group, index) => {
           const isOther = group.isOther;
           const expanded = !isOther || this.otherExpanded;
           const groupTitle = isOther
             ? `Other · ${group.items.length}`
             : (hidden ? "Workspace" : group.label);
-          const groupHeader = h_flex().id(`ports-group-${group.id}`).h(26).px(10).gap(6).items_center().bg(t.raised)
+          const groupHeader = h_flex().id(`ports-group-${group.id}`).h(26).pl(10).pr(16).gap(6).items_center().bg(t.raised)
             .when(isOther, el => el.cursor_pointer().hover(h => h.bg(t.hover))
               .on_click((_e, cx) => { this.otherExpanded = !this.otherExpanded; cx.notify(); })
               .child(svg(`mods/sessions-plus/chevron-${expanded ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim)))

@@ -1,3 +1,4 @@
+import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Textarea, TextareaState } from "gpui-base";
@@ -186,12 +187,12 @@ export default class PromptQueue {
     const targetLabel = target => `${PROVIDERS[target.provider] || "Agent"} · ${target.title || target.address}`;
     const draft = this.draft(), drafts = this.read().drafts || [];
     const live = this.targets().filter(target => !this.draftId || draft && referenceMachineMatches(draft, target)), saved = this.draftId ? [] : this.read().queues.filter(saved => !live.some(target => target.key === saved.key));
-    const chooser = v_flex().id("prompt-queue-recipients").flex_1().min_h(0).gap(5).overflow_y_scrollbar().pr(16)
+    const chooser = dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("prompt-queue-recipients").flex_1().min_h(0).gap(5)
       .child(div().font_semibold().child("Live agents"))
       .children(live.map(target => button(`prompt-recipient-${target.address}`, targetLabel(target), cx => this.choose(target, cx))))
       .when(!live.length, el => el.child(div().text_color(t.muted).child("No supported live agents. Start Claude Code, Codex, or agy first.")))
       .when(saved.length > 0, el => el.child(div().pt(9).font_semibold().child("Saved queues · View or clear")))
-      .children(saved.map(saved => button(`prompt-saved-${saved.key}`, `${targetLabel(saved.target)} · ${saved.items.length} instructions`, cx => this.choose(saved.target, cx))));
+      .children(saved.map(saved => button(`prompt-saved-${saved.key}`, `${targetLabel(saved.target)} · ${saved.items.length} instructions`, cx => this.choose(saved.target, cx)))));
     const row = item => v_flex().id(`prompt-item-${item.id}`).gap(6).p(9).rounded(6).bg(t.raised)
       .child(h_flex().gap(6).items_center()
         .child(div().flex_1().text_size(TYPE.xs).text_color(item.status === "uncertain" ? t.blocked : item.status === "sent" ? t.done : t.muted)
@@ -221,8 +222,8 @@ export default class PromptQueue {
         .child(button("prompt-preview-back", "Back", cx => { this.prepared = null; cx.notify(); }, this.busy))
         .child(button("prompt-preview-send", this.busy ? "Sending…" : "Send", cx => this.send(cx), this.busy || !current, true)))
       : v_flex().id("prompt-queue-body").flex_1().min_h(0).gap(9)
-        .child(v_flex().id("prompt-queue-items").flex_1().min_h(0).gap(7).overflow_y_scrollbar().pr(16).children(queue.items.map(row))
-          .when(!queue.items.length, el => el.child(div().p(10).text_color(t.muted).child("No instructions yet. Write one below while the agent works."))))
+        .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("prompt-queue-items").flex_1().min_h(0).gap(7).children(queue.items.map(row))
+          .when(!queue.items.length, el => el.child(div().p(10).text_color(t.muted).child("No instructions yet. Write one below while the agent works.")))))
         .child(div().h(92).flex_none().border_1().border_color(t.border).rounded(6).p(7).child(Textarea.new(this.input).size_full()))
         .child(h_flex().gap(7).items_center()
           .child(div().flex_1().text_size(TYPE.xs).text_color(t.muted).tooltip(this.editId ? "Editing an instruction makes it pending again." : "Saved locally").child(`${queue.items.length}/${QUEUE_LIMITS.items} instructions`))
@@ -249,9 +250,9 @@ export default class PromptQueue {
         .child(div().truncate().text_size(TYPE.xs).text_color(t.muted).tooltip(this.target.cwd).child([this.target.machine || "This computer", this.target.cwd, this.target.sessionId?.slice(0, 8) || this.target.address].filter(Boolean).join(" · ")))
         .when(!current, el => el.child(div().text_size(TYPE.sm).text_color(t.blocked).child("This captured agent is unavailable or its session changed. Choose a live agent to send.")))
         .when(Boolean(current) && current.status === "blocked", el => el.child(button("prompt-open-agent", "Agent needs you · open it", () => run("agent.focus", { terminal: current.address }))))))
-      .when(drafts.length > 0 && !this.draftId, el => el.child(v_flex().flex_none().max_h(120).gap(4).overflow_y_scrollbar().pr(16).children(drafts.map(item => button(`prompt-draft-${item.id}`, item.title, cx => this.openDraft(item.id, cx), this.busy || Boolean(this.prepared))))))
+      .when(drafts.length > 0 && !this.draftId, el => el.child(dialogScroll(v_flex().flex_none().max_h(120), v_flex().flex_none().max_h(120).gap(4).children(drafts.map(item => button(`prompt-draft-${item.id}`, item.title, cx => this.openDraft(item.id, cx), this.busy || Boolean(this.prepared)))))))
       .child(body)
-      .when(Boolean(this.error), el => el.child(div().max_h(65).overflow_y_scrollbar().text_size(TYPE.sm).text_color(t.ansi1).pr(16).child(this.error)));
+      .when(Boolean(this.error), el => el.child(dialogScroll(v_flex().max_h(65), div().max_h(65).text_size(TYPE.sm).text_color(t.ansi1).child(this.error))));
   }
 
   close() { this.input?.release(); }

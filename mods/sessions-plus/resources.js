@@ -1,3 +1,4 @@
+import { refreshButton } from "./refresh-button.js";
 // Herdr's resource use in the status bar, after Orca's resource manager: a memory badge and
 // terminal count that open a panel with CPU and memory for Herdr and each terminal.
 import { TYPE } from "./type-scale.js";
@@ -7,6 +8,14 @@ import { checking, exec, theme, window } from "herdr";
 import {
   PS_ARGS, SAMPLE_EVERY, OPEN_SAMPLE_EVERY, parsePs, usageSnapshot, formatCpu, formatMemory, badgeMemory, pressure, pushSample,
 } from "./perf-model.js";
+
+const ROW_INSET = 8, NAME_INSET = ROW_INSET + 12 + 5, METRIC_INSET = ROW_INSET + 16; // Reserve space for the native scrollbar inside each row.
+
+function metricColumns(cpu, memory) {
+  return h_flex().flex_none().items_center()
+    .child(div().w(46).flex_none().text_right().child(cpu))
+    .child(div().w(64).flex_none().text_right().child(memory));
+}
 
 export default class Resources {
   init(_p, cx) {
@@ -63,21 +72,19 @@ export default class Resources {
   }
 
   metrics(t, cpu, memory, strong = false) {
-    return h_flex().flex_none().items_center().text_color(strong ? t.foreground : t.muted)
-      .child(div().w(46).text_right().child(formatCpu(cpu)))
-      .child(div().w(64).text_right().child(formatMemory(memory)));
+    return metricColumns(formatCpu(cpu), formatMemory(memory)).text_color(strong ? t.foreground : t.muted);
   }
 
   section(t, id, label, count, cpu, memory, rows) {
     const open = !this.folded.has(id);
     return v_flex().flex_none().border_t(1).border_color(t.border)
-      .child(h_flex().id(`resources-${id}`).h(28).px(8).gap(5).items_center().cursor_pointer().hover(el => el.bg(t.hover))
+      .child(h_flex().id(`resources-${id}`).h(28).pl(ROW_INSET).pr(METRIC_INSET).gap(5).items_center().cursor_pointer().hover(el => el.bg(t.hover))
         .on_click((_e, cx) => { open ? this.folded.add(id) : this.folded.delete(id); cx.notify(); })
         .child(svg(`mods/sessions-plus/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim))
         .child(div().flex_1().min_w(0).truncate().font_medium().text_color(t.foreground).child(label))
         .when(count !== null, el => el.child(div().flex_none().text_color(t.dim).child(String(count))))
         .child(this.metrics(t, cpu, memory, true)))
-      .when(open, el => el.children(rows.map(row => h_flex().h(24).pl(25).pr(8).gap(5).items_center()
+      .when(open, el => el.children(rows.map(row => h_flex().h(24).pl(NAME_INSET).pr(METRIC_INSET).gap(5).items_center()
         .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(row.label))
         .when(Boolean(row.note), el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child(row.note)))
         .child(this.metrics(t, row.cpu, row.memory)))));
@@ -88,10 +95,7 @@ export default class Resources {
     const header = h_flex().h(32).flex_none().px(10).gap(7).items_center().border_b(1).border_color(t.border)
       .child(svg("mods/sessions-plus/memory.svg").size(13).flex_none().text_color(t.dim))
       .child(div().flex_1().font_medium().text_color(t.foreground).child("Resources"))
-      .child(div().id("resources-refresh").size(24).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
-        .text_color(this.busy ? t.accent : t.muted).hover(el => el.bg(t.hover).text_color(t.foreground)).tooltip("Refresh")
-        .on_click((_e, cx) => this.sample(cx))
-        .child(svg("mods/sessions-plus/refresh.svg").size(13).flex_none().when(this.busy, el => el.spin(850))));
+      .child(refreshButton(t, "resources-refresh", "Refresh resources", cx => this.sample(cx), { loading: this.busy }));
     if (!s) return v_flex().size_full().child(header).child(div().p(12).text_color(this.error ? t.ansi1 : t.dim).child(this.error || "Reading…"));
     const summary = h_flex().flex_none().px(10).py(8).gap(6).items_center().border_b(1).border_color(t.border)
       .child(div().font_semibold().text_size(TYPE.md).text_color(t.foreground).child(formatCpu(s.cpu)))
@@ -100,8 +104,9 @@ export default class Resources {
       .child(div().text_color(t.dim).child("resident"))
       .child(div().flex_1())
       .child(this.spark(t));
-    const columns = h_flex().h(22).flex_none().px(8).gap(5).items_center().bg(t.raised).text_size(TYPE.xs).text_color(t.dim)
-      .child(div().flex_1().pl(18).child("NAME")).child(div().w(46).text_right().child("CPU")).child(div().w(64).text_right().child("MEMORY"));
+    const columns = h_flex().id("resources-columns").h(22).flex_none().pl(NAME_INSET).pr(METRIC_INSET)
+      .gap(5).items_center().bg(t.raised).text_size(TYPE.xs).text_color(t.dim)
+      .child(div().flex_1().min_w(0).child("NAME")).child(metricColumns("CPU", "MEMORY"));
     const herdr = [
       { label: "App", note: s.app.count > 1 ? `×${s.app.count}` : "", cpu: s.app.cpu, memory: s.app.memory },
       { label: "herdr-core", note: s.core.count > 1 ? `×${s.core.count}` : "", cpu: s.core.cpu, memory: s.core.memory },
@@ -109,7 +114,7 @@ export default class Resources {
     const terminals = s.terminals.map(row => ({ label: row.label, note: row.processes > 1 ? `×${row.processes}` : "", cpu: row.cpu, memory: row.memory }));
     return v_flex().size_full().min_h(0).text_size(TYPE.sm)
       .child(header).child(summary).child(columns)
-      .child(v_flex().id("resources-list").flex_1().min_h(0).overflow_y_scrollbar().pr(16)
+      .child(v_flex().id("resources-list").flex_1().min_h(0).overflow_y_scrollbar()
         .child(this.section(t, "herdr", "Herdr", null, s.herdr.cpu, s.herdr.memory, herdr))
         .child(this.section(t, "terminals", "Terminals", s.terminals.length, s.terminalCpu, s.terminalMemory, terminals)))
       .child(div().flex_none().px(10).py(6).border_t(1).border_color(t.border).text_size(TYPE.xs).text_color(t.dim)

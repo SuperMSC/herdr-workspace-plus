@@ -1,3 +1,4 @@
+import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
@@ -136,15 +137,15 @@ export default class Review {
         .child(action("review-regenerate", "Regenerate", (_event, cx) => this.regenerate(cx), locked || this.busy)))
       .when(Boolean(state.messageStale), el => el.child(div().flex_none().text_color(t.blocked).child("Comments changed. Your edited message is kept; regenerate it or explicitly keep it before sending.")))
       .child(div().flex_none().truncate().text_color(t.dim).tooltip(this.context.root).child(this.context.root))
-      .child(div().id("review-comments").max_h(160).overflow_y_scrollbar().pr(16).children(comments.map(comment => h_flex().id(`review-note-${comment.id}`).gap(6).py(4).items_center()
+      .child(dialogScroll(v_flex().max_h(160), div().id("review-comments").max_h(160).children(comments.map(comment => h_flex().id(`review-note-${comment.id}`).gap(6).py(4).items_center()
         .child(v_flex().flex_1().min_w(0).gap(2).child(div().truncate().child(commentLabel(comment)))
           .child(div().truncate().text_color(t.muted).child(comment.text))
           .when(this.versions[reviewFileKey(comment.file)] !== comment.version, el => el.child(div().text_color(t.blocked).text_size(TYPE.xs).child("Outdated / source not verified · original lines are retained"))))
         .child(action(`review-edit-${comment.id}`, "Edit", () => this.edit(comment), locked || this.busy))
-        .child(action(`review-remove-${comment.id}`, "Remove", (_event, cx) => this.remove(comment.id, cx), locked || this.busy)))))
+        .child(action(`review-remove-${comment.id}`, "Remove", (_event, cx) => this.remove(comment.id, cx), locked || this.busy))))))
       .child(div().flex_1().min_h(100).border_1().border_color(t.border).rounded(6).child(Editor.new(this.editor).size_full()))
       .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child(locked ? state.delivery.status === "sent" ? `Sent to ${state.delivery.address}. Draft retained.` : `Delivery ${state.delivery.status}. Draft retained; automatic resend is disabled.` : this.checking ? "Verifying original source versions…" : "Choose the receiving agent, check this message, then send once. Original code stays attached to outdated comments."))
-      .child(div().id("review-targets").max_h(100).overflow_y_scrollbar().pr(16).children(targets.map(target => div().id(`review-target-${target.address}`).px(8).py(5).rounded(5).truncate().bg(target.identity === selected?.identity ? t.selected : t.background).when(!locked && !this.busy, el => el.cursor_pointer().hover(row => row.bg(t.hover))).on_click((_event, cx) => { if (!locked && !this.busy) { this.selected = { ...target }; cx.notify(); } }).child(`${target.identity === selected?.identity ? "●" : "○"} ${target.title} · ${target.space} · ${target.address} · ${target.status}`))))
+      .child(dialogScroll(v_flex().max_h(100), div().id("review-targets").max_h(100).children(targets.map(target => div().id(`review-target-${target.address}`).px(8).py(5).rounded(5).truncate().bg(target.identity === selected?.identity ? t.selected : t.background).when(!locked && !this.busy, el => el.cursor_pointer().hover(row => row.bg(t.hover))).on_click((_event, cx) => { if (!locked && !this.busy) { this.selected = { ...target }; cx.notify(); } }).child(`${target.identity === selected?.identity ? "●" : "○"} ${target.title} · ${target.space} · ${target.address} · ${target.status}`)))))
       .when(!targets.length, el => el.child(div().text_color(t.dim).child("No live agent on this machine. Copy the review instead.")))
       .when(Boolean(this.error), el => el.child(div().text_color(t.ansi1).child(this.error)))
       .child(h_flex().flex_none().gap(8).justify_end()

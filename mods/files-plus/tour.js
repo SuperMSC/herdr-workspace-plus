@@ -1,3 +1,4 @@
+import { dialogScroll } from "./dialog-scroll.js";
 // Code Tour (Tourist) dialog: on-demand AI guided walkthrough of branch, commit, or PR diffs.
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
@@ -389,7 +390,7 @@ export default class TourDialog {
     const activeStop = this.selectedStop();
     const viewedCount = stops.filter(stop => this.viewed.has(stop.id)).length;
 
-    const sidebar = v_flex().id("tour-stop-list").min_h(0).gap(4).overflow_y_scrollbar().pr(16)
+    const sidebar = dialogScroll(v_flex().min_h(0), v_flex().id("tour-stop-list").min_h(0).gap(4)
       .child(div().px(4).pb(4).text_size(TYPE.xs).text_color(t.dim).child(stops.length ? `${viewedCount} / ${stops.length} viewed` : "No stops yet"))
       .children(stops.map((stop, idx) => {
         const isViewed = this.viewed.has(stop.id);
@@ -407,7 +408,7 @@ export default class TourDialog {
               .child(masked ? `Stop ${idx + 1} (hidden)` : `${idx + 1}. ${stop.title}`))
             .child(div().text_size(TYPE.xs).text_color(t.dim).truncate()
               .child(masked ? "path hidden" : `${stop.path}:${stop.line}${stop.endLine ? `–${stop.endLine}` : ""}`)));
-      }));
+      })), this.width >= 680 ? 0 : 14);
 
     let detail;
     if (activeStop) {
@@ -423,7 +424,7 @@ export default class TourDialog {
           .child(btn("tour-next", "Next", cx => this.stepStop(1, cx), { disabled: stops.length <= 1 }))
           .child(btn("tour-toggle-viewed", isViewed ? "Viewed ✓" : "Mark viewed", cx => this.toggleViewed(activeStop.id, cx), { active: isViewed }))
           .child(btn("tour-open", "Open", cx => this.openStop(activeStop, cx), { primary: true, disabled: masked, tooltip: masked ? "Hidden in Screenshot mode" : `Open ${activeStop.path} at line ${activeStop.line}` })))
-        .child(v_flex().id("tour-detail-scroll").flex_1().min_h(0).gap(8).overflow_y_scrollbar().pr(16)
+        .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("tour-detail-scroll").flex_1().min_h(0).gap(8)
           .child(v_flex().p(9).gap(4).rounded(5).bg(t.surface).border_1().border_color(t.border)
             .child(div().text_size(TYPE.xs).font_semibold().text_color(t.muted).child("Why this stop matters"))
             .child(div().text_size(TYPE.md).child(masked ? "Explanation hidden in Screenshot mode." : activeStop.why)))
@@ -437,7 +438,7 @@ export default class TourDialog {
             .child(div().text_size(TYPE.xs).font_semibold().text_color(t.muted).child("Follow-up answers"))
             .children(stopAnswers.map((item, idx) => v_flex().id(`tour-answer-${idx}`).p(8).gap(4).rounded(5).bg(t.raised)
               .child(div().text_size(TYPE.xs).font_semibold().text_color(t.accent).child(masked ? "Question hidden" : `Q: ${item.question}`))
-              .child(div().text_size(TYPE.sm).child(masked ? "Answer hidden in Screenshot mode." : item.answer)))))))
+              .child(div().text_size(TYPE.sm).child(masked ? "Answer hidden in Screenshot mode." : item.answer))))))))
         .child(h_flex().flex_none().gap(6).items_center()
           .child(div().id("tour-ask-box").flex_1().min_w(0).h(28).px(8).flex().items_center().rounded(5).border_1()
             .border_color(this.typing ? t.accent : t.border).bg(t.surface).cursor_text()

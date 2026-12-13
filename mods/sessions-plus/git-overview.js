@@ -1,3 +1,5 @@
+import { dialogScroll } from "./dialog-scroll.js";
+import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
@@ -64,7 +66,7 @@ export default class GitOverview {
       .child(h_flex().items_center().gap(6).child(div().flex_1().text_size(TYPE.lg).font_semibold().child("Git overview"))
         .child(button("overview-mode", this.worktrees ? "← Repositories" : "Worktrees", cx => this.toggleMode(cx), this.loading))
         .child(button("overview-add", "Add folder", cx => this.add(cx), this.loading || this.roots.length >= 12))
-        .child(button("overview-refresh", this.loading ? "Scanning…" : "Refresh", cx => this.refresh(cx), this.loading)))
+        .child(refreshButton(t, "overview-refresh", "Refresh Git overview", cx => this.refresh(cx), { loading: this.loading })))
       .child(h_flex().flex_none().flex_wrap().gap(4).children(this.roots.map(path => button(`overview-root-${path}`, `${path}  ×`, cx => this.remove(path, cx), this.loading).tooltip("Remove this scan folder"))))
       .child(Input.new(this.input).w_full())
       .child(h_flex().gap(8).items_center().child(this.worktrees
@@ -74,14 +76,14 @@ export default class GitOverview {
       .when(Boolean(this.error), el => el.child(div().text_color(t.blocked).child(this.error)))
       .when(this.limited, el => el.child(div().text_color(t.working).child("Partial scan · narrow the folders to include more repositories.")))
       .when(Boolean(this.warnings.length), el => el.child(div().text_size(TYPE.sm).text_color(t.working).child(this.warnings.join("\n"))))
-      .child(v_flex().id("overview-repos").flex_1().min_h(0).gap(7).overflow_y_scrollbar().pr(16).children(rows.map(row => v_flex().id(`overview-repo-${row.path}`).flex_none().p(10).gap(5).rounded(6).bg(t.raised)
+      .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("overview-repos").flex_1().min_h(0).gap(7).children(rows.map(row => v_flex().id(`overview-repo-${row.path}`).flex_none().p(10).gap(5).rounded(6).bg(t.raised)
         .child(h_flex().gap(8).items_center().child(div().flex_1().truncate().font_semibold().child(row.path.split("/").pop() || row.path))
           .child(div().text_color(t.muted).child(row.branch || "—")).child(button(`overview-open-${row.path}`, "Open", () => this.open(row), Boolean(row.error))))
         .child(div().text_size(TYPE.sm).text_color(t.dim).truncate().tooltip(row.path).child(row.path))
         .when(this.worktrees, el => el.child(div().text_size(TYPE.sm).text_color(row.orphan ? t.working : t.muted)
           .tooltip("Repository: " + row.repository + "\n" + row.usage).child(row.usage)))
         .child(div().text_size(TYPE.sm).text_color(row.error || row.conflicts ? t.blocked : t.muted).child(repositorySummary(row)))))
-        .when(!rows.length && !this.loading, el => el.child(div().p(12).text_color(t.dim).child(!this.roots.length ? "Add a project folder to scan." : this.worktrees ? "No matching worktrees." : this.attention && this.rows.length ? "No repositories need attention." : "No matching repositories found."))))
+        .when(!rows.length && !this.loading, el => el.child(div().p(12).text_color(t.dim).child(!this.roots.length ? "Add a project folder to scan." : this.worktrees ? "No matching worktrees." : this.attention && this.rows.length ? "No repositories need attention." : "No matching repositories found.")))))
       .child(div().text_size(TYPE.xs).text_color(t.dim).child(this.worktrees ? "Size includes .git · Last change estimated from Git metadata, folder and up to 100 dirty paths · Agent idle from Herdr" : "Local folders · depth 4 · up to 150 repositories · ahead/behind use local refs · no automatic fetch"));
   }
 }

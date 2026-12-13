@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { uiFunction } from './helpers/ui-function.mjs';
+import { containerGroups } from '../mods/sessions-plus/docker-model.js';
 import * as launcherModel from '../mods/sessions-plus/launcher-model.js';
+import { dialogScroll } from '../mods/sessions-plus/dialog-scroll.js';
+import * as perf from '../mods/sessions-plus/perf-model.js';
 import * as overviewModel from '../mods/sessions-plus/git-overview-model.js';
 import { COMMANDS_KEY } from '../mods/sessions-plus/commands-model.js';
 import { PRESETS_KEY, presetState } from '../mods/sessions-plus/presets-model.js';
@@ -21,7 +24,7 @@ function element() {
 const nodes = tree => typeof tree !== 'object' || !tree ? [] : [tree, ...tree.childNodes.flatMap(nodes)];
 const find = (tree, id) => nodes(tree).find(n => n.attrs.id === id);
 function load(path, deps) {
-  const source = readFileSync(new URL('../mods/' + path + '.js', import.meta.url), 'utf8').replace(/^import .*;\n/gm, '').replace('export default class', 'return class');
+  const source = readFileSync(new URL('../mods/' + path + '.js', import.meta.url), 'utf8').replace(/^import [\s\S]*?;\n/gm, '').replace('export default class', 'return class');
   return uiFunction(...Object.keys(deps), source)(...Object.values(deps));
 }
 function fixture() {
@@ -38,6 +41,114 @@ function fixture() {
     localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) }, layout: () => ({ id: 'sidebar', size: { px: 44 }, hidden: true }) };
   return { calls, state, stored, cx, deps, inputs, async settle() { while (tasks.length) await Promise.all(tasks.splice(0)); } };
 }
+
+test('Docker keeps every container reachable and uses independent refresh icons for the list and logs', () => {
+  const { deps, cx } = fixture(), calls = [];
+  const Docker = load('sessions-plus/docker', { ...deps, containerGroups, Editor: { new: element } });
+  const view = new Docker();
+  view.rows = Array.from({ length: 7 }, (_, i) => ({
+    id: String(i), name: 'service-' + i, status: 'running', project: i < 2 ? 'database' : 'gts', ports: []
+  }));
+  view.stats = new Map();
+  view.query = { value: () => '' };
+  view.refresh = () => calls.push('refresh');
+  view.details = (row, logs) => calls.push([row.id, logs]);
+  const tree = view.render(), refresh = find(tree, 'docker-refresh');
+  assert.equal(nodes(find(tree, 'docker-list')).filter(n => n.attrs.id?.startsWith('docker-row-')).length, 7);
+  const list = find(tree, 'docker-list');
+  const frame = nodes(tree).find(node => node.childNodes.includes(list));
+  assert.equal(tree.attrs.p + frame.attrs.mr, 0);
+  assert.equal(list.attrs.mr, undefined);
+  assert.equal(list.attrs.pr, 16);
+  assert.equal(refresh.attrs.size, 24);
+  assert.equal(refresh.attrs.accessibility_label, 'Refresh containers');
+  assert.equal(find(tree, 'docker-refresh-icon').attrs.size, 14);
+  assert.equal(refresh.childNodes.some(child => typeof child === 'string'), false);
+  refresh.events.on_click({}, cx);
+  view.loading = true;
+  assert.equal(find(view.render(), 'docker-refresh-icon').attrs.spin, 850);
+  find(view.render(), 'docker-refresh').events.on_click({}, cx);
+  view.loading = false; view.busy = true;
+  find(view.render(), 'docker-refresh').events.on_click({}, cx);
+  view.busy = false; view.row = view.rows[1]; view.logs = true;
+  find(view.render(), 'docker-reload').events.on_click({}, cx);
+  view.loadingLogs = true;
+  const reading = view.render();
+  assert.equal(find(reading, 'docker-reload-icon').attrs.spin, 850);
+  assert.equal(find(reading, 'docker-refresh-icon').attrs.spin, undefined);
+  find(reading, 'docker-reload').events.on_click({}, cx);
+  const actions = tree => find(tree, 'docker-detail-header').childNodes.slice(1).map(n => n.attrs.id);
+  assert.deepEqual(actions(reading), ['docker-draft', 'docker-reload', 'docker-hide']);
+  const close = find(reading, 'docker-hide');
+  assert.equal(close.attrs.size, find(reading, 'docker-reload').attrs.size);
+  assert.equal(close.attrs.accessibility_label, 'Close logs');
+  assert.equal(close.childNodes[0].attrs.size, 14);
+  view.generation = 1;
+  close.events.on_click({}, cx);
+  assert.equal(view.row, null);
+  assert.equal(view.generation, 2);
+  view.logs = false; view.row = { ...view.rows[1], mounts: [] };
+  const inspect = view.render();
+  assert.deepEqual(actions(inspect), ['docker-hide']);
+  find(inspect, 'docker-hide').events.on_click({}, cx);
+  assert.equal(view.row, null);
+  assert.deepEqual(calls, ['refresh', ['1', true]]);
+});
+
+test('Files and Sessions use the same refresh control and SVG in their private mod directories', () => {
+  for (const file of ['refresh-button.js', 'refresh.svg']) {
+    const read = mod => readFileSync(new URL('../mods/' + mod + '/' + file, import.meta.url), 'utf8');
+    assert.equal(read('files-plus').replaceAll('mods/files-plus/', 'mods/sessions-plus/'), read('sessions-plus'));
+  }
+});
+
+test('dialog lists offset only their own outer padding and keep one gutter in split views', () => {
+  const read = mod => readFileSync(new URL('../mods/' + mod + '/dialog-scroll.js', import.meta.url), 'utf8');
+  assert.equal(read('sessions-plus'), read('files-plus'));
+  for (const inset of [0, 14, 16]) {
+    const list = element(), frame = dialogScroll(element(), list, inset);
+    assert.equal(frame.attrs.mr + inset, 0);
+    assert.equal(frame.childNodes[0], list);
+    assert.equal(frame.attrs.pr, undefined);
+    assert.equal(list.attrs.mr, undefined);
+    assert.equal(list.attrs.pr, 16);
+    assert(Object.hasOwn(list.attrs, 'overflow_y_scrollbar'));
+  }
+});
+
+test('resource headings use the same right edges as group and process values, including the scrollbar gutter', () => {
+  const f = fixture(), Resources = load('sessions-plus/resources', { ...f.deps, ...perf });
+  const view = new Resources(), process = { count: 1, memory: 123456789, cpu: 20 };
+  view.folded = new Set(); view.history = [];
+  view.snapshot = { ...process, app: process, core: process, herdr: process, terminalCpu: 20, terminalMemory: process.memory,
+    terminals: [{ ...process, processes: 3, label: 'Worker' }] };
+  const panel = view.panel({}), header = find(panel, 'resources-columns'), list = find(panel, 'resources-list');
+  assert.equal(list.attrs.pr, undefined);
+  assert.equal(header.attrs.pr, 24);
+  const edges = row => {
+    const pair = row.childNodes.at(-1), [cpu, memory] = pair.childNodes;
+    const right = row.attrs.pr;
+    assert(Object.hasOwn(cpu.attrs, 'text_right') && Object.hasOwn(memory.attrs, 'text_right'));
+    return [right + memory.attrs.w + (pair.attrs.gap || 0), right];
+  };
+  for (const group of list.childNodes) for (const row of group.childNodes) {
+    assert.deepEqual(edges(row), edges(header));
+    if (row.attrs.h === 24) assert.equal(row.attrs.pl, header.attrs.pl);
+  }
+});
+
+test('launcher reserves one scrollbar gutter without adding outer right padding', () => {
+  const f = fixture(), Launcher = load('sessions-plus/launcher', f.deps), view = new Launcher();
+  view.init({ overlay: 'launcher' }, f.cx);
+  const tree = view.render(), list = find(tree, 'launcher-results');
+  const frame = nodes(tree).find(node => node.childNodes.includes(list));
+  assert.equal(tree.attrs.p + frame.attrs.mr, 0);
+  assert.equal(list.attrs.mr, undefined);
+  assert.equal(tree.attrs.p, 14);
+  assert.equal(list.attrs.pr, 16);
+  assert.equal(list.attrs.track_scroll, view.scroll);
+  assert(Object.hasOwn(list.attrs, 'overflow_y_scrollbar'));
+});
 
 test('launcher opens a captured command for review, never runs it, and rejects stale selections', () => {
   const f = fixture(); f.stored.set(COMMANDS_KEY, { projects: [{ key: 'p', context: { root: '/other', on: 'remote' }, commands: [{ id: 'c', title: 'Build', cwd: '/other', argv: ['make'], version: 1 }], runs: [] }] });

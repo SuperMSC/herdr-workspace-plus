@@ -1,3 +1,4 @@
+import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -37,8 +38,8 @@ export default class WorkspaceTools {
           .tooltip("Toggle naming eligible tabs from their session titles.").cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.open("auto-titles"))
           .child(`Auto tab titles · ${shared(AUTO_TITLES_ENABLED) === false ? "Off" : "On"}`)))
       .child(div().flex_none().text_color(t.muted).child("Timeline and Images are in each session’s ⋯ menu."))
-      .child(v_flex().flex_1().min_h(0).gap(9).overflow_y_scrollbar().pr(16).children(rows.map(([id, name, detail, disabled]) => v_flex().id("tool-" + id).flex_none().p(11).gap(4).rounded(7).border_1().border_color(t.border)
+      .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().flex_1().min_h(0).gap(9).children(rows.map(([id, name, detail, disabled]) => v_flex().id("tool-" + id).flex_none().p(11).gap(4).rounded(7).border_1().border_color(t.border)
         .text_color(disabled ? t.dim : t.foreground).when(!disabled, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.open(id)))
-        .child(div().font_semibold().child(name)).child(div().text_size(TYPE.sm).text_color(t.muted).child(disabled ? "Focus a live terminal before opening Tools." : detail)))));
+        .child(div().font_semibold().child(name)).child(div().text_size(TYPE.sm).text_color(t.muted).child(disabled ? "Focus a live terminal before opening Tools." : detail))))));
   }
 }

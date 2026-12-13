@@ -1,3 +1,5 @@
+import { dialogScroll } from "./dialog-scroll.js";
+import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState } from "gpui-base";
@@ -205,13 +207,13 @@ export default class Notes {
     const list = v_flex().id("notes-list").flex_1().min_h(0).gap(7)
       .child(Input.new(this.query).w_full().h(32).flex_none())
       .child(h_flex().flex_none().gap(7).items_center().child(button("notes-show-archived", this.showArchived ? "Hide archived" : "Show archived", cx => { this.showArchived = !this.showArchived; cx.notify(); })).child(div().text_size(TYPE.xs).text_color(t.muted).child(`${this.store.notes.length}/${NOTES_LIMITS.notes} saved contexts`)))
-      .child(v_flex().id("notes-results").flex_1().min_h(0).gap(5).overflow_y_scrollbar().pr(16)
+      .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("notes-results").flex_1().min_h(0).gap(5)
         .children(notes.map(note => div().id("notes-entry-" + note.key).p(9).rounded(6).bg(t.raised).cursor_pointer().hover(row => row.bg(t.hover)).on_click((_event, cx) => this.choose(note.scope, cx))
           .child(div().font_semibold().truncate().child(`${note.archived ? "Archived · " : ""}${note.title}`))
           .child(div().text_size(TYPE.xs).text_color(t.muted).truncate().tooltip(note.scope.folder).child(`${note.scope.type} · ${note.scope.label}${note.scope.on ? " · " + note.scope.on : ""}`))
           .child(div().text_size(TYPE.sm).text_color(t.muted).truncate().child(note.body.slice(0, 240).replace(/\s+/g, " ").slice(0, 110)))))
         .children(unsaved.map(draft => button(`notes-unsaved-${draft.owner}-${draft.scope.key}`, `Recovery draft · ${draft.title}`, cx => this.choose(draft.scope, cx))))
-        .when(!notes.length && !unsaved.length, el => el.child(div().p(12).text_color(t.muted).child("No saved notes match this search."))));
+        .when(!notes.length && !unsaved.length, el => el.child(div().p(12).text_color(t.muted).child("No saved notes match this search.")))));
     const editor = v_flex().id("notes-editor").flex_1().min_h(0).gap(8)
       .child(Input.new(this.title).w_full().h(32).flex_none().disabled(this.loading))
       .when(Boolean(this.note?.archived), el => el.child(div().text_size(TYPE.sm).text_color(t.muted).child("Archived note · still saved and searchable")))
@@ -219,8 +221,8 @@ export default class Notes {
         .child(div().flex_1().text_size(TYPE.xs).text_color(t.blocked).child("An unsaved draft is available from a closed or another view."))
         .child(button(`notes-recover-${draft.owner}`, "Restore draft", cx => this.restoreDraft(draft, cx), busy))))
       .child(div().flex_1().min_h(100).border_1().border_color(t.border).rounded(6).child(Editor.new(this.editor).size_full()))
-      .when(this.showVersions && Boolean(this.note?.versions.length), el => el.child(v_flex().max_h(120).overflow_y_scrollbar().flex_none().gap(4).pr(16)
-        .children(this.note.versions.map(version => button(`notes-version-${version.revision}`, `Restore saved version ${version.revision} · ${new Date(version.updated).toLocaleString()}`, cx => this.restoreVersion(version, cx), busy || this.conflict)))))
+      .when(this.showVersions && Boolean(this.note?.versions.length), el => el.child(dialogScroll(v_flex().flex_none().max_h(120), v_flex().max_h(120).flex_none().gap(4)
+        .children(this.note.versions.map(version => button(`notes-version-${version.revision}`, `Restore saved version ${version.revision} · ${new Date(version.updated).toLocaleString()}`, cx => this.restoreVersion(version, cx), busy || this.conflict))))))
       .child(h_flex().flex_none().gap(6).flex_wrap()
         .child(button("notes-save", this.saving ? "Saving…" : "Save", cx => this.save(cx), busy))
         .child(button("notes-copy", "Copy text", cx => cx.write_to_clipboard(this.fields().body)))
@@ -238,12 +240,14 @@ export default class Notes {
         else if (event.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); }
       })
       .child(h_flex().gap(7).flex_none().items_center().child(div().flex_1().font_semibold().text_size(TYPE.lg).child("Notes"))
-        .child(button("notes-refresh", "Refresh", cx => this.refresh(cx), busy).tooltip("Saved on this computer. Closing a tab keeps its notes. The last three saved versions are retained.")))
+        .child(refreshButton(t, "notes-refresh", "Refresh notes", cx => this.refresh(cx), {
+          loading: this.loading, disabled: this.saving, hint: "Saved on this computer. Closing a tab keeps its notes. The last three saved versions are retained."
+        })))
       .child(h_flex().gap(6).flex_none().flex_wrap()
         .children(this.contexts.map(scope => button("notes-context-" + scope.type, scope.type === "project" ? "Project" : scope.type === "session" ? "Session" : "Global", cx => this.choose(scope, cx), this.saving, !this.showAll && this.scope.key === scope.key)))
         .child(button("notes-all", "All notes", cx => this.all(cx), this.saving, this.showAll)))
       .child(div().flex_none().text_size(TYPE.xs).text_color(t.muted).truncate().tooltip(this.scope.folder || this.scope.label).child(`${this.scope.type} · ${this.scope.label}${this.scope.on ? " · " + this.scope.on : ""}`))
       .child(this.loading ? div().flex_1().p(12).text_color(t.muted).child("Loading saved notes…") : this.loadFailed ? div().flex_1().p(12).text_color(t.muted).child("Saved notes could not be opened. Existing notes and recovery drafts were left unchanged. Use Refresh to try again.") : this.showAll ? list : editor)
-      .when(Boolean(this.error || recoveryError), el => el.child(div().flex_none().max_h(75).overflow_y_scrollbar().text_size(TYPE.sm).text_color(t.ansi1).pr(16).child(this.error || recoveryError)));
+      .when(Boolean(this.error || recoveryError), el => el.child(dialogScroll(v_flex().flex_none().max_h(75), div().flex_none().max_h(75).text_size(TYPE.sm).text_color(t.ansi1).child(this.error || recoveryError))));
   }
 }

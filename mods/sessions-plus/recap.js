@@ -1,3 +1,4 @@
+import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
@@ -321,7 +322,7 @@ export default class Recap {
           .tooltip(this.loading ? "Refreshing terminal output…" : "Refresh terminal output")
           .on_click((_e, innerCx) => { innerCx?.stop_propagation?.(); this.refreshSnippets(innerCx || cx); })
           .child(svg("mods/sessions-plus/refresh.svg").size(14).flex_none().when(this.loading, el => el.spin(850)))))
-      .child(v_flex().id("recap-list").flex_1().min_h(0).gap(6).overflow_y_scrollbar().track_scroll(this.scroll).pr(16)
+      .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("recap-list").flex_1().min_h(0).gap(6).track_scroll(this.scroll)
         .children(groups.flatMap(group => [
           h_flex().id(`recap-group-${group.status}`).pt(6).pb(2).gap(6).items_center().flex_none()
             .child(div().text_size(TYPE.xs).font_medium().text_color(group.status === "blocked" ? (t.blocked || t.foreground) : t.dim).child(group.label))
@@ -330,7 +331,7 @@ export default class Recap {
         ]))
         .when(!items.length, el => el.child(
           div().id("recap-empty").p(12).text_color(t.dim).child("No running agents across spaces.")
-        )))
+        ))))
       .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child("↑ ↓ Select · Enter Focus · Esc Close"));
   }
 }

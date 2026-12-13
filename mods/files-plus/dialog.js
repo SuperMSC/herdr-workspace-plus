@@ -1,3 +1,4 @@
+import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
@@ -101,7 +102,7 @@ export default class Dialog {
       .child(target)
       .when(!trash && !this.immediate, el => el.child(h_flex().h(36).px(10).flex_none().items_center().rounded(8).border_1()
         .border_color(t.input).bg(t.background).child(Input.new(this.input).w_full().h_full().text_color(t.foreground))))
-      .child(div().flex_1().min_h(0).overflow_y_scrollbar().text_size(TYPE.md).text_color(t.blocked).pr(16).child(this.error || ""))
+      .child(dialogScroll(v_flex().flex_1().min_h(0), div().flex_1().min_h(0).text_size(TYPE.md).text_color(t.blocked).child(this.error || "")))
       .child(h_flex().flex_none().justify_end().gap(8)
         .when(!this.immediate, el => el.child(button("files-plus-cancel", "Cancel", false, () => { if (!this.busy) closeOverlay(this.p.overlay); })))
         .child(button("files-plus-confirm", label, true, (_event, cx) => this.submit(cx))));

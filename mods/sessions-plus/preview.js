@@ -1,3 +1,5 @@
+import { dialogScroll } from "./dialog-scroll.js";
+import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, TextView, TextareaState, Textarea } from "gpui-base";
@@ -178,9 +180,9 @@ export default class Preview {
   renderAnswer(t) {
     const entry = this.entry;
     const page = this.section || 0;
-    const panel = v_flex().id("answer-view-" + (entry?.id || "empty") + "-" + page).min_w(0).min_h(0).flex_1().gap(8).overflow_y_scrollbar().pr(16);
+    const panel = v_flex().id("answer-view-" + (entry?.id || "empty") + "-" + page).min_w(0).min_h(0).flex_1().gap(8);
     if (this.pending && this.index === 0) panel.child(detail("Latest user message")).child(div().child(this.pending));
-    if (!entry) return panel.child(detail(this.loading ? "Reading session…" : "No visible reply on this page."));
+    if (!entry) return dialogScroll(v_flex().flex_1().min_h(0), panel.child(detail(this.loading ? "Reading session…" : "No visible reply on this page.")));
     if (entry.question) panel.child(div().id("answer-question").cursor_pointer().p(8).rounded(5).bg(t.raised)
       .on_click((_event, cx) => { this.showQuestion = !this.showQuestion; cx.notify(); })
       .child(div().when(!this.showQuestion, el => el.truncate()).child((this.showQuestion ? "▾ " : "▸ ") + entry.question)));
@@ -195,7 +197,8 @@ export default class Preview {
       cx.notify();
     });
     panel.child(view);
-    if (this.sections.length === 1) return panel;
+    const content = dialogScroll(v_flex().flex_1().min_h(0), panel);
+    if (this.sections.length === 1) return content;
     const move = (delta, cx) => {
       this.selectSection(page + delta);
       cx.notify();
@@ -204,12 +207,12 @@ export default class Preview {
       .child(row().child(button("prev-section", "Previous section", cx => move(-1, cx), page === 0))
         .child(detail((page + 1) + " / " + this.sections.length))
         .child(button("next-section", "Next section", cx => move(1, cx), page === this.sections.length - 1)))
-      .child(panel);
+      .child(content);
   }
 
   renderParts(t) {
     const items = this.parts[this.tab] || [];
-    return v_flex().id("answer-items-" + this.tab).flex_1().min_h(0).gap(8).overflow_y_scrollbar().pr(16)
+    return dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("answer-items-" + this.tab).flex_1().min_h(0).gap(8)
       .when(this.entry.partsLimited, el => el.child(detail("Extracts are limited to 500 items or 512 KiB per category. The Answer tab has the full source.")))
       .when(!items.length, el => el.child(detail("No matching items in this answer.")))
       .children(items.slice(0, this.count).map((value, i) => v_flex().flex_none().min_w(0).p(9).gap(6).rounded(6).bg(t.surface)
@@ -217,26 +220,27 @@ export default class Preview {
           .child(button("annotate-" + i, "Annotate", cx => this.annotate(value, cx), this.notes.length >= MAX_QUOTES))
           .child(button("queue-" + i, "Pending prompts…", cx => this.queue(value, cx))))
         .child(div().child(value.length > 12000 ? value.slice(0, 12000) + "\n… Long excerpt · copy for full text" : value))))
-      .when(items.length > this.count, el => el.child(button("more", "Show more", cx => { this.count += 30; cx.notify(); })));
+      .when(items.length > this.count, el => el.child(button("more", "Show more", cx => { this.count += 30; cx.notify(); }))));
   }
 
   renderNotes(t) {
-    const panel = v_flex().id("answer-notes-" + this.tab).flex_1().min_h(0).gap(8).overflow_y_scrollbar().pr(16);
-    if (this.tab === "Review") return panel.child(div().child(this.reply));
-    return panel.children(this.notes.map(item => v_flex().id("quote-" + item.id).min_w(0).flex_none().gap(6).p(9).rounded(6).bg(t.surface)
+    const panel = v_flex().id("answer-notes-" + this.tab).flex_1().min_h(0).gap(8);
+    if (this.tab === "Review") return dialogScroll(v_flex().flex_1().min_h(0), panel.child(div().child(this.reply)));
+    panel.children(this.notes.map(item => v_flex().id("quote-" + item.id).min_w(0).flex_none().gap(6).p(9).rounded(6).bg(t.surface)
       .child(row().child(detail("Quote " + item.id)).child(button("remove-" + item.id, "Remove", cx => this.removeNote(item, cx))))
       .child(div().max_h(96).overflow_y_scrollbar().pr(16).child(item.quote))
       .child(div().h(80).flex_none().p(6).border_1().border_color(t.border).rounded(5).child(Textarea.new(item.input).size_full()))));
+    return dialogScroll(v_flex().flex_1().min_h(0), panel);
   }
 
   renderContent(t, saved) {
-    if (this.tab === "Bookmarks") return v_flex().flex_1().min_h(0).gap(8).overflow_y_scrollbar().pr(16)
+    if (this.tab === "Bookmarks") return dialogScroll(v_flex().flex_1().min_h(0), v_flex().flex_1().min_h(0).gap(8)
       .when(!saved.length, el => el.child(detail("No bookmarked answers in this session.")))
       .children(saved.map(item => row()
         .child(button("open-" + item.id, item.time ? new Date(item.time).toLocaleString() : "Saved " + new Date(item.marked).toLocaleString(),
           cx => this.load(cx, { bookmark: item }), this.loading))
         .child(detail(item.id.slice(0, 8)))
-        .child(button("unsave-" + item.id, "Remove", cx => this.toggle(item, cx)))));
+        .child(button("unsave-" + item.id, "Remove", cx => this.toggle(item, cx))))));
     if (this.tab === "Notes" || this.tab === "Review") return this.renderNotes(t);
     return this.tab === "Answer" ? this.renderAnswer(t) : this.renderParts(t);
   }
@@ -277,8 +281,10 @@ export default class Preview {
         .child((latest ? "Last Answer" : "Answer") + " · " + (this.target?.title || "Session")))
         .child(button("newer", "Newer", cx => this.move(false, cx), this.loading || !this.index && !this.history.length))
         .child(button("older", "Older", cx => this.move(true, cx), this.loading || this.index + 1 >= this.entries.length && !this.older))
-        .child(button("refresh", this.loading ? "Reading…" : this.error ? "Retry" : latest ? "Refresh" : "Latest", cx => this.load(cx),
-          this.loading || !this.target || this.target.provider === "agy")))
+        .child(latest || this.error
+          ? refreshButton(t, "answer-refresh", this.error ? "Retry loading answer" : "Refresh answer", cx => this.load(cx),
+            { loading: this.loading, disabled: !this.target || this.target.provider === "agy" })
+          : button("refresh", "Latest", cx => this.load(cx), this.loading || !this.target || this.target.provider === "agy")))
       .when(!!this.target, el => el.child(detail([PROVIDERS[this.target.provider], this.target.id, time].filter(Boolean).join(" · "))))
       .child(row().children(["Answer", "Code", "Commands", "Files", "Links", "Bookmarks", "Notes"].map(tab => {
         const length = tab === "Bookmarks" ? saved.length : tab === "Notes" ? this.notes.length : this.parts?.[tab]?.length;
