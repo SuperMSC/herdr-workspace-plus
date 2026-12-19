@@ -7,7 +7,7 @@ import { h_flex, v_flex, Editor, EditorState, TextView } from 'gpui-base';
 import { exec, appHome, readTextFile, writeTextFile, theme, settings, shared, setShared } from 'herdr';
 import { editBlocker, textToSave, isDirty, draftAge, DIRTY_KEY } from './editor-model.js';
 import { loadDraft, keepDraft, dropDraft } from './drafts.js';
-import { fileKind, parseDelimited, jsonRows, lineExcerpt, markdownForPreview, TEXT_LIMIT, PREVIEW_FONT_KEY, previewFontSize } from './preview-model.js';
+import { fileKind, parseDelimited, jsonRows, lineExcerpt, columnExcerpt, markdownForPreview, TEXT_LIMIT, PREVIEW_FONT_KEY, previewFontSize } from './preview-model.js';
 import FileFind from './file-find.js';
 import { markdownStructure, markdownBlocks, resolveMarkdownLink, HISTORY_LIMIT } from './markdown-model.js';
 import { diagramLook } from './mermaid-model.js';
@@ -23,9 +23,9 @@ export default class Preview {
     this.markdownRequest = {}; this.markdownBlocks = null; this.headings = []; this.anchor = null; this.contents = false; this.markdownBusy = false; this.markdownLook = null; this.linkError = null;
     this.markDirty(false);
   }
-  open(root, path, on, cx, line = null, navigating = false) {
+  open(root, path, on, cx, line = null, navigating = false, column = null) {
     if (this.dirty()) keepDraft(this.root, this.path, this.code.value(), this.base).catch(() => {});
-    this.clear(); this.root = root; this.path = path; this.on = on; this.line = line; this.mode = line ? 'source' : 'preview'; this.expanded = new Set(['$']); this.zoom = 1;
+    this.clear(); this.root = root; this.path = path; this.on = on; this.line = line; this.column = column; this.mode = line ? 'source' : 'preview'; this.expanded = new Set(['$']); this.zoom = 1;
     this.disposed = false; this.fontSize = previewFontSize(shared(PREVIEW_FONT_KEY));
     if (!navigating) this.history = [];
     this.onNavigate?.({ root, path, on });
@@ -222,7 +222,7 @@ export default class Preview {
     });
   }
   rememberLocation() {
-    this.history = [...this.history, { path: this.path, anchor: this.anchor, mode: this.mode, line: this.line }].slice(-HISTORY_LIMIT);
+    this.history = [...this.history, { path: this.path, anchor: this.anchor, mode: this.mode, line: this.line, column: this.column }].slice(-HISTORY_LIMIT);
   }
   followMarkdown(href, cx) {
     let target;
@@ -254,7 +254,7 @@ export default class Preview {
   backMarkdown(cx) {
     const target = this.history.at(-1); if (!target) return;
     if (target.path !== this.path) { this.navigateMarkdown(target, cx, true); return; }
-    this.history = this.history.slice(0, -1); this.anchor = target.anchor; this.mode = target.mode; this.line = target.line; this.linkError = null; this.contents = false; cx.notify();
+    this.history = this.history.slice(0, -1); this.anchor = target.anchor; this.mode = target.mode; this.line = target.line; this.column = target.column; this.linkError = null; this.contents = false; cx.notify();
   }
   renderMarkdown(t) {
     const blocks = this.markdownBlocks || [{ text: this.data.text }];
@@ -343,8 +343,25 @@ export default class Preview {
     if (this.line && this.mode === 'source') {
       const excerpt = data.excerpt || lineExcerpt(data.text, this.line);
       if (excerpt.selected !== this.line) return body.child(div().p(12).text_color(t.blocked).child(`Line ${this.line} is outside the available preview; the file may have changed.`));
-      return body.child(h_flex().px(10).gap(8).items_center().child(div().text_size(TYPE.sm).text_color(t.muted).child(`Line ${excerpt.selected}`)).child(this.button('whole-file', 'Whole file', false, (_e, cx) => { this.line = null; cx.notify(); }, t)))
-        .child(v_flex().id('matched-line-preview').flex_1().min_h(0).overflow_scroll().children(excerpt.rows.map(row => h_flex().min_h(Math.ceil(this.fontSize * 1.8)).flex_none().px(8).gap(10).bg(row.line === excerpt.selected ? t.selected : t.background).child(div().w(44).flex_none().text_right().text_size(TYPE.sm).text_color(t.dim).child(String(row.line))).child(div().min_w(0).text_size(this.fontSize).child(row.text || ' ')))));
+      const point = this.column && columnExcerpt(excerpt.rows.find(row => row.line === this.line).text, this.column);
+      const label = `Line ${this.line}` + (this.column ? ` · Column ${this.column}` : '');
+      return body.child(h_flex().px(10).gap(8).items_center()
+        .child(div().text_size(TYPE.sm).text_color(t.muted).child(label))
+        .child(this.button('whole-file', 'Whole file', false, (_e, cx) => { this.line = null; this.column = null; cx.notify(); }, t)))
+        .when(Boolean(this.column && !point), el => el.child(div().px(10).text_color(t.blocked).child('Column outside this line.')))
+        .child(v_flex().id('matched-line-preview').flex_1().min_h(0).overflow_scroll().children(excerpt.rows.map(row => {
+          const selected = row.line === this.line;
+          const content = selected && point
+            ? h_flex().gap(0).whitespace_nowrap().text_size(this.fontSize)
+              .child(div().child(point.before))
+              .child(div().id('matched-column').bg(t.accent).text_color(t.background).child(point.focus))
+              .child(div().child(point.after))
+            : div().min_w(0).text_size(this.fontSize).child(row.text || ' ');
+          return h_flex().min_h(Math.ceil(this.fontSize * 1.8)).flex_none().px(8).gap(10)
+            .bg(selected ? t.selected : t.background)
+            .child(div().w(44).flex_none().text_right().text_size(TYPE.sm).text_color(t.dim).child(String(row.line)))
+            .child(content);
+        })));
     }
     if (this.editing && this.blockEditor) return body.child(this.blockEditor.render(t));
     if (this.editing || this.mode === 'source' || kind === 'source' || this.parseError) return body.child(this.code ? Editor.new(this.code).flex_1().min_h(0) : div().p(10).child('No text preview'));

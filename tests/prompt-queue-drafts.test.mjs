@@ -13,6 +13,9 @@ test("references capture punctuation and machine as plain text, never evaluate a
   assert(!reference.referenceMachineMatches(payload, target));
   assert(reference.referenceMachineMatches(payload, { machine: "server" }));
   assert.equal(reference.referencePayload({ text: "A global note" }).machine, null);
+  const file = { root: "/r", relative: "a.js", line: 7, column: 3 };
+  assert(reference.referencePayload({ reference: file }).text.includes('"/r/a.js":7:3'));
+  assert(!reference.referencePayload({ reference: { ...file, line: null } }).text.includes(':3'));
   assert.throws(() => reference.referencePayload({ reference: { root: "/r", relative: "../escape" } }), /captured/);
 });
 

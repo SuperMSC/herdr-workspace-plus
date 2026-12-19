@@ -9,7 +9,8 @@ export function referencePayload(props = {}) {
   const base = /^[A-Za-z]:[\\/]|^\\\\/.test(value.root) ? value.root.replace(/[\\/]+$/, "") : value.root.replace(/\/+$/, "");
   const path = value.relative ? `${base}/${value.relative}` : value.root;
   const line = Number.isSafeInteger(value.line) && value.line > 0 ? `:${value.line}` : "";
+  const column = line && Number.isSafeInteger(value.column) && value.column > 0 ? `:${value.column}` : "";
   const machine = value.on || "";
-  return { title: "Add file reference", machine, text: `${value.dir ? "Folder" : "File"} reference${machine ? ` on ${machine}` : ""}:\n${JSON.stringify(path)}${line}\n\n` };
+  return { title: "Add file reference", machine, text: `${value.dir ? "Folder" : "File"} reference${machine ? ` on ${machine}` : ""}:\n${JSON.stringify(path)}${line}${column}\n\n` };
 }
 export const referenceMachineMatches = (payload, target) => payload.machine === null || payload.machine === (target.machine || "");

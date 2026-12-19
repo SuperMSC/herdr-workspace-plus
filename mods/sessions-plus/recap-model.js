@@ -17,6 +17,12 @@ export const RECAP_LIMITS = {
 };
 
 const RANK = { blocked: 0, working: 1, done: 2, idle: 3 };
+
+// A new terminal can reuse an address while the previous card is folded.
+export function recapKey({ address, created }) {
+  return JSON.stringify([address, created]);
+}
+
 const VALID_ADDRESS = /^[^\s\x00-\x1f\x7f]+$/;
 const ANSI_OSC = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
 const ANSI_CSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
@@ -105,6 +111,8 @@ export function buildRecapGroups({ agents = [], terminals = [], spaces = [], now
       name,
       program: agent.program || terminal?.program || null,
       spaceName,
+      spaceId: agent.space || tabEntry?.space.id || terminal?.space || null,
+      error: agent.status === "error",
       tabName,
       location,
       pinned: Boolean(agent.pinned),
@@ -112,7 +120,7 @@ export function buildRecapGroups({ agents = [], terminals = [], spaces = [], now
       seq: Number.isFinite(agent.seq) ? agent.seq : 0,
       durationSince,
       durationLabel: formatDuration(durationSince, now, status),
-      canReply: status === "blocked",
+      canReply: agent.status === "blocked",
     });
   }
 
@@ -137,6 +145,26 @@ export function buildRecapGroups({ agents = [], terminals = [], spaces = [], now
   }
 
   return { groups, items, counts };
+}
+
+// Counts include folded rows. Keyboard navigation and screen reads only use visible cards.
+export function recapView(snapshot, { inbox = false, spaceId = null, folded = new Set() } = {}) {
+  const groups = [], items = [];
+  let total = 0, pending = 0, elsewhere = 0;
+  for (const group of snapshot.groups) {
+    const attention = group.status === "blocked" || group.status === "done";
+    const rows = spaceId ? group.items.filter(item => item.spaceId === spaceId) : group.items;
+    total += rows.length;
+    if (attention) {
+      pending += rows.length;
+      elsewhere += group.items.length - rows.length;
+    }
+    if (!rows.length || (inbox && !attention)) continue;
+    const collapsed = folded.has(group.status);
+    groups.push({ ...group, items: rows, collapsed });
+    if (!collapsed) items.push(...rows);
+  }
+  return { groups, items, total, pending, elsewhere };
 }
 
 export function extractRecentLines(rawText, { maxLines = RECAP_LIMITS.lines, maxLineLength = RECAP_LIMITS.lineLength } = {}) {

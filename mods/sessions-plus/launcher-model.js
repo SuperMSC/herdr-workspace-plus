@@ -38,6 +38,7 @@ export function launcherRows(snapshot, query = "") {
     detail: `${p.on || "local"} · ${p.root}`, presetId: p.id, revision: presetRevision(p), priority: p.favorite ? 2 : 7 });
   rows.push(...[
     ["recap", "Recap", "All agents by status with recent terminal output and inline reply"],
+    ["inbox", "Agent inbox", "Needs you, errors and completed agents across spaces"],
     ["new-agent", "Start an agent…", "Choose a space and an installed agent"],
     ["docker", "Docker", "Local Compose projects, containers, logs, ports and mounts"],
     ["git-overview", "Git overview", "Pending work across local repositories"],

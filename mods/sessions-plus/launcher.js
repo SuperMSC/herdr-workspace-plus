@@ -82,6 +82,7 @@ export default class Launcher {
     if (row.kind === "command") { this.open("commands", { context: row.context, commandId: row.commandId }); return; }
     if (row.kind === "preset") { this.open("presets", { presetId: row.presetId }); return; }
     if (row.action === "new-agent") { this.reset("spaces", cx); return; }
+    if (row.action === "inbox") { this.open("recap", { inbox: true }); return; }
     if (row.action === "zen") { this.dismiss(); run("layout.toggle", { id: ZEN_FOOTER }); return; }
     if (row.action === "palette" || row.action === "settings") { this.dismiss(); run(row.action === "palette" ? "app.palette" : "app.settings"); return; }
     this.open(row.action);

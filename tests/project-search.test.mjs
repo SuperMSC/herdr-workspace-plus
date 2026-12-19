@@ -30,3 +30,34 @@ test('search children have a hard timeout and output cap', async t => {
   const start = Date.now(); const timeout = await searchProject({ root, query: 'x' }, { program: slow, timeout: 50 }); assert.equal(timeout.timedOut, true); assert(Date.now() - start < 1500);
   const limited = await searchProject({ root, query: 'needle' }, { outputLimit: 10 }); assert.equal(limited.limited, true);
 });
+
+test('file initials and one-based coordinates agree for local and remote rg output', async t => {
+  const root = await fixture(t);
+  const path = 'src/chatComposer.component.ts';
+  await writeFile(join(root, path), 'abc\n中😀好');
+  const options = { root, query: 'ccc:2:3', mode: 'files' };
+  const local = await searchProject(options);
+  const remote = parseSearchOutput('./' + path + '\0', 'files', options);
+  assert.deepEqual(local.matches, remote.matches);
+  assert.equal(local.matches.length, 1);
+  assert.equal(local.matches[0].path, path);
+  assert.equal(local.matches[0].line, 2);
+  assert.equal(local.matches[0].column, 3);
+  assert.equal(parseSearchOutput(path + '\0', 'files', { ...options, caseSensitive: true }).matches.length, 0);
+  for (const flags of [{ regex: true }, { wholeWord: true }]) {
+    const matches = parseSearchOutput('ccc:2:3\0ccc\0', 'files', { ...options, ...flags }).matches;
+    assert.deepEqual(matches, [{ path: 'ccc:2:3', line: null, text: '' }]);
+  }
+  for (const query of ['ccc:0', 'ccc:1:0', 'ccc:999999999999999999999']) {
+    assert.equal(parseSearchOutput('ccc\0', 'files', { query }).matches.length, 0);
+  }
+});
+
+test('exact filenames displace weaker matches even when the first 500 slots were filled', () => {
+  const files = Array.from({ length: 501 }, (_, i) => 'src/chat-composer-component-' + i + '.ts');
+  const result = parseSearchOutput([...files, 'my-ccc', 'ccc.txt', 'src/ccc'].join('\0'), 'files', { query: 'ccc:12' });
+  assert.equal(result.limited, true);
+  assert.equal(result.matches.length, 500);
+  assert.deepEqual(result.matches.slice(0, 3).map(m => m.path), ['src/ccc', 'ccc.txt', 'my-ccc']);
+  assert.ok(result.matches.every(m => m.line === 12 && m.column === undefined));
+});

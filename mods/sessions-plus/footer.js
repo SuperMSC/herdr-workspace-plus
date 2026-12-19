@@ -2,7 +2,7 @@ import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Popover } from "gpui-base";
 import { appHome, home, checking, exec, shared, setShared, focused, spaces, agents, terminals, panes, machines, theme, run, window, keys, nextCommand, openOverlay, layout } from "herdr";
-import { VisitHistory, UNREAD_KEY, reconcileUnread } from "./workspace-model.js";
+import { VisitHistory, UNREAD_KEY, reconcileUnread, markedAgents } from "./workspace-model.js";
 import { requestClose } from "./close-guard.js";
 import StatusBar from "./statusbar.js";
 import Resources from "./resources.js";
@@ -210,7 +210,7 @@ export default class Footer {
   launcherLabel() { return this.keyLabel(keys().find(item => item.action === "sessions-plus.launcher")?.keys); }
 
   showAgents() { openOverlay({ mod: "sessions-plus", kind: "dialog", width: 680, height: 560, props: { role: "live-agents" } }); }
-  showRecap() { openOverlay({ mod: "sessions-plus", kind: "dialog", width: 820, height: 640, props: { role: "recap" } }); }
+  showRecap(inbox = false) { openOverlay({ mod: "sessions-plus", kind: "dialog", width: 820, height: 640, props: { role: "recap", inbox } }); }
 
   navigate(entry) {
     this.recentOpen = false;
@@ -255,8 +255,17 @@ export default class Footer {
 
   render() {
     const t = theme(), space = spaces().find(item => item.active), list = agents();
-    const live = new Map(terminals().map(item => [item.address, item]));
-    const blocked = list.filter(item => typeof item.address === "string" && item.status === "blocked" && (!live.get(item.address)?.state || live.get(item.address).state === "live")).length;
+    const all = terminals(), live = new Map(all.map(item => [item.address, item]));
+    const seen = new Set();
+    let blocked = 0, done = 0;
+    for (const item of markedAgents(list, all, shared(UNREAD_KEY))) {
+      if (!item.address || seen.has(item.address)) continue;
+      const state = live.get(item.address)?.state;
+      if (state && state !== "live") continue;
+      seen.add(item.address);
+      if (item.status === "blocked" || item.status === "error") blocked++;
+      if (item.status === "done") done++;
+    }
     const label = (id, icon, text) => h_flex().id(id).h(24).line_height("16px").gap(6).items_center().flex_none()
       .child(svg(`mods/workspace-chrome/${icon}.svg`).size(13))
       .child(div().max_w(160).truncate().child(text));
@@ -266,7 +275,7 @@ export default class Footer {
       .when(Boolean(keyText), el => el.child(div().id(id + "-key").text_color(t.dim).child(keyText)));
     const hasPopover = typeof Popover !== "undefined" && typeof v_flex === "function";
     const agentsTrigger = h_flex().id("workspace-agents").h(24).line_height("16px").gap(6).items_center().cursor_pointer().hover(el => el.text_color(t.foreground))
-      .tooltip(hasPopover ? "Agents and Recap" : "Open agents in a dialog")
+      .tooltip(hasPopover ? "Agent inbox, Recap and Agents" : "Open agents in a dialog")
       .when(!hasPopover, el => el.on_click(() => this.showAgents()))
       .child(blocked > 0
         ? svg("mods/sessions-plus/warning.svg").size(13).flex_none().text_color(t.blocked)
@@ -278,6 +287,10 @@ export default class Footer {
           .on_open_change((open, cx) => { this.agentsMenuOpen = open; cx?.notify?.(); })
           .trigger(agentsTrigger)
           .content(v_flex().id("workspace-agents-menu").w(196).p(5).gap(2).rounded(8).border_1().border_color(t.border).bg(t.popover || t.surface).text_size(TYPE.md).text_color(t.foreground)
+            .child(h_flex().id("workspace-agents-menu-inbox").h(30).px(8).gap(8).items_center().rounded(5).cursor_pointer().hover(el => el.bg(t.hover))
+              .on_click((_e, cx) => { this.agentsMenuOpen = false; cx?.notify?.(); this.showRecap(true); })
+              .child(div().flex_1().child("Agent inbox"))
+              .child(div().text_size(TYPE.xs).text_color(blocked ? t.blocked : t.dim).child(String(blocked + done))))
             .child(h_flex().id("workspace-agents-menu-recap").h(30).px(8).gap(8).items_center().rounded(5).cursor_pointer().hover(el => el.bg(t.hover))
               .on_click((_e, cx) => { this.agentsMenuOpen = false; cx?.notify?.(); this.showRecap(); })
               .child(div().flex_1().child("Recap"))

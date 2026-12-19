@@ -111,3 +111,25 @@ test('preview font controls preserve text and search state and remember the size
   while (f.timers.length) f.timers.shift()(f.cx);
   assert.equal(f.editors(), total); another.close();
 });
+
+test('submitting a file query previews its Unicode column and Whole file clears both coordinates', async () => {
+  const f = harness(), search = new f.Search();
+  search.init({ root: '/folder', on: null }, f.cx);
+  search.mode = 'files';
+  search.query.set_value('ccc:2:3');
+  search.query.emit('submit', {}, f.cx);
+  f.requests[0].resolve(result({ matches: [{ path: 'chat-composer.component.ts', line: 2, column: 3, text: '' }] }));
+  await f.tasks[0];
+  f.requests[1].resolve(result({ kind: 'source', signature: '1', text: 'abc\n中😀好' }));
+  await f.finish();
+  const tree = f.render(search);
+  assert.deepEqual(find(tree, 'matched-column').childNodes, ['好']);
+  assert.equal(previewModel.columnExcerpt('中😀好', 2).focus, '😀');
+  assert.equal(previewModel.columnExcerpt('中😀好', 4).focus, '↵');
+  assert.equal(previewModel.columnExcerpt('中😀好', 5), null);
+  assert.equal(previewModel.columnExcerpt('x'.repeat(10000) + '中', 10001).before, '…' + 'x'.repeat(24));
+  find(tree, 'preview-whole-file').events.on_click({}, f.cx);
+  assert.equal(search.preview.line, null);
+  assert.equal(search.preview.column, null);
+  search.close();
+});

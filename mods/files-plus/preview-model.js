@@ -49,6 +49,26 @@ export function jsonRows(value, expanded, limit = 1000) {
   visit(value, '$', '$', 0);
   return { rows, limited };
 }
+// Columns count Unicode code points from one. Keep the highlighted character
+// visible even for minified lines, without materializing an array of the entire line.
+export function columnExcerpt(text, column, radius = 24) {
+  if (!Number.isSafeInteger(column) || column < 1 || column > text.length + 1) return null;
+  let offset = 0;
+  for (let i = 1; i < column; i++) {
+    if (offset >= text.length) return null;
+    offset += text.codePointAt(offset) > 0xffff ? 2 : 1;
+  }
+  const before = Array.from(text.slice(Math.max(0, offset - 2 * radius), offset)).slice(-radius).join('');
+  const focus = offset === text.length ? '' : String.fromCodePoint(text.codePointAt(offset));
+  const end = offset + focus.length;
+  const after = Array.from(text.slice(end, end + 2 * radius)).slice(0, radius).join('');
+  return {
+    before: (offset > before.length ? '…' : '') + before,
+    focus: focus || '↵',
+    after: after + (end + after.length < text.length ? '…' : ''),
+  };
+}
+
 export function lineExcerpt(text, line, radius = 8) {
   const lines = text.split('\n'), selected = Math.max(1, Math.min(lines.length, Number(line) || 1));
   const start = Math.max(0, selected - radius - 1), end = Math.min(lines.length, selected + radius);

@@ -32,6 +32,7 @@ const find = (tree, id) => descendants(tree).find(node => node.attributes?.id ==
 const text = node => typeof node === "string" ? node : (node?.nodes ?? []).map(text).join(" ");
 
 function recapFixture({
+  inbox = false,
   agentsList = [],
   terminalsList = [],
   spacesList = [],
@@ -130,7 +131,7 @@ function recapFixture({
     .replace("export default class", "return class");
   const Recap = uiFunction(...Object.keys(deps), source)(...Object.values(deps));
   const view = new Recap();
-  view.init({ overlay: "recap-overlay" }, cx);
+  view.init({ overlay: "recap-overlay", inbox }, cx);
 
   return {
     view,
@@ -307,7 +308,7 @@ test("Recap UI shows inline reply (h28 rounded5) only for blocked agents and sen
   assert.match(text(find(tree, "recap-snippet-t-blocked")), /Proceed\? \[y\/n\]/);
 
   // Type reply and click Send
-  const blockedInput = f.view.inputs.get("t-blocked");
+  const blockedInput = f.view.inputs.get(model.recapKey({ address: "t-blocked", created: 100 }));
   blockedInput.type("y");
   f.hcCalls.length = 0;
   find(tree, "recap-send-t-blocked").events.on_click({}, f.cx);
@@ -355,10 +356,12 @@ test("Recap keyboard navigation supports up/down selection, Enter to focus, and 
 
   tree.events.on_key_down({ key: "down" }, f.cx);
   assert.equal(f.view.selectedAddress, "t2");
-  assert.equal(f.getScrolledTo(), 1);
+  // Scroll positions include both group headers, but selection skips them.
+  assert.equal(f.getScrolledTo(), 3);
 
   tree.events.on_key_down({ key: "up" }, f.cx);
   assert.equal(f.view.selectedAddress, "t1");
+  assert.equal(f.getScrolledTo(), 1);
 
   tree.events.on_key_down({ key: "down" }, f.cx);
   tree.events.on_key_down({ key: "enter" }, f.cx);
@@ -393,7 +396,7 @@ test("Recap hides terminal text in Screenshot mode and skips timers during check
   assert.equal(f.hcCalls.length, 0);
 
   // Even if snippets were previously loaded before toggling privacy, Screenshot mode hides them
-  f.view.snippets.set("t1", { lines: ["SECRET_TOKEN=12345"], error: "", updatedAt: Date.now() });
+  f.view.snippets.set(model.recapKey({ address: "t1", created: 1 }), { lines: ["SECRET_TOKEN=12345"], error: "", updatedAt: Date.now() });
   const tree = f.render();
   const renderedText = text(tree);
   assert.doesNotMatch(renderedText, /SECRET_TOKEN/);
@@ -477,4 +480,92 @@ test("Launcher includes Recap action and footer N agents popover opens Recap dia
   agentsItem.events.on_click({}, { notify() {} });
   assert.equal(calls.length, 2);
   assert.equal(calls[1][1].props.role, "live-agents");
+
+  assert.equal(launcherRows({ spaces: [], agents: [], terminals: [] }, "agent inbox")[0].action, "inbox");
+  find(tree, "workspace-agents-menu-inbox").events.on_click({}, { notify() {} });
+  assert.equal(calls[2][1].props.role, "recap");
+  assert.equal(calls[2][1].props.inbox, true);
+});
+
+test("Inbox filters screen reads by space and status, keeps folded counts and isolates drafts by terminal", async () => {
+  const f = recapFixture({
+    inbox: true,
+    agentsList: [
+      { address: "reply", tab: "tab", status: "blocked", seq: 2 },
+      { address: "error", space: "B", status: "error", seq: 1 },
+      { address: "busy", space: "A", status: "working" },
+      { address: "done", space: "A", status: "done" },
+      { address: "idle", space: "A", status: "idle" },
+    ],
+    terminalsList: [{ address: "reply", state: "live", created_ms: 1 }],
+    spacesList: [{ id: "A", active: true, tabs: [{ id: "tab" }] }, { id: "B" }],
+  });
+  await f.settle();
+  const reads = () => f.hcCalls.splice(0).map(args => args.at(-1));
+  const click = async id => { find(f.render(), "recap-" + id).events.on_click({}, f.cx); await f.settle(); f.render(); };
+  assert.deepEqual(reads(), ["reply", "error", "done"]);
+  const tree = f.render();
+  assert.ok(find(tree, "recap-row-error"));
+  assert.equal(find(tree, "recap-reply-error"), undefined);
+  assert.equal(find(tree, "recap-row-busy"), undefined);
+  const input = () => [...f.view.inputs.values()][0];
+  input().type("keep with original");
+  await click("space");
+  assert.deepEqual(reads(), ["reply", "done"]);
+  assert.match(text(find(f.render(), "recap-elsewhere")), /1 elsewhere/);
+  await click("group-blocked");
+  assert.deepEqual(reads(), ["done"]);
+  assert.equal(f.view.snapshot().pending, 2);
+  assert.equal(f.view.selectedAddress, "done");
+  assert.equal(f.view.inputs.size, 0);
+  await click("group-blocked");
+  assert.equal(input().value(), "keep with original");
+  await click("group-blocked");
+  f.state.terminalsList[0].created_ms = 2;
+  await click("elsewhere");
+  assert.equal(input().value(), "");
+  assert.ok(find(f.render(), "recap-row-error"));
+  await click("all");
+  assert.ok(find(f.render(), "recap-row-busy"));
+  f.view.close();
+});
+
+test("changing filters during a read abandons obsolete targets and refreshes only the final view", async () => {
+  let finish;
+  const f = recapFixture({
+    agentsList: [{ address: "busy", status: "working", space: "B" }, { address: "done", status: "done", space: "A" }],
+    spacesList: [{ id: "A", active: true }],
+    hcImpl: async args => args.at(-1) === "busy"
+      ? new Promise(resolve => { finish = resolve; }) : { code: 0, stdout: "ready" },
+  });
+  await Promise.resolve();
+  for (const id of ["recap-inbox", "recap-space"]) find(f.render(), id).events.on_click({}, f.cx);
+  assert.equal(f.hcCalls.length, 1);
+  finish({ code: 0, stdout: "stale" });
+  await f.settle();
+  assert.deepEqual(f.hcCalls.map(args => args.at(-1)), ["busy", "done"]);
+  assert.equal(f.view.snippets.size, 1);
+  assert.match(text(f.render()), /ready/);
+  f.view.close();
+});
+
+test("native reply inputs are reconciled on init, timer and filter events, never during render", async () => {
+  const f = recapFixture({
+    agentsList: [{ address: "t1", status: "blocked" }],
+    terminalsList: [{ address: "t1", created_ms: 10, state: "live" }],
+  });
+  await f.settle();
+  assert.equal(f.view.inputs.size, 1);
+  const old = [...f.view.inputs.values()][0];
+  f.state.terminalsList[0].created_ms = 11;
+  assert.equal(find(f.render(), "recap-reply-t1"), undefined);
+  assert.equal(old.isReleased(), false);
+  f.timers.every[0].fn(f.cx);
+  await f.settle();
+  assert.equal(old.isReleased(), true);
+  assert.ok(find(f.render(), "recap-reply-t1"));
+  f.state.privacy = true;
+  f.timers.every[0].fn(f.cx);
+  assert.equal(f.view.inputs.size, 0);
+  f.view.close();
 });

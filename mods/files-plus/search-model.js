@@ -21,6 +21,58 @@ export function fileMatcher(options) {
   const pattern = options.wholeWord ? `(^|[^\\p{L}\\p{N}_])(?:${source})(?=$|[^\\p{L}\\p{N}_])` : source;
   return new RegExp(pattern, options.caseSensitive ? 'u' : 'iu');
 }
+// Parse coordinates only in literal file mode. Regex and whole-word queries keep their exact semantics.
+export function fileLocation(options) {
+  const raw = options.query || '';
+  const suffix = !options.regex && !options.wholeWord && /:(\d+)(?::(\d+))?$/.exec(raw);
+  if (suffix && raw.slice(0, suffix.index).trim()) {
+    const line = Number(suffix[1]), column = suffix[2] && Number(suffix[2]);
+    if (Number.isSafeInteger(line) && line > 0 && (column === undefined || Number.isSafeInteger(column) && column > 0))
+      return { query: raw.slice(0, suffix.index), line, ...(column ? { column } : {}) };
+  }
+  return { query: raw, line: null };
+}
+
+// The local stream and remote rg output use the same bounded buckets. A late
+// exact match can displace an earlier initials match even after 500 hits.
+export function fileSearch(options) {
+  const { query, ...location } = fileLocation(options);
+  const literal = !options.regex && !options.wholeWord;
+  const pattern = literal ? null : fileMatcher(options);
+  const normalize = text => options.caseSensitive ? text : text.toLowerCase();
+  const needle = normalize(query);
+  const initials = literal && /^[\p{L}\p{N}]{2,16}$/u.test(needle);
+  const buckets = [[], [], [], [], []];
+  let hits = 0;
+  function rank(path) {
+    if (pattern) return pattern.test(path) ? 0 : -1;
+    const base = path.slice(path.lastIndexOf('/') + 1);
+    const name = normalize(base), relative = normalize(path);
+    if (relative === needle || name === needle) return 0;
+    if (name.startsWith(needle)) return 1;
+    if (name.includes(needle)) return 2;
+    if (relative.includes(needle)) return 3;
+    if (initials) {
+      const words = base.replace(/([\p{Ll}\d])(\p{Lu})/gu, '$1 $2').match(/[\p{L}\p{N}]+/gu) || [];
+      if (normalize(words.map(word => String.fromCodePoint(word.codePointAt(0))).join('')).startsWith(needle)) return 4;
+    }
+    return -1;
+  }
+  return {
+    add(record) {
+      if (!record) return;
+      const path = record.replace(/^\.\//, ''), score = rank(path);
+      if (score < 0) return;
+      hits++;
+      if (buckets[score].length < SEARCH_LIMIT)
+        buckets[score].push({ path, ...location, text: '', ...(literal ? { rank: score } : {}) });
+    },
+    results() {
+      return { matches: buckets.flat().slice(0, SEARCH_LIMIT), limited: hits > SEARCH_LIMIT };
+    },
+  };
+}
+
 export function groupedMatches(matches) {
   const files = new Map();
   for (const match of matches) {
@@ -38,16 +90,21 @@ export function combineWorkspaceResults(results) {
     if (result.error) { warnings.push(`${prefix}: ${result.error}`); continue; }
     if (result.warning) warnings.push(`${prefix}: ${result.warning}`);
     for (const match of result.matches || []) {
-      if (matches.length >= SEARCH_LIMIT) { warnings.push('Workspace search limited to 500 matches. Refine the query.'); break; }
       matches.push(multiple ? { ...match, root: result.source.root, on: result.source.on ?? null, rootName: prefix } : match);
     }
+  }
+  if (matches.some(match => match.rank != null)) matches.sort((a, b) => a.rank - b.rank);
+  if (matches.length > SEARCH_LIMIT) {
+    warnings.push('Workspace search limited to 500 matches. Refine the query.');
+    matches.length = SEARCH_LIMIT;
   }
   return { matches, warning: [...new Set(warnings)].join(' · ').slice(0, 1600) || null };
 }
 export function parseSearchOutput(stdout, mode, options) {
   if (mode === 'files') {
-    const matcher = fileMatcher(options), matches = stdout.split('\0').filter(Boolean).map(path => path.replace(/^\.\//, '')).filter(path => matcher.test(path));
-    return { matches: matches.slice(0, SEARCH_LIMIT).map(path => ({ path, line: null, text: '' })), limited: matches.length > SEARCH_LIMIT };
+    const files = fileSearch(options);
+    for (const record of stdout.split('\0')) files.add(record);
+    return files.results();
   }
   const matches = []; let limited = false;
   for (const line of stdout.split('\n')) {

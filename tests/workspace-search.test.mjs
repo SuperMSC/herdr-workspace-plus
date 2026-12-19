@@ -193,3 +193,18 @@ test("production search mode and filters are captured for each worker while obso
   f.view.choose(f.view.matches[1], f.cx); f.view.reference(f.cx); f.reads[0].resolve("{}"); await flush();
   assert.deepEqual(f.opens[0].props.reference, { root: "/two", on: "server", relative: "same.js", line: null });
 });
+
+test("Files Enter ranks across machines and sends the winning coordinates to the prompt queue", async () => {
+  const f = searchFixture({ roots: [{ root: "/one", on: "server" }, { root: "/two", on: "other" }] });
+  f.view.mode = "files";
+  f.view.query.set_value("ccc:12:3");
+  f.view.run(f.cx, true);
+  f.calls[1].resolve({ code: 0, stdout: "src/ccc\0" });
+  f.calls[0].resolve({ code: 0, stdout: "chat-composer-component.js\0" });
+  await flush();
+  assert.deepEqual(f.view.preview.opens.at(-1), { root: "/two", on: "other", path: "src/ccc", line: 12 });
+  f.view.reference(f.cx);
+  f.reads[0].resolve("{}");
+  await flush();
+  assert.deepEqual(f.opens[0].props.reference, { root: "/two", on: "other", relative: "src/ccc", line: 12, column: 3 });
+});

@@ -8,6 +8,8 @@ import { privacyEnabled } from "./privacy.js";
 import {
   RECAP_LIMITS,
   buildRecapGroups,
+  recapKey,
+  recapView,
   extractRecentLines,
   visibleSnippet,
   readScreenArgs,
@@ -20,6 +22,9 @@ const REFRESH_INTERVAL = 5000;
 export default class Recap {
   init(p, cx) {
     this.p = p || {};
+    this.inbox = this.p.inbox === true;
+    this.local = false;
+    this.folded = new Set();
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.scroll = ScrollHandle.new();
@@ -34,20 +39,37 @@ export default class Recap {
     this.generation = 0;
     this.refreshSnippets(cx);
     if (!checking()) {
-      cx.timer.every(REFRESH_INTERVAL, cx => {
+      this.refreshTimer = cx.timer.every(REFRESH_INTERVAL, cx => {
         if (!this.disposed) this.refreshSnippets(cx);
       });
     }
   }
 
   snapshot() {
-    const all = terminals();
-    return buildRecapGroups({
+    const all = terminals(), projects = spaces();
+    const active = projects.find(space => space.active);
+    const snapshot = buildRecapGroups({
       agents: markedAgents(agents(), all, shared(UNREAD_KEY)),
       terminals: all,
-      spaces: spaces(),
-      now: Date.now(),
+      spaces: projects,
     });
+    const view = recapView(snapshot, {
+      inbox: this.inbox,
+      spaceId: this.local ? active?.id : null,
+      folded: this.folded,
+    });
+    return { ...view, active };
+  }
+
+  changeView(cx, action, reset = true) {
+    action();
+    if (reset) {
+      this.selectedAddress = null;
+      this.scroll.scroll_to_item(0);
+    }
+    this.handle.focus();
+    this.refreshSnippets(cx, true);
+    cx.notify();
   }
 
   ensureSelection(items) {
@@ -62,36 +84,46 @@ export default class Recap {
   }
 
   syncInputs(items, cx) {
-    const blocked = new Set(items.filter(item => item.canReply).map(item => item.address));
-    for (const [address, input] of this.inputs) {
-      if (!blocked.has(address)) {
+    const blocked = new Set(items.filter(item => item.canReply).map(recapKey));
+    for (const [key, input] of this.inputs) {
+      if (!blocked.has(key)) {
         input?.release?.();
-        this.inputs.delete(address);
+        this.inputs.delete(key);
       }
     }
     for (const item of items) {
-      if (!item.canReply || this.inputs.has(item.address)) continue;
-      const address = item.address;
+      if (!item.canReply) continue;
+      const key = recapKey(item);
+      if (this.inputs.has(key)) continue;
       const input = InputState.new({
         placeholder: "Reply to blocked agent…",
-        value: this.drafts.get(address) || "",
+        value: this.drafts.get(key) || "",
       });
       input.on("change", (_e, innerCx) => {
-        this.drafts.set(address, input.value());
-        if (this.feedback.has(address)) this.feedback.delete(address);
+        this.drafts.set(key, input.value());
+        if (this.feedback.has(key)) this.feedback.delete(key);
         innerCx?.notify?.();
       });
       input.on("submit", (_e, innerCx) => {
-        const current = this.snapshot().items.find(candidate => candidate.address === address);
+        const current = this.snapshot().items.find(candidate => recapKey(candidate) === key);
         if (current) this.sendReply(current, innerCx || cx);
       });
-      this.inputs.set(address, input);
+      this.inputs.set(key, input);
     }
   }
 
-  refreshSnippets(cx) {
-    if (this.disposed || this.loading || checking() || privacyEnabled()) return;
-    const { items } = this.snapshot();
+  refreshSnippets(cx, viewChanged = false) {
+    if (this.disposed) return;
+    const hidden = privacyEnabled();
+    const items = hidden ? [] : this.snapshot().items;
+    // GPUI only allows native input creation and release outside render.
+    this.syncInputs(items, cx);
+    if (this.loading) {
+      // Finish at most the current read, then refresh the latest view in finally.
+      if (viewChanged || hidden) this.generation++;
+      return;
+    }
+    if (checking() || hidden) return;
     const targets = items.slice(0, RECAP_LIMITS.agents);
     if (!targets.length) return;
     const generation = ++this.generation;
@@ -100,32 +132,34 @@ export default class Recap {
     cx.spawn(async cx => {
       try {
         for (const item of targets) {
+          const key = recapKey(item);
           if (this.disposed || generation !== this.generation || privacyEnabled()) return;
           try {
             const reply = await hc(readScreenArgs(item.address));
-            if (this.disposed || generation !== this.generation) return;
+            if (this.disposed || generation !== this.generation || privacyEnabled()) return;
             if (reply?.code === 0) {
               const lines = extractRecentLines(reply.stdout, { maxLines: RECAP_LIMITS.lines });
-              this.snippets.set(item.address, { lines, error: "", updatedAt: Date.now() });
+              this.snippets.set(key, { lines, error: "", updatedAt: Date.now() });
             } else {
-              this.snippets.set(item.address, {
-                lines: this.snippets.get(item.address)?.lines || [],
+              this.snippets.set(key, {
+                lines: this.snippets.get(key)?.lines || [],
                 error: "Screen output unavailable",
                 updatedAt: Date.now(),
               });
             }
           } catch {
-            if (this.disposed || generation !== this.generation) return;
-            this.snippets.set(item.address, {
-              lines: this.snippets.get(item.address)?.lines || [],
+            if (this.disposed || generation !== this.generation || privacyEnabled()) return;
+            this.snippets.set(key, {
+              lines: this.snippets.get(key)?.lines || [],
               error: "Screen output unavailable",
               updatedAt: Date.now(),
             });
           }
         }
       } finally {
-        if (!this.disposed && generation === this.generation) {
+        if (!this.disposed) {
           this.loading = false;
+          if (generation !== this.generation) this.refreshSnippets(cx);
           cx?.notify?.();
         }
       }
@@ -141,26 +175,27 @@ export default class Recap {
   }
 
   sendReply(item, cx) {
-    if (!item?.canReply || this.sending.has(item.address) || this.disposed) return;
-    const input = this.inputs.get(item.address);
-    const rawText = input ? input.value() : (this.drafts.get(item.address) || "");
+    if (privacyEnabled() || !item?.canReply || this.disposed) return;
+    const key = recapKey(item);
+    if (this.sending.has(key)) return;
+    const input = this.inputs.get(key);
+    const rawText = input ? input.value() : (this.drafts.get(key) || "");
     let args;
     try {
       args = buildReplyArgs(item.address, rawText);
     } catch (error) {
-      this.feedback.set(item.address, { kind: "error", text: String(error.message || error) });
+      this.feedback.set(key, { kind: "error", text: String(error.message || error) });
       cx?.notify?.();
       return;
     }
     const current = sameRecapTarget(item, { agents: agents(), terminals: terminals() });
     if (!current || current.status !== "blocked") {
-      this.feedback.set(item.address, { kind: "error", text: "Agent is no longer waiting for input." });
+      this.feedback.set(key, { kind: "error", text: "Agent is no longer waiting for input." });
       cx?.notify?.();
       return;
     }
-    const address = item.address;
-    this.sending.add(address);
-    this.feedback.delete(address);
+    this.sending.add(key);
+    this.feedback.delete(key);
     cx?.notify?.();
     cx.spawn(async cx => {
       try {
@@ -174,15 +209,15 @@ export default class Recap {
         if (body && (body.error || body.ok === false)) {
           throw new Error(String(body.error || "Delivery was not confirmed."));
         }
-        this.drafts.delete(address);
-        this.inputs.get(address)?.set_value?.("");
-        this.feedback.set(address, { kind: "ok", text: "Sent" });
+        this.drafts.delete(key);
+        this.inputs.get(key)?.set_value?.("");
+        this.feedback.set(key, { kind: "ok", text: "Sent" });
       } catch (error) {
         if (!this.disposed) {
-          this.feedback.set(address, { kind: "error", text: String(error?.message || error || "Could not send reply.") });
+          this.feedback.set(key, { kind: "error", text: String(error?.message || error || "Could not send reply.") });
         }
       } finally {
-        this.sending.delete(address);
+        this.sending.delete(key);
         if (!this.disposed) {
           cx?.notify?.();
           this.refreshSnippets(cx);
@@ -198,19 +233,21 @@ export default class Recap {
       cx?.stop_propagation?.();
       return;
     }
-    const { items } = this.snapshot();
+    if (this.handle?.is_focused && !this.handle.is_focused()) return;
+    const { items, groups } = this.snapshot();
     if (!items.length) return;
     const index = this.ensureSelection(items);
     if (key === "up" || key === "arrowup" || key === "down" || key === "arrowdown") {
       const next = Math.max(0, Math.min(items.length - 1, index + (key === "down" || key === "arrowdown" ? 1 : -1)));
       this.selectedAddress = items[next].address;
-      this.scroll?.scroll_to_item?.(next);
+      // The scroll container also has one header before every group.
+      const headers = groups.findIndex(group => group.status === items[next].status) + 1;
+      this.scroll.scroll_to_item(next + headers);
       cx?.stop_propagation?.();
       cx?.notify?.();
       return;
     }
     if (key === "enter") {
-      if (this.handle?.is_focused && !this.handle.is_focused()) return;
       const selected = items[index];
       if (selected) {
         cx?.stop_propagation?.();
@@ -221,6 +258,7 @@ export default class Recap {
 
   close() {
     this.disposed = true;
+    this.refreshTimer?.cancel?.();
     this.generation++;
     for (const input of this.inputs.values()) input?.release?.();
     this.inputs.clear();
@@ -231,11 +269,12 @@ export default class Recap {
     const icon = item.program?.icon
       ? (item.program.tint ? svg(item.program.icon).size(16) : image(item.program.icon).size(16))
       : null;
-    const snippetEntry = this.snippets.get(item.address);
+    const key = recapKey(item);
+    const snippetEntry = this.snippets.get(key);
     const lines = visibleSnippet(snippetEntry?.lines, hidden);
-    const sending = this.sending.has(item.address);
-    const feedback = this.feedback.get(item.address);
-    const input = item.canReply ? this.inputs.get(item.address) : null;
+    const sending = this.sending.has(key);
+    const feedback = this.feedback.get(key);
+    const input = item.canReply ? this.inputs.get(key) : null;
 
     const focusBtn = div().id(`recap-focus-${item.address}`).h(24).px(8).flex_none().flex().items_center().justify_center().rounded(5)
       .bg(t.surface).text_size(TYPE.xs).text_color(t.foreground).cursor_pointer()
@@ -265,6 +304,7 @@ export default class Recap {
         innerCx?.notify?.();
       })
       .child(h_flex().gap(8).items_center().min_w(0)
+        .when(item.error, el => el.child(div().text_size(TYPE.xs).text_color(t.ansi1 || t.blocked).child("Error")))
         .when(Boolean(icon), el => el.child(icon.flex_none()))
         .child(div().id(`recap-name-${item.address}`).flex_1().min_w(0).truncate().font_medium().tooltip(item.name).child(item.name))
         .child(div().id(`recap-location-${item.address}`).max_w(220).truncate().text_size(TYPE.sm).text_color(t.muted).tooltip(item.location).child(item.location))
@@ -297,25 +337,32 @@ export default class Recap {
   render(cx) {
     const t = theme();
     const hidden = privacyEnabled();
-    const { groups, items, counts } = this.snapshot();
+    const { groups, items, total, pending, elsewhere, active } = this.snapshot();
     this.ensureSelection(items);
-    this.syncInputs(items, cx);
 
-    const summary = [
-      counts.blocked ? `${counts.blocked} needs you` : "",
-      counts.working ? `${counts.working} working` : "",
-      counts.done ? `${counts.done} done` : "",
-      counts.idle ? `${counts.idle} idle` : "",
-    ].filter(Boolean).join(" · ");
+    const filter = (id, label, selected, action, hint) => h_flex().id("recap-" + id)
+      .h(26).px(9).flex_none().items_center().rounded(5).cursor_pointer()
+      .bg(selected ? t.selected : t.raised).text_color(selected ? t.foreground : t.muted)
+      .hover(el => el.bg(t.hover)).tooltip(hint)
+      .on_click((_e, innerCx) => this.changeView(innerCx || cx, action)).child(label);
 
     return v_flex().id("recap-dialog").size_full().min_h(0).p(14).gap(10)
       .bg(t.surface).text_color(t.foreground).text_size(TYPE.md)
       .track_focus(this.handle)
       .on_key_down((event, innerCx) => this.onKeyDown(event, innerCx || cx))
       .child(h_flex().gap(8).items_center().flex_none()
-        .child(div().font_semibold().text_size(TYPE.lg).child(`Recap · ${counts.total}`))
-        .when(Boolean(summary), el => el.child(div().flex_1().min_w(0).truncate().text_size(TYPE.sm).text_color(t.muted).child(summary)))
-        .when(!summary, el => el.child(div().flex_1()))
+        .child(div().font_semibold().text_size(TYPE.lg).child("Recap"))
+        .child(filter("all", `All · ${total}`, !this.inbox, () => { this.inbox = false; }, "Show every status"))
+        .child(filter("inbox", `Inbox · ${pending}`, this.inbox, () => { this.inbox = true; }, "Needs you, errors and done"))
+        .when(Boolean(active?.id), el => el.child(filter("space", "This space", this.local, () => {
+          this.local = !this.local;
+        }, this.local ? "Show all spaces" : "Limit to the active space")))
+        .child(div().flex_1().min_w(0))
+        .when(elsewhere > 0, el => el.child(filter("elsewhere", `${elsewhere} elsewhere`, false, () => {
+          this.local = false;
+          this.inbox = true;
+          this.folded.clear();
+        }, "Show the inbox across all spaces")))
         .child(div().id("recap-refresh").size(24).flex_none().flex().items_center().justify_center().rounded(4)
           .text_color(this.loading ? t.accent : t.muted).cursor_pointer()
           .hover(el => el.bg(t.hover).text_color(t.foreground))
@@ -324,13 +371,21 @@ export default class Recap {
           .child(svg("mods/sessions-plus/refresh.svg").size(14).flex_none().when(this.loading, el => el.spin(850)))))
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("recap-list").flex_1().min_h(0).gap(6).track_scroll(this.scroll)
         .children(groups.flatMap(group => [
-          h_flex().id(`recap-group-${group.status}`).pt(6).pb(2).gap(6).items_center().flex_none()
-            .child(div().text_size(TYPE.xs).font_medium().text_color(group.status === "blocked" ? (t.blocked || t.foreground) : t.dim).child(group.label))
+          h_flex().id(`recap-group-${group.status}`).h(24).px(4).gap(6).items_center().flex_none()
+            .rounded(4).cursor_pointer().hover(el => el.bg(t.hover))
+            .on_click((_e, innerCx) => this.changeView(innerCx || cx, () => {
+              if (group.collapsed) this.folded.delete(group.status);
+              else this.folded.add(group.status);
+            }, false))
+            .child(div().text_color(t.dim).child(group.collapsed ? "▸" : "▾"))
+            .child(div().text_size(TYPE.sm).font_medium().text_color(group.status === "blocked" ? (t.blocked || t.foreground) : t.muted).child(group.label))
             .child(div().text_size(TYPE.xs).text_color(t.dim).child(String(group.items.length))),
-          ...group.items.map(item => this.renderCard(t, item, item.address === this.selectedAddress, hidden, cx)),
+          ...(group.collapsed ? [] : group.items.map(item => this.renderCard(t, item, item.address === this.selectedAddress, hidden, cx))),
         ]))
-        .when(!items.length, el => el.child(
-          div().id("recap-empty").p(12).text_color(t.dim).child("No running agents across spaces.")
+        .when(!groups.length, el => el.child(
+          div().id("recap-empty").p(12).text_color(t.dim).child(this.inbox
+            ? "Inbox clear. No agents waiting or done."
+            : this.local && active?.id ? "No running agents in this space." : "No running agents across spaces.")
         ))))
       .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child("↑ ↓ Select · Enter Focus · Esc Close"));
   }

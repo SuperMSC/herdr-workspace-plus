@@ -4,6 +4,13 @@
 
 Native Herdr mods for files, Git changes, saved agent sessions, project navigation and account quota. The personal layout is named **Agent-Workspace**; runtime mod IDs remain `files-plus`, `sessions-plus`, `project-spaces` and `agents-plus`.
 
+## 0.23.0
+
+- **Agent inbox** opens from the footer’s **N agents** menu or **Launch**. Recap starts on **Inbox** for waiting, errored and completed agents. **All** adds working and idle agents. Toggle **This space** to narrow the list, then use **N elsewhere** to return to the cross-space inbox. Click a group heading to fold it. Arrow keys move between visible cards and Enter focuses the selected agent. Inline replies are available only for agents waiting for input.
+- **Project search / Workspace search → Files** accepts word initials and one-based locations. Type `ccc:12:3` to find `chat-composer.component.ts` and press Enter to preview the top result at line 12, column 3. Exact names rank ahead of prefixes, substrings, path fragments and initials. Columns count Unicode code points. **Add reference** keeps the location in a prompt draft. **Word** and regular expression mode keep their original search syntax.
+
+These features adapt ideas from the [Herdr Gallery](https://herdr.dev/gallery/), including [Agent Radar](https://github.com/enchang1017/herdr-mod/tree/main/agent-radar), [Agents Scope](https://github.com/DoHyuk-Centric/herdr-tools/tree/main/agents-scope), [Agent triage](https://github.com/jd-solanki/herdr-app-config/tree/main/apps/agent-triage), [Go to File](https://github.com/stefanoginella/herdr-powertools/tree/main/packages/go-to-file) and [Summit Go to File](https://github.com/frederikanrys/herdr-summit/tree/main/summit-go-to-file). The existing mods implement both features without additional packages, shortcuts or layout changes.
+
 ## 0.22.0
 
 For an existing installation, run `node update.mjs` and then `node configure-launcher.mjs` from this directory. Pass the same `--home PATH` to both commands for a custom home. The updater replaces installed mod files without a backup.

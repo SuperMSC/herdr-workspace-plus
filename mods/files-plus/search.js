@@ -19,15 +19,17 @@ export default class Search {
     const initial = typeof props.query === 'string' ? props.query.slice(0, 300) : '';
     this.query = InputState.new({ placeholder: 'Search project…', ...(initial ? { value: initial } : {}) }); this.include = InputState.new({ placeholder: 'Include: *.js, src/**' }); this.exclude = InputState.new({ placeholder: 'Exclude: vendor/**, *.lock' });
     this.preview = new Preview(); this.matches = []; this.collapsed = new Set(); this.revision = 0;
-    for (const input of [this.query, this.include, this.exclude]) { input.on('change', (_e, cx) => this.schedule(cx)); input.on('submit', (_e, cx) => this.run(cx)); }
-    if (!checking()) this.refreshTimer = cx.timer.every(10000, cx => this.preview.refresh(cx));
-    cx.timer.after(0, cx => { if (this.disposed) return; this.query.focus(); if (initial) this.run(cx); });
+    for (const input of [this.query, this.include, this.exclude]) { input.on('change', (_e, cx) => this.schedule(cx)); input.on('submit', (_e, cx) => this.run(cx, input === this.query && this.mode === 'files')); }
+    if (!checking()) {
+      this.refreshTimer = cx.timer.every(10000, cx => this.preview.refresh(cx));
+      cx.timer.after(0, cx => { if (this.disposed) return; this.query.focus(); if (initial) this.run(cx); });
+    }
   }
   schedule(cx) {
     const revision = ++this.revision; this.loading = false;
     cx.timer.after(300, cx => { if (!this.disposed && revision === this.revision) this.run(cx); }); cx.notify();
   }
-  run(cx) {
+  run(cx, openFirst = false) {
     if (this.disposed) return;
     const revision = ++this.revision, query = this.query.value();
     if (!query.trim() || !this.root) { this.matches = []; this.selected = null; this.preview.clear(); this.searched = ""; this.loading = false; this.error = null; this.warning = null; cx.notify(); return; }
@@ -61,18 +63,19 @@ export default class Search {
         if (revision !== this.revision) return;
         const result = combineWorkspaceResults(results);
         this.matches = result.matches; this.warning = result.warning; this.searched = query;
+        if (openFirst && this.matches.length) this.choose(this.matches[0], cx);
       } catch (error) { if (revision === this.revision) this.error = String(error.message || error); }
       finally { if (revision === this.revision) this.loading = false; cx.notify(); }
     }); cx.notify();
   }
   choose(match, cx) {
     const root = match.root || this.root, on = Object.hasOwn(match, "on") ? match.on : this.on;
-    setShared(LIBRARY_KEY, updateLibrary(shared(LIBRARY_KEY), root, on, "open", match.path)); this.selected = match; this.preview.open(root, match.path, on, cx, match.line); cx.notify();
+    setShared(LIBRARY_KEY, updateLibrary(shared(LIBRARY_KEY), root, on, "open", match.path)); this.selected = match; this.preview.open(root, match.path, on, cx, match.line, false, match.column); cx.notify();
   }
   reference(cx) {
     const match = this.selected;
     if (!match || this.referenceBusy) return;
-    const reference = { root: match.root || this.root, relative: match.path, on: Object.hasOwn(match, "on") ? match.on : this.on, line: match.line };
+    const reference = { root: match.root || this.root, relative: match.path, on: Object.hasOwn(match, "on") ? match.on : this.on, line: match.line, ...(match.column ? { column: match.column } : {}) };
     this.referenceBusy = true;
     cx.spawn(async cx => {
       try {
@@ -87,11 +90,13 @@ export default class Search {
   chip(id, label, active, action, t, tooltip) { return div().id(`search-${id}`).px(7).py(5).rounded(5).flex_none().cursor_pointer().bg(active ? t.selected : t.surface).hover(s => s.bg(t.hover)).tooltip(tooltip || label).on_click(action).child(label); }
   render(cx) {
     const t = theme(), groups = groupedMatches(this.matches), empty = !this.query.value().trim(), loading = Boolean(this.loading);
+    const jump = this.mode === 'files' && !this.options.wholeWord && !this.options.regex;
+    const coordinates = match => match?.line ? `:${match.line}${match.column ? ':' + match.column : ''}` : '';
     return v_flex().id('project-search').size_full().min_h(0).min_w(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(TYPE.md).p(12).gap(8)
       .child(h_flex().flex_none().gap(8).items_center().child(div().font_semibold().text_size(TYPE.lg).child(this.roots?.length > 1 ? 'Workspace search' : 'Project search')).child(div().flex_1().min_w(0).truncate().text_color(t.dim).tooltip(this.roots?.map(source => source.root).join(' · ') || this.root || '').child(this.roots?.length > 1 ? `${this.roots.length} folders` : this.root || 'No folder')))
       .child(h_flex().flex_none().gap(5).items_center().child(Input.new(this.query).h(32).flex_1().min_w(80).px(8).rounded(5).bg(t.surface).border_1().border_color(t.input))
         .child(this.chip('content', 'Content', this.mode === 'content', (_e, cx) => { this.mode = 'content'; this.schedule(cx); }, t))
-        .child(this.chip('files', 'Files', this.mode === 'files', (_e, cx) => { this.mode = 'files'; this.schedule(cx); }, t))
+        .child(this.chip('files', 'Files', this.mode === 'files', (_e, cx) => { this.mode = 'files'; this.schedule(cx); }, t, 'File name or initials · path:line:column · Enter previews the first result'))
         .child(div().id('search-refresh').w(24).h(24).p(0).flex_none().flex().items_center().justify_center().rounded(4)
           .text_color(loading ? t.accent : t.muted).disabled(loading).tooltip(`${loading ? 'Searching…' : 'Run search'}\nRead only · respects ignore rules · up to 500 matches / 30 per file · files up to 2 MiB`).accessibility_label('Run search')
           .when(loading, el => el.cursor_default()).when(!loading, el => el.cursor_pointer().hover(s => s.bg(t.hover)))
@@ -108,12 +113,13 @@ export default class Search {
       .child(h_flex().id('search-panes').flex_1().min_h(0).min_w(0).items_stretch().overflow_hidden().gap(10)
         .child(v_flex().id('search-results').flex_1().h_full().min_w(0).min_h(0).overflow_y_scrollbar().pr(16)
           .when(Boolean(this.selected), el => el.max_w(350))
-          .when(!groups.length, el => el.child(div().p(10).text_color(t.dim).child(empty ? 'Enter text to search this folder. File filters accept comma-separated globs.' : this.loading ? 'Searching…' : this.error ? '' : 'No matches')))
+          .when(!groups.length, el => el.child(div().p(10).text_color(t.dim).child(empty ? (jump ? 'Type a name or initials, e.g. ccc for chat-composer.component.ts. Add :line or :line:column and press Enter to preview.' : 'Enter text to search this folder. File filters accept comma-separated globs.') : this.loading ? 'Searching…' : this.error ? '' : 'No matches')))
           .children(groups.map(group => v_flex().flex_none().min_w(0).mb(6)
-            .child(h_flex().id(`search-file-${group.key || group.path}`).min_h(30).px(6).gap(6).items_center().cursor_pointer().bg(t.surface).on_click((_e, cx) => { if (this.mode === 'files') this.choose(group.matches[0], cx); else { this.collapsed.has(group.key || group.path) ? this.collapsed.delete(group.key || group.path) : this.collapsed.add(group.key || group.path); cx.notify(); } }).child(div().text_color(t.dim).child(this.mode === 'files' ? '•' : this.collapsed.has(group.key || group.path) ? '▸' : '▾')).child(fileIcon(group.path)).child(div().flex_1().min_w(0).truncate().tooltip(group.root ? `${group.root}/${group.path}` : group.path).child(group.root ? `${group.rootName} · ${group.path}` : group.path)).when(this.mode !== 'files', el => el.child(div().text_color(t.dim).child(String(group.matches.length)))))
+            .child(h_flex().id(`search-file-${group.key || group.path}`).min_h(30).px(6).gap(6).items_center().cursor_pointer().bg(this.selected && group.matches.includes(this.selected) ? t.selected : t.surface).on_click((_e, cx) => { if (this.mode === 'files') this.choose(group.matches[0], cx); else { this.collapsed.has(group.key || group.path) ? this.collapsed.delete(group.key || group.path) : this.collapsed.add(group.key || group.path); cx.notify(); } }).child(div().text_color(t.dim).child(this.mode === 'files' ? '•' : this.collapsed.has(group.key || group.path) ? '▸' : '▾')).child(fileIcon(group.path)).child(div().flex_1().min_w(0).truncate().tooltip(group.root ? `${group.root}/${group.path}` : group.path).child(group.root ? `${group.rootName} · ${group.path}` : group.path)).when(this.mode !== 'files', el => el.child(div().text_color(t.dim).child(String(group.matches.length))))
+              .when(this.mode === 'files' && Boolean(group.matches[0].line), el => el.child(div().flex_none().text_color(t.accent).child(coordinates(group.matches[0])))))
             .when(this.mode !== 'files' && !this.collapsed.has(group.key || group.path), el => el.children(group.matches.map((match, i) => h_flex().id(`search-match-${group.key || group.path}-${i}`).min_h(28).px(8).gap(6).items_center().cursor_pointer().bg(this.selected === match ? t.selected : t.background).hover(s => s.bg(t.hover)).on_click((_e, cx) => this.choose(match, cx)).child(div().w(40).flex_none().text_right().text_color(t.dim).child(String(match.line))).child(div().flex_1().min_w(0).truncate().child(match.text))))))))
         .when(Boolean(this.selected), el => el.child(v_flex().id('search-preview-pane').flex_1().h_full().min_w(0).min_h(0).overflow_hidden().border_l(1).border_color(t.border)
-          .child(h_flex().flex_none().px(8).gap(6).items_center().child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(this.selected.path)).child(this.chip('add-reference', 'Add reference', false, (_e, cx) => this.reference(cx), t, 'Add this file and line to pending prompts')).child(closeButton('search-close-preview', 'Close preview', (_e, cx) => { this.selected = null; this.preview.clear(); cx.notify(); }, t)))
+          .child(h_flex().flex_none().px(8).gap(6).items_center().child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(this.selected.path + coordinates(this.selected))).child(this.chip('add-reference', 'Add reference', false, (_e, cx) => this.reference(cx), t, 'Add this file and its location to pending prompts')).child(closeButton('search-close-preview', 'Close preview', (_e, cx) => { this.selected = null; this.preview.clear(); cx.notify(); }, t)))
           .child(this.preview.render(cx)))));
   }
 }
