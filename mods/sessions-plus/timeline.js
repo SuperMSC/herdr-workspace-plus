@@ -6,6 +6,8 @@ import { v_flex, h_flex } from "gpui-base";
 import { appHome, exec, theme, openOverlay, closeOverlay } from "herdr";
 import { createActivityClient } from "./activity-client.js";
 import { activityTarget, activityReference } from "./activity-model.js";
+import { hn } from "./names.js";
+import { clip, wellFormed } from "./text-safe.js";
 export default class Timeline {
   init(p, cx) {
     this.p = p; this.events = []; this.pages = []; this.pageIndex = 0; this.warnings = []; this.generation = 0; this.error = ""; this.handle = cx.focus_handle(); this.handle.focus();
@@ -37,13 +39,13 @@ export default class Timeline {
         .child(refreshButton(t, "timeline-refresh", "Refresh timeline", cx => this.load(cx, true), {
           loading: this.loading, disabled: !this.target, hint: "Read only · latest first · timestamps and explicit duration fields only · no generated summary"
         })))
-      .child(div().truncate().text_size(TYPE.xs).text_color(t.dim).child(this.target ? `${this.target.provider} · ${this.target.title} · ${this.target.id}` : "No verified local session"))
+      .child(div().truncate().text_size(TYPE.xs).text_color(t.dim).child(this.target ? `${this.target.provider} · ${hn.title(this.target.title)} · ${this.target.id}` : "No verified local session"))
       .when(this.stale, el => el.child(div().text_color(t.ansi3).child("Previous evidence retained · refresh required")))
       .when(Boolean(this.error || this.notice), el => el.child(div().text_color(this.error ? t.ansi1 : t.muted).child(this.error || this.notice)))
       .child(this.selected ? v_flex().flex_1().min_h(0).gap(8).child(button("timeline-detail-back", "Back to page", cx => { this.selected = null; cx.notify(); })).child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().flex_1().min_h(0).gap(8).child(div().font_semibold().child(this.selected.title)).child(div().text_size(TYPE.xs).text_color(t.dim).child("Recorded excerpt · up to 2,400 characters; omitted text is marked …")).child(div().child(this.selected.text)).when(this.selected.files.length > 0, el => el.child(div().text_size(TYPE.sm).text_color(t.muted).child("Recorded target paths (long paths may be shortened)\n" + this.selected.files.join("\n")))))).child(h_flex().gap(6).child(button("timeline-detail-copy", "Copy evidence", cx => cx.write_to_clipboard(activityReference(this.target, this.selected)))).child(button("timeline-detail-queue", "Add to pending prompts…", () => this.queue(this.selected)))) : dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("timeline-events").flex_1().min_h(0).gap(7).children(this.events.map(event => v_flex().id(`timeline-${event.id}`).flex_none().p(9).gap(5).rounded(6).bg(t.raised)
         .child(h_flex().gap(7).items_center().child(div().flex_1().font_semibold().text_color(event.kind === "prompt" ? t.accent : t.foreground).child(event.title)).child(div().text_size(TYPE.xs).text_color(t.dim).child(event.timestamp ? new Date(event.timestamp).toLocaleString() : "Timestamp unavailable")))
-        .child(div().text_size(TYPE.sm).child(event.text.length > 300 ? event.text.slice(0, 300) + "…" : event.text))
-        .when(event.files.length > 0, el => el.child(div().text_size(TYPE.xs).text_color(t.muted).child("Recorded tool target(s) · success not inferred\n" + event.files.slice(0, 3).map(file => file.length > 100 ? file.slice(0, 100) + "…" : file).join("\n"))))
+        .child(div().text_size(TYPE.sm).child(event.text.length > 300 ? clip(event.text, 300) + "…" : wellFormed(event.text)))
+        .when(event.files.length > 0, el => el.child(div().text_size(TYPE.xs).text_color(t.muted).child("Recorded tool target(s) · success not inferred\n" + event.files.slice(0, 3).map(file => file.length > 100 ? clip(file, 100) + "…" : wellFormed(file)).join("\n"))))
         .when(event.durationMs !== null, el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child(`Explicit recorded duration: ${(event.durationMs / 1000).toFixed(2)} s`)))
         .child(h_flex().gap(6).child(button(`timeline-detail-${event.id}`, "Details", cx => { this.selected = event; cx.notify(); })).child(button(`timeline-copy-${event.id}`, "Copy evidence", cx => cx.write_to_clipboard(activityReference(this.target, event)))).child(button(`timeline-queue-${event.id}`, "Add to pending prompts…", () => this.queue(event))))))
         .when(!this.events.length && !this.loading && !this.notice && !this.error, el => el.child(div().p(12).text_color(t.muted).child("No supported events in this byte page.")))

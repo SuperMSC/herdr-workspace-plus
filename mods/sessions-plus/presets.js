@@ -7,6 +7,7 @@ import { projectContext } from "./project-context.js";
 import { commandContext } from "./commands-model.js";
 import { PRESETS_KEY, PRESET_WORKSPACES_KEY, PRESET_LIMITS, PRESET_WORKING, presetState, presetForm, presetRevision, presetDraftRevision, presetDraftContent, parsePresetForm, savePresetDraft, removePresetDraft, savePreset, removePreset, copyPreset, favoritePreset, preparedPreset, reservePresetLaunch, patchPresetLaunch, reviewPresetLaunch, applyPresetRoots } from "./presets-model.js";
 import { launchWorkspacePreset, presetAppCommand } from "./presets-client.js";
+import { hn } from "./names.js";
 const token = prefix => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}-${Math.random().toString(36).slice(2, 7)}`;
 
 export default class WorkspacePresets {
@@ -113,8 +114,8 @@ export default class WorkspacePresets {
     const button = (id, label, action, disabled = false, primary = false) => div().id(id).px(8).py(5).flex_none().rounded(5).bg(primary ? t.solid : t.raised).text_color(disabled ? t.dim : primary ? t.solid_foreground : t.foreground).when(!disabled, el => el.cursor_pointer().hover(row => row.bg(t.hover))).on_click((_event, cx) => { cx.stop_propagation(); if (!disabled) action(cx); }).child(label);
     const detail = (label, value) => v_flex().gap(3).child(div().text_size(TYPE.xs).text_color(t.dim).child(label)).child(div().text_size(TYPE.sm).text_color(t.muted).child(value));
     const result = row => v_flex().id(`preset-result-${row.token}`).gap(6).p(10).rounded(6).bg(t.background)
-      .child(div().font_semibold().child(`${row.name} · ${row.status === "complete" ? "Workspace created" : row.status}`))
-      .child(div().text_size(TYPE.xs).text_color(t.dim).child(`${row.on || "This computer"}${row.spaceId ? ` · ${row.spaceId}` : ""} · ${row.spaceMarker}`))
+      .child(div().font_semibold().child(`${hn.name(row.name)} · ${row.status === "complete" ? "Workspace created" : row.status}`))
+      .child(div().text_size(TYPE.xs).text_color(t.dim).child(`${row.on ? hn.machine(row.on) : "This computer"}${row.spaceId ? ` · ${row.spaceId}` : ""} · ${row.spaceMarker}`))
       .children(row.items.map(item => v_flex().gap(2).child(div().text_color(item.error ? t.blocked : t.muted).child(`${item.title}: ${item.status}${item.processStatus ? ` · ${item.processStatus}` : ""}${item.address ? ` · ${item.address}` : ""}`)).when(Boolean(item.error), el => el.child(div().text_size(TYPE.xs).text_color(t.blocked).child(item.error)))))
       .when(Boolean(row.error), el => el.child(div().text_color(t.blocked).child(row.error)))
       .when(!["complete", "failed"].includes(row.status) && !row.reviewed, el => el.child(div().text_size(TYPE.xs).text_color(t.muted).child("Created items remain in Herdr. Inspect this result and its launch marker before starting another workspace; nothing retries automatically.")))
@@ -133,9 +134,9 @@ export default class WorkspacePresets {
     } else if (this.preview) {
       const config = this.preview.config;
       body = v_flex().id("preset-launch-preview").flex_1().min_h(0).gap(10)
-        .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().flex_1().min_h(0).gap(10).child(div().font_semibold().child(`Launch ${config.name}`))
-          .child(detail("New workspace", `${config.on || "This computer"} · ${config.root}`)).child(detail("File roots", config.roots.join("\n")))
-          .child(detail("Agent tab", JSON.stringify(config.agentArgv))).children(config.tabs.map(tab => detail(`Terminal: ${tab.name} · ${tab.cwd}`, JSON.stringify(tab.argv))))
+        .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().flex_1().min_h(0).gap(10).child(div().font_semibold().child(`Launch ${hn.name(config.name)}`))
+          .child(detail("New workspace", `${config.on ? hn.machine(config.on) : "This computer"} · ${hn.path(config.root)}`)).child(detail("File roots", config.roots.map(root => hn.path(root)).join("\n")))
+          .child(detail("Agent tab", JSON.stringify(config.agentArgv))).children(config.tabs.map(tab => detail(`Terminal: ${hn.label(tab.name)} · ${hn.path(tab.cwd)}`, JSON.stringify(tab.argv))))
           .child(div().text_color(t.muted).child(`Creates one new workspace and ${config.tabs.length + 1} terminal tabs. Every program below starts only when you press Launch. No prompt is sent and no setup hook is discovered.`))
           .child(div().text_size(TYPE.xs).text_color(t.dim).child("Herdr starts these commands in its login shell and keeps the shell open afterward. Session creation does not prove a command completed. A partial launch stops and keeps its created items."))))
         .child(h_flex().gap(8).justify_end().child(button("preset-preview-back", "Back", cx => this.back(cx))).child(button("preset-launch", "Launch workspace", cx => this.launch(cx), Boolean(this.busyToken), true)));
@@ -145,11 +146,11 @@ export default class WorkspacePresets {
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("preset-list").flex_1().min_h(0).gap(9)
         .children([...state.presets].sort((a, b) => Number(b.favorite) - Number(a.favorite)).map(preset => v_flex().id(`preset-${preset.id}`).p(10).gap(6).rounded(6).bg(t.raised)
           .child(h_flex().gap(6).items_center().child(button(`preset-favorite-${preset.id}`, preset.favorite ? "★" : "☆", cx => this.mutate(state => favoritePreset(state, preset.id), cx)))
-            .child(div().flex_1().truncate().font_semibold().child(preset.name))
+            .child(div().flex_1().truncate().font_semibold().child(hn.name(preset.name)))
             .child(button(`preset-edit-${preset.id}`, "Edit", cx => this.openForm(preset, cx))).child(button(`preset-copy-${preset.id}`, "Copy", cx => this.mutate(state => copyPreset(state, preset), cx)))
             .child(button(`preset-remove-${preset.id}`, "Remove", cx => { this.confirmDelete = { id: preset.id, revision: presetRevision(preset) }; cx.notify(); }))
             .child(button(`preset-preview-${preset.id}`, "Preview launch", cx => this.prepare(preset, cx), false, true)))
-          .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(preset.root).child(`${preset.on || "This computer"} · ${preset.root}`))
+          .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(hn.path(preset.root)).child(`${preset.on ? hn.machine(preset.on) : "This computer"} · ${hn.path(preset.root)}`))
           .child(div().text_size(TYPE.xs).text_color(t.muted).child(`${preset.roots.length} file roots · agent + ${preset.tabs.length} terminal tabs`))
           .when(this.confirmDelete?.id === preset.id, el => el.child(h_flex().gap(8).items_center().child(div().flex_1().child("Remove this saved preset? Existing workspaces stay."))
             .child(button(`preset-remove-no-${preset.id}`, "Keep", cx => { this.confirmDelete = null; cx.notify(); }))

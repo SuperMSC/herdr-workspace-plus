@@ -6,6 +6,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
 import { checking, exec, openOverlay, panes, spaces, theme, window } from "herdr";
 import { privacyEnabled } from "./privacy.js";
+import { hn } from "./names.js";
 import {
   SAMPLE_EVERY, OPEN_SAMPLE_EVERY, CONFIRM_TIMEOUT, LSOF_ARGS, SS_ARGS, lsofCwdArgs,
   parseLsof, parseSs, parseLsofCwd, groupPorts, canStopPort, portUrl, portRowKey, isBenignLsofExit,
@@ -182,7 +183,7 @@ export default class Ports {
     const pidLabel = entry.pid ? String(entry.pid) : "—";
     const rowTooltip = hidden
       ? `localhost:${entry.port}`
-      : [entry.command || "unknown", `PID ${pidLabel}`, entry.cwd || ""].filter(Boolean).join(" · ");
+      : [entry.command || "unknown", `PID ${pidLabel}`, hn.path(entry.cwd || "")].filter(Boolean).join(" · ");
 
     const openBtn = div().id(`port-open-${key}`).h(24).px(7).flex_none().flex().items_center().justify_center().rounded(4)
       .text_size(TYPE.xs).text_color(t.muted).cursor_pointer().hover(el => el.bg(t.hover).text_color(t.foreground))
@@ -243,12 +244,12 @@ export default class Ports {
           const expanded = !isOther || this.otherExpanded;
           const groupTitle = isOther
             ? `Other · ${group.items.length}`
-            : (hidden ? "Workspace" : group.label);
+            : (hidden ? "Workspace" : hn.name(group.label));
           const groupHeader = h_flex().id(`ports-group-${group.id}`).h(26).pl(10).pr(16).gap(6).items_center().bg(t.raised)
             .when(isOther, el => el.cursor_pointer().hover(h => h.bg(t.hover))
               .on_click((_e, cx) => { this.otherExpanded = !this.otherExpanded; cx.notify(); })
               .child(svg(`mods/sessions-plus/chevron-${expanded ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim)))
-            .when(!isOther && !hidden && Boolean(group.root), el => el.tooltip(group.root))
+            .when(!isOther && !hidden && Boolean(group.root), el => el.tooltip(hn.path(group.root)))
             .child(div().flex_1().min_w(0).truncate().text_size(TYPE.xs).font_medium().text_color(t.muted).child(groupTitle))
             .when(!isOther, el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child(String(group.items.length))));
           return v_flex().flex_none().when(index > 0, el => el.border_t(1).border_color(t.border))

@@ -7,6 +7,7 @@ import { exec, appHome, theme, settings, openOverlay, closeOverlay } from "herdr
 import { projectContext } from "./file-tabs.js";
 import { createGraphClient } from "./graph-reader.js";
 import { validateGraphData } from "./graph-model.js";
+import { hn } from "./names.js";
 
 const tones = ["ansi4", "ansi2", "ansi5", "ansi3", "ansi6", "ansi1"];
 export default class GitGraph {
@@ -48,7 +49,7 @@ export default class GitGraph {
   row(row, t) {
     return h_flex().h(32).w_full().min_w(0).items_center().gap(8).bg(this.selected?.hash === row.hash ? t.selected : t.background)
       .child(this.lane(row, t)).child(div().w(68).flex_none().text_size(TYPE.xs).text_color(row.head ? t.accent : t.dim).child(row.hash.slice(0, 8)))
-      .child(div().flex_1().min_w(0).truncate().tooltip(row.subject).child(`${row.head ? "HEAD · " : ""}${row.refs.length ? row.refs.join(" · ") + "  │  " : ""}${row.subject || "(no subject)"}`))
+      .child(div().flex_1().min_w(0).truncate().tooltip(row.subject).child(`${row.head ? "HEAD · " : ""}${row.refs.length ? row.refs.map(ref => hn.branch(ref)).join(" · ") + "  │  " : ""}${row.subject || "(no subject)"}`))
       .child(div().w(110).flex_none().truncate().text_size(TYPE.xs).text_color(t.dim).child(row.author))
       .child(div().w(78).flex_none().text_size(TYPE.xs).text_color(t.dim).child(new Date(row.time * 1000).toLocaleDateString()));
   }
@@ -59,12 +60,12 @@ export default class GitGraph {
     return v_flex().id("git-graph").size_full().min_h(0).min_w(0).p(14).gap(8).bg(t.popover).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
       .on_key_down((event, cx) => { if (event.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } })
       .child(h_flex().flex_none().gap(7).items_center().child(div().flex_1().font_semibold().text_size(TYPE.lg).child("Git graph"))
-        .child(button("graph-branches", this.selection === "all" ? "All branches ▾" : this.selection === "HEAD" ? "Current HEAD ▾" : this.selection.replace(/^refs\/(heads|remotes|tags)\//, "") + " ▾", cx => { this.branchMenu = !this.branchMenu; cx.notify(); }, this.loading))
+        .child(button("graph-branches", this.selection === "all" ? "All branches ▾" : this.selection === "HEAD" ? "Current HEAD ▾" : hn.branch(this.selection.replace(/^refs\/(heads|remotes|tags)\//, "")) + " ▾", cx => { this.branchMenu = !this.branchMenu; cx.notify(); }, this.loading))
         .child(refreshButton(t, "graph-refresh", "Refresh commit graph", cx => this.refresh(cx), {
           loading: this.loading, hint: "Read only · refs are from the last fetch"
         })))
-      .child(div().flex_none().truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(this.data?.root || this.context.cwd || "").child(`${this.context.on || "This computer"} · ${this.data?.root || this.context.cwd || "No folder"}`))
-      .when(this.branchMenu, el => el.child(dialogScroll(v_flex().flex_none().max_h(220), v_flex().id("graph-branch-picker").max_h(220).flex_none().gap(3).child(Input.new(this.branchInput).h(30).px(7).bg(t.background).border_1().border_color(t.border)).children(choices.map(ref => button(`graph-branch-${ref.name}`, ref.label, cx => this.chooseBranch(ref.name, cx)))))))
+      .child(div().flex_none().truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(hn.path(this.data?.root || this.context.cwd || "")).child(`${this.context.on ? hn.machine(this.context.on) : "This computer"} · ${hn.path(this.data?.root || this.context.cwd) || "No folder"}`))
+      .when(this.branchMenu, el => el.child(dialogScroll(v_flex().flex_none().max_h(220), v_flex().id("graph-branch-picker").max_h(220).flex_none().gap(3).child(Input.new(this.branchInput).h(30).px(7).bg(t.background).border_1().border_color(t.border)).children(choices.map(ref => button(`graph-branch-${ref.name}`, ref.name === "all" || ref.name === "HEAD" ? ref.label : hn.branch(ref.label), cx => this.chooseBranch(ref.name, cx)))))))
       .when(Boolean(this.error), el => el.child(div().flex_none().text_color(t.blocked).child(`${this.stale ? "Stale graph · " : ""}${this.error}`)))
       .child(div().id("graph-list-wrap").flex_1().min_h(0).min_w(0).overflow_hidden().child(v_virtual_list("graph-commits", rows.length, 32, index => `${revision}:${rows[index].hash}`, range => rows.slice(range.start, range.end).map(row => this.row(row, t))).track_scroll(this.scroll).size_full().on_item_click((key, cx) => { const prefix = `${revision}:`; if (typeof key === "string" && key.startsWith(prefix)) this.pick(key.slice(prefix.length), cx, revision); })))
       .when(!rows.length && !this.loading && !this.error, el => el.child(div().p(12).text_color(t.dim).child("This checkout has no commits in the selected view.")))

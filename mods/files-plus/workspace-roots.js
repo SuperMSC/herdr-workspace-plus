@@ -4,6 +4,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { shared, setShared, theme, exec, pickFolder, spaces, closeOverlay } from "herdr";
 import { WORKSPACES_KEY, ROOT_LIMIT, workspaceKey, workspaceRoots, normalizeWorkspaceRoot, addWorkspaceRoot, saveWorkspace, resetWorkspace } from "./workspace-model.js";
+import { hn } from "./names.js";
 
 export default class WorkspaceRoots {
   init(p, cx) {
@@ -61,7 +62,7 @@ export default class WorkspaceRoots {
       .child(div().font_semibold().text_size(TYPE.lg).child("Workspace folders"))
       .child(div().text_color(t.muted).child(`Folders stay attached to this workspace, including while a linked file is focused. Up to ${ROOT_LIMIT} folders on ${this.context.on || "this computer"}.`))
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("workspace-folder-list").flex_1().min_h(0).gap(6).children(this.roots.map((root, index) => h_flex().id(`workspace-folder-${index}`).gap(6).py(5).items_center()
-        .child(v_flex().flex_1().min_w(0).child(div().font_semibold().truncate().child(root.name)).child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(root.path).child(root.path)))
+        .child(v_flex().flex_1().min_w(0).child(div().font_semibold().truncate().child(hn.name(root.name))).child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(hn.path(root.path)).child(hn.path(root.path))))
         .child(button(`workspace-up-${index}`, "↑", cx => this.move(index, -1, cx), this.busy || index === 0))
         .child(button(`workspace-down-${index}`, "↓", cx => this.move(index, 1, cx), this.busy || index === this.roots.length - 1))
         .child(button(`workspace-remove-${index}`, "Remove", cx => { this.roots = this.roots.filter((_, at) => at !== index); cx.notify(); }, this.busy || this.roots.length < 2))))))

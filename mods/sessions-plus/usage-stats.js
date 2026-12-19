@@ -6,6 +6,7 @@ import { appHome, exec, theme, shared, setShared, window, settings, openOverlay,
 import { PROVIDERS, UUID, sessionKey } from "./model.js";
 import { providerIcon } from "./icons.js";
 import { RANGES, TOKEN_PROVIDERS, PLAN_PRICE_KEY, planPrice, planMultiple, planLabel, usageResult, formatTokens, formatUsd, formatCount, shortModel, folderName } from "./usage-model.js";
+import { hn } from "./names.js";
 
 export const USAGE_RANGE_KEY = "sessions-plus.usage-range";
 const STALE_AFTER = 300000;
@@ -253,8 +254,8 @@ export default class UsageStats {
           ...(models.length ? [] : [div().text_color(t.dim).child("No model usage in this period.")]),
         ]))
         .child(this.table(t, "Projects", [
-          ...view.projects.map(project => h_flex().id(`usage-project-${project.cwd}`).gap(8).items_center().py(3).tooltip(project.cwd)
-            .child(div().w(190).flex_none().min_w(0).truncate().child(folderName(project.cwd)))
+          ...view.projects.map(project => h_flex().id(`usage-project-${project.cwd}`).gap(8).items_center().py(3).tooltip(hn.path(project.cwd))
+            .child(div().w(190).flex_none().min_w(0).truncate().child(hn.name(folderName(project.cwd))))
             .child(h_flex().flex_1().min_w(0).h(6).rounded(3).overflow_hidden().bg(t.raised)
               .children(TOKEN_PROVIDERS.filter(provider => project.providers[provider] > 0).map(provider => div().h_full().w(`${Math.max(0.5, project.providers[provider] / (maxProject || 1) * 100)}%`).bg(colors[provider]))))
             .child(right(80, `${formatCount(project.sessions)} sessions`)).child(right(70, formatTokens(project.tokens))).child(right(80, formatUsd(project.cost), t.foreground))),
@@ -265,10 +266,10 @@ export default class UsageStats {
             const openable = session.store?.startsWith("/") && UUID.test(session.id ?? "");
             return h_flex().id(`usage-session-${session.provider}-${session.id}`).gap(8).items_center().p(6).rounded(6)
               .when(openable, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.openSession(session)))
-              .tooltip(`${session.title}\n${session.cwd}\n${session.provider} ${session.id}${openable ? "\nClick to open its work timeline" : ""}`)
+              .tooltip(`${hn.title(session.title)}\n${hn.path(session.cwd)}\n${session.provider} ${session.id}${openable ? "\nClick to open its work timeline" : ""}`)
               .child(providerIcon(session.provider, 15).flex_none())
-              .child(v_flex().flex_1().min_w(0).child(div().truncate().child(session.title))
-                .child(div().truncate().text_size(TYPE.xs).text_color(t.dim).child(`${folderName(session.cwd)}${session.origin && session.origin !== "main" ? ` · ${session.origin}` : ""} · ${formatCount(session.requests)} requests`)))
+              .child(v_flex().flex_1().min_w(0).child(div().truncate().child(hn.title(session.title)))
+                .child(div().truncate().text_size(TYPE.xs).text_color(t.dim).child(`${hn.name(folderName(session.cwd))}${session.origin && session.origin !== "main" ? ` · ${session.origin}` : ""} · ${formatCount(session.requests)} requests`)))
               .child(right(70, formatTokens(session.tokens))).child(right(80, formatUsd(session.cost), t.foreground));
           }),
           ...(view.sessions.length ? [] : [div().text_color(t.dim).child("No sessions in this period.")]),

@@ -519,3 +519,24 @@ test("screen summaries and Git exceptions are bounded and scoped to the current 
  assert.equal(projectModel.gitAlerts(git,ci,901000),null);
  assert.equal(projectModel.gitAlerts({...git,modified:2,conflicts:1,ahead:3}).text,"!1 M2 ↑3");
 });
+test('emoji cut at every title limit leaves no lone UTF-16 surrogate in the rendered sidebar, Pinned section or hover preview',async()=>{
+ // Herdr converts every rendered string to Rust UTF-8; half an emoji stops the whole sidebar from re-rendering.
+ const LONE=/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+ const strings=(value,out=[],seen=new Set())=>{if(typeof value==='string')out.push(value);else if(Array.isArray(value))for(const item of value)strings(item,out,seen);else if(value&&typeof value==='object'&&!seen.has(value)){seen.add(value);if(value.attrs&&value.childNodes){strings(Object.values(value.attrs),out,seen);strings(value.childNodes,out,seen);}}return out;};
+ const clean=(tree,label)=>{const all=strings(tree);assert(all.length>20,label);for(const text of all)assert(!LONE.test(text),`${label}: ${JSON.stringify(text.slice(0,40))}`);return all;};
+ for(const lead of ['a','ab']){
+  // "a😀😀…" splits a pair on even cuts and "ab😀😀…" on odd ones, so every limit (119, 159, 499, 1999, 2047, …) is exercised.
+  const long=lead+'😀'.repeat(2100),f=harness();
+  Object.assign(f.agent,{title:long,space_name:long,tab_name:long,pinned:true});Object.assign(f.terminal,{title:long,name:long});Object.assign(f.child,{title:long,name:long});
+  f.space.name=long;f.space.tabs[0].name=long;
+  const tree=f.render(),row=f.view.result.rows.find(row=>row.address==='t1');assert(row);
+  assert(clean(tree,'project view').some(text=>text==='Pinned'),'the agent is rendered in the Pinned section');
+  const tasks=[];f.cx.spawn=fn=>tasks.push(fn(f.cx));
+  f.view.screen=async()=>projectModel.screenSummary(['','z'].map(pad=>'😀'.repeat(7000)+pad+'\na'+'😀'.repeat(100)+'\nab'+'😀'.repeat(100))[lead.length-1]);
+  f.view.hoverRow(row,true,f.cx);f.advance(450);await tasks[0];assert(f.view.preview?.text,'hover preview loaded');
+  const hovered=f.render(),entity=nodes(hovered).find(node=>node.attrs.id===`unified-entity-${row.id}`);entity.events.on_hover(true,f.cx);
+  const tooltip=clean(f.render(),'hover preview').find(text=>text.includes(f.view.preview.text));assert(tooltip,'preview reaches the tooltip');
+  clean(f.render({density:'compact'}),'compact');
+  f.open('unified-view-menu');f.click('unified-view-menu-status');clean(f.render(),'status view');
+ }
+});

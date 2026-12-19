@@ -39,6 +39,20 @@ export function attentionKeys(source, layoutName, layout, platform = process.pla
   return bindLayoutKey(source, layoutName, shortcut, "project-spaces.next-attention");
 }
 
+// Open with (Files Plus) runs through the Sessions Plus footer, so it needs that footer. macOS only.
+export function openWithKeys(source, layoutName, layout, platform = process.platform) {
+  const shortcut = "cmd-shift-o";
+  if (platform !== "darwin" || !zenFooter(layout)) return { keys: source, changed: false, shortcut, unavailable: true };
+  return bindLayoutKey(source, layoutName, shortcut, "sessions-plus.open-with");
+}
+
+// Hide names toggles through the Sessions Plus footer's command loop, so it needs that footer.
+export function hideNamesKeys(source, layoutName, layout, platform = process.platform) {
+  const shortcut = platform === "darwin" ? "cmd-shift-h" : "ctrl-shift-h";
+  if (!zenFooter(layout)) return { keys: source, changed: false, shortcut, unavailable: true };
+  return bindLayoutKey(source, layoutName, shortcut, "sessions-plus.hide-names");
+}
+
 // Only shadow the stock close actions in this layout. Never replace terminal or user shortcuts.
 export function workspaceKeys(source, layoutName, layout) {
   const keys = structuredClone(source), section = "layout:" + layoutName;
@@ -76,10 +90,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const zen = zenKeys(launcher.keys, name, layout);
   const attention = attentionKeys(zen.keys, name, layout);
   if (attention.conflict) console.log("Preserved existing shortcut " + attention.shortcut);
-  const guard = workspaceKeys(attention.keys, name, layout);
+  const openWith = openWithKeys(attention.keys, name, layout);
+  const hideNames = hideNamesKeys(openWith.keys, name, layout);
+  const guard = workspaceKeys(hideNames.keys, name, layout);
   if (guard.added.length) console.log("Close protection enabled for " + guard.added.join(", "));
   if (guard.skipped.length) console.log("Preserved custom bindings for " + guard.skipped.join(", "));
-  if (launcher.changed || zen.changed || attention.changed || guard.added.length) {
+  if (launcher.changed || zen.changed || attention.changed || openWith.changed || hideNames.changed || guard.added.length) {
     if (readFileSync(path, "utf8") !== before) throw new Error("Keys changed; retry without overwriting them.");
     writeFileSync(path, JSON.stringify(guard.keys, null, 2) + "\n");
   }
@@ -88,4 +104,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (zen.unavailable) console.log("Zen mode requires a Sessions Plus status footer in this layout.");
   else if (zen.conflict) console.log(`Zen shortcut already used in ${zen.conflict}; enter through Launch and exit with herdr-app do layout.show --id ${ZEN_FOOTER}.`);
   else console.log(`Zen mode${zen.changed ? "" : " already bound"}: ${zen.shortcut}`);
+  if (openWith.conflict) console.log(`Open with shortcut already used in ${openWith.conflict}; use the project or Files menu.`);
+  else if (!openWith.unavailable) console.log(`Open with${openWith.changed ? "" : " already bound"}: ${openWith.shortcut}`);
+  if (hideNames.conflict) console.log(`Hide names shortcut already used in ${hideNames.conflict}; use Sessions → Tools → Hide names.`);
+  else if (!hideNames.unavailable) console.log(`Hide names${hideNames.changed ? "" : " already bound"}: ${hideNames.shortcut}`);
 }

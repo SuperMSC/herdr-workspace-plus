@@ -9,6 +9,7 @@ import { test } from "node:test";
 import * as model from "../mods/files-plus/review-model.js";
 import { createGitReader } from "../mods/files-plus/git-reader.js";
 import { diffRows } from "../mods/files-plus/git-model.js";
+import * as reviewOrderModel from "../mods/files-plus/review-order.js";
 
 const context = { root: "/repo", on: null }, file = { path: "src/a.js", section: "unstaged" };
 const rows = diffRows(["@@ -1,2 +1,3 @@", " keep", "-old", "+new", "+extra"]);
@@ -209,7 +210,7 @@ test("another review view becomes readonly after a delivery locks the shared dra
 
 test("Changes supports before/after range selection and forbids Viewed for an incomplete preview", async () => {
   const overlays = []; let stored = null;
-  const dependencies = { ...model, div: element, projectContext: () => context, shared: () => stored, setShared(_key, value) { stored = value; }, openOverlay: value => overlays.push(value) };
+  const dependencies = { ...model, ...reviewOrderModel, div: element, projectContext: () => context, shared: () => stored, setShared(_key, value) { stored = value; }, openOverlay: value => overlays.push(value) };
   const source = (await readFile(new URL("../mods/files-plus/changes.js", import.meta.url), "utf8")).replace(/^import .+;$/gm, "").replace("export default class Changes {", "return class Changes {");
   const Changes = uiFunction(...Object.keys(dependencies), source)(...Object.values(dependencies));
   const view = new Changes();

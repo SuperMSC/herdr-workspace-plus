@@ -281,7 +281,10 @@ test("Stats reserves space only while waiting for the first result and fits a zo
   assert.equal(size().min_h, 386);
   await f.settle();
   assert.equal(size().min_h, undefined);
-  assert.equal(size().max_h, 760);
+  assert.equal(size().max_h, 386, "the popover may grow to the window height (900px at zoom 2) less 64px");
+  zoom = 1;
+  assert.equal(size().max_h, 836, "a taller usable window lets every quota window show without scrolling");
+  zoom = 2;
   bar.stats.load(f.cx, true);
   assert.equal(size().min_h, undefined, "refresh keeps the existing cards at their natural height");
   await f.settle();

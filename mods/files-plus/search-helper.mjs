@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { searchArgs, fileSearch, SEARCH_LIMIT } from './search-model.js';
 import { resolveRipgrep } from './search-program.mjs';
+import { clip } from "./text-safe.js";
 export function searchProject(options, { program, timeout = 8000, outputLimit = 2 * 1024 * 1024 } = {}) {
   if (!options.root || typeof options.query !== 'string') return Promise.reject(new Error('A folder and search text are required'));
   const executable = program || resolveRipgrep({ override: options.rg, cwd: options.root });
@@ -20,7 +21,7 @@ export function searchProject(options, { program, timeout = 8000, outputLimit = 
       let match;
       try { const event = JSON.parse(record); if (event.type === 'match') {
         const data = event.data, decode = field => typeof field?.text === 'string' ? field.text : field?.bytes ? Buffer.from(field.bytes, 'base64').toString('utf8') : '';
-        match = { path: decode(data.path).replace(/^\.\//, ''), line: data.line_number, text: decode(data.lines).replace(/[\r\n]+$/, '').slice(0, 2000) };
+        match = { path: decode(data.path).replace(/^\.\//, ''), line: data.line_number, text: clip(decode(data.lines).replace(/[\r\n]+$/, ''), 2000) };
       } } catch { return; }
       if (match) { if (matches.length < SEARCH_LIMIT) matches.push(match); else { limited = true; stop(); } }
     }

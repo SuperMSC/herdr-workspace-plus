@@ -6,6 +6,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { appHome, exec, theme, openOverlay, closeOverlay } from "herdr";
 import { createActivityClient } from "./activity-client.js";
 import { activityTarget } from "./activity-model.js";
+import { hn } from "./names.js";
 export default class SessionGallery {
   init(p, cx) {
     this.p = p; this.images = []; this.pages = []; this.pageIndex = 0; this.warnings = []; this.generation = 0; this.error = ""; this.scale = 1; this.handle = cx.focus_handle(); this.handle.focus(); this.read = createActivityClient(exec, appHome(), p);
@@ -54,7 +55,7 @@ export default class SessionGallery {
         .child(refreshButton(t, "gallery-refresh", "Refresh session images", cx => this.load(cx, true), {
           loading: this.loading, disabled: !this.target, hint: "Local records only · cache ≤24h / 32 MiB · remote URLs are never fetched"
         })))
-      .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().child(this.target ? `${this.target.provider} · ${this.target.title} · ${this.target.id}` : "No verified local session"))
+      .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().child(this.target ? `${this.target.provider} · ${hn.title(this.target.title)} · ${this.target.id}` : "No verified local session"))
       .when(Boolean(this.error || this.notice), el => el.child(div().text_color(this.error ? t.ansi1 : t.muted).child(this.error || this.notice)))
       .when(this.stale, el => el.child(div().text_color(t.ansi3).child("Previous images retained; the source page needs refresh.")))
       .child(content)

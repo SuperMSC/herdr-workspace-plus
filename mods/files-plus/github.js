@@ -6,6 +6,8 @@ import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
 import { shared, setShared, exec, appHome, theme, settings, readTextFile, openOverlay, closeOverlay, run, spaces, panes, focused } from "herdr";
 import { createGithubClient } from "./github-client.js";
 import { GITHUB_LIMITS, GITHUB_CONFIRM_MS, githubContext, githubRepo, githubPr, githubCounts, githubUrl, githubLogTarget, githubSummary, githubSetupState, githubError, githubActionError, githubCommentBody, createConfirmGate } from "./github-model.js";
+import { hn } from "./names.js";
+import { clip } from "./text-safe.js";
 
 const WORKTREE_SPLIT_RETRIES = 20;
 
@@ -340,7 +342,7 @@ export default class GithubPanel {
     const list = dialogScroll(v_flex().min_h(0), v_flex().id("github-pr-list").min_h(0).gap(5).children(this.prs.map(pr => div().id(`github-pr-${pr.number}`).p(8).rounded(5).bg(this.selected === pr.number ? t.selected : t.raised).cursor_pointer().hover(row => row.bg(t.hover))
       .on_click((_event, cx) => this.choose(pr.number, cx)).child(div().font_semibold().child(`#${pr.number} ${pr.title}`))
       .child(div().text_size(TYPE.xs).text_color(t.muted).child(statusText(pr)))
-      .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(pr.headRefName).child(`${pr.headRefName === this.branch ? "Branch name match · " : ""}${pr.headRefName}`)))), this.width >= 680 ? 0 : 14);
+      .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(hn.branch(pr.headRefName)).child(`${pr.headRefName === this.branch ? "Branch name match · " : ""}${hn.branch(pr.headRefName)}`)))), this.width >= 680 ? 0 : 14);
     const detail = this.detail;
     let preview = v_flex().id("github-pr-detail").flex_1().min_w(0).min_h(0).gap(8);
     if (detail) {
@@ -401,7 +403,7 @@ export default class GithubPanel {
           .child(div().h(64).border_1().border_color(t.border).rounded(5).bg(t.surface).child(Editor.new(this.commentEditor).size_full()))
           .child(h_flex().gap(6).items_center()
             .child(button("github-comment-submit", this.actionBusy === "comment" ? "Posting…" : commentArmed ? "Confirm comment" : "Comment", cx => this.submitComment(cx), writing, commentArmed ? t.accent : null))))
-        .when(Boolean(pr.body), el => el.child(div().pt(8).font_semibold().child("Description")).child(div().text_size(TYPE.sm).child(pr.body.slice(0, 4000))))
+        .when(Boolean(pr.body), el => el.child(div().pt(8).font_semibold().child("Description")).child(div().text_size(TYPE.sm).child(clip(pr.body, 4000))))
         .when(pr.bodyTruncated || pr.body.length > 4000, el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child("Description excerpt · open GitHub for the full text."))));
       preview = preview.child(contents);
     } else preview = preview.child(div().p(10).text_color(t.muted).child(this.detailLoading ? "Reading checks and review threads…" : this.repo && !this.prs.length ? "No pull requests found for this branch or the open list." : "Choose a pull request to read checks and review threads."));
@@ -430,7 +432,7 @@ export default class GithubPanel {
         .child(refreshButton(t, "github-refresh", "Refresh pull requests", cx => this.refresh(cx), {
           loading: busy, disabled: !this.context, hint: `Manual refresh · ${this.fetched ? new Date(this.fetched).toLocaleString() : "No successful read yet"}`
         })))
-      .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(this.context ? `${this.context.on || "This computer"} · ${this.context.root}` : "").child(this.repo ? `${this.repo.nameWithOwner} · ${this.context.on || "This computer"}` : this.context ? `${this.context.on || "This computer"} · ${this.context.root}` : "No captured repository"))
+      .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(this.context ? `${this.context.on ? hn.machine(this.context.on) : "This computer"} · ${hn.path(this.context.root)}` : "").child(this.repo ? `${hn.on() ? this.repo.nameWithOwner.split("/").map(part => hn.name(part)).join("/") : this.repo.nameWithOwner} · ${this.context.on ? hn.machine(this.context.on) : "This computer"}` : this.context ? `${this.context.on ? hn.machine(this.context.on) : "This computer"} · ${hn.path(this.context.root)}` : "No captured repository"))
       .when(Boolean(this.setup && !setupEmpty), el => el.child(v_flex().id("github-setup-banner").flex_none().gap(2).p(8).rounded(5).bg(t.raised)
         .child(div().text_size(TYPE.sm).font_medium().text_color(t.muted).child(this.setup.title))
         .child(div().text_size(TYPE.xs).text_color(t.dim).child(this.setup.hint))))

@@ -8,6 +8,7 @@ import { run, closeOverlay, openOverlay, theme, shared, setShared, spaces } from
 import { RECENT_LIMIT_KEY, recentLimit, STATE_KEY, DENSITY_KEY, DENSITIES, ICONS_KEY, ICONS_REFRESH_KEY, projectDensity, MODES, SORTS, PALETTE, normalizeState, assignSpace, setGroupColor, stepGroup, ungroup, foldAll } from "./model.js";
 import { beginMenuTooltip, endMenuTooltip } from "./menu-tooltip.js";
 import { DIRECTORY_PINS_KEY, normalizeDirectoryPins, setDirectoryPin } from "./directory-pins.js";
+import { hn } from "./names.js";
 
 export const MOD = "project-spaces";
 // Projects listed under "Move to project"; the rest are reached by dragging.
@@ -17,6 +18,11 @@ const state = () => normalizeState(shared(STATE_KEY));
 const save = next => setShared(STATE_KEY, next);
 const pins = () => normalizeDirectoryPins(shared(DIRECTORY_PINS_KEY));
 const liveSpace = (target, live) => live.filter(space => space.id === target?.id).length === 1 && live.some(space => space.id === target.id && (space.machine ?? null) === (target.machine ?? null));
+
+// Open with lives in Files Plus (a mod imports from its own folder only).
+function openWithItem(folder, machine, space = null) {
+  return { label: "Open with…", icon: "files", act: () => openOverlay({ mod: "files-plus", kind: "dialog", width: 380, height: 460, props: { role: "open-with", folder, on: machine ?? null, space } }) };
+}
 
 function pinItem(kind, id, title, current) {
   const key = kind === "space" ? "spaces" : "groups", pinned = pins()[key].includes(id);
@@ -54,6 +60,7 @@ function spaceItems(p) {
   if (p.unified === true) items.push(pinItem("space", s.id, "directory", () => liveSpace(s, spaces())));
   const folder = p.auto?.folder || s.folder;
   if (folder) {
+    items.push(openWithItem(folder, s.machine, s.id));
     items.push({ label: "Project notes", icon: "file-text", act: () => openOverlay({ mod: "sessions-plus", kind: "dialog", width: 800, height: 680, props: { role: "notes", project: { root: folder, on: s.machine ?? null }, initial: "project" } }) });
     items.push({ label: "Project commands", icon: "terminal", act: () => openOverlay({ mod: "sessions-plus", kind: "dialog", width: 820, height: 680, props: { role: "commands", context: { root: folder, on: s.machine ?? null } } }) });
   }
@@ -65,11 +72,11 @@ function spaceItems(p) {
   items.push({ section: "Move to project" });
   const targets = (p.groups ?? []).filter(g => g.key !== p.key);
   for (const g of targets.slice(0, MAX_TARGETS)) {
-    items.push({ label: g.name, icon: "folder", act: () => save(assignSpace(state(), s.id, g.key, p.auto.key, g.name)) });
+    items.push({ label: hn.name(g.name), icon: "folder", act: () => save(assignSpace(state(), s.id, g.key, p.auto.key, g.name)) });
   }
   items.push({ label: "New project…", icon: "folder-plus", act: () => openPrompt({ action: "new-group", space: s.id, autoKey: p.auto.key, title: "New project" }) });
   if (p.key !== p.auto.key || st.assign[s.id]) {
-    items.push({ label: `Back to ${p.auto.name}`, icon: "folder", hint: "auto", act: () => save(assignSpace(state(), s.id, p.auto.key, p.auto.key)) });
+    items.push({ label: `Back to ${hn.name(p.auto.name)}`, icon: "folder", hint: "auto", act: () => save(assignSpace(state(), s.id, p.auto.key, p.auto.key)) });
   }
   items.push({ separator: true }, { label: "Close space", icon: "x", danger: true, act: () => run("space.close", { id: s.id }) });
   return items;
@@ -86,6 +93,7 @@ function groupItems(p) {
   }));
   if (g.folder) items.push({ label: "New space here", icon: "plus", act: () => run("space.new", { folder: g.folder, machine: g.machine ?? "" }) });
   if (g.folder) {
+    items.push(openWithItem(g.folder, g.machine));
     items.push({ label: "Project notes", icon: "file-text", act: () => openOverlay({ mod: "sessions-plus", kind: "dialog", width: 800, height: 680, props: { role: "notes", project: { root: g.folder, on: g.machine ?? null }, initial: "project" } }) });
     items.push({ label: "Project commands", icon: "terminal", act: () => openOverlay({ mod: "sessions-plus", kind: "dialog", width: 820, height: 680, props: { role: "commands", context: { root: g.folder, on: g.machine ?? null } } }) });
   }

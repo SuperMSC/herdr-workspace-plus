@@ -1,4 +1,4 @@
-import { uiFunction } from "./helpers/ui-function.mjs";
+import { uiFunction, namesFixture } from "./helpers/ui-function.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -45,13 +45,13 @@ const nodes = node => !node || typeof node !== "object" ? [] : [node, ...node.ch
 const find = (node, id) => nodes(node).find(row => row.attrs.id === id);
 const strings = node => !node || typeof node !== "object" ? typeof node === "string" ? [node] : [] : node.childNodes.flatMap(strings);
 const code = name => readFileSync(new URL(`../mods/project-spaces/${name}.js`, import.meta.url), "utf8").replace(/^import[\s\S]*?;\n/gm, "");
-function fixture({ density, folded = false, rail = false } = {}) {
+function fixture({ density, folded = false, rail = false, names = null } = {}) {
   const source = rows(), shared = new Map(), commands = [], overlays = [], inputs = [], timers = []; let masked = false, rendering = false;
   const groupKey = model.buildGroups(source, {})[0].key; shared.set(model.STATE_KEY, { folded: folded ? [groupKey] : [] }); if (density) shared.set(model.DENSITY_KEY, density);
   const cx = { notify() { assert(!rendering); }, focus_handle: () => ({ focus() {} }), stop_propagation() {}, timer: { every(ms, fn) { timers.push({ ms, fn }); } } };
   const input = () => { let value = ""; const events = {}, control = { value: () => value, on(name, fn) { events[name] = fn; }, type(next) { value = next; events.change?.({}, cx); }, release() { this.released = true; } }; inputs.push(control); return control; };
   const deps = { ...model, View: class {}, div: element, svg: element, v_flex: element, h_flex: element, Input: { new: element }, InputState: { new: input }, privacyGuard: () => masked ? "MASK" : null, Menu: class {}, Prompt: class {}, openMenu: (...args) => overlays.push(args), menuRows: () => 1,
-    props: () => null, spaces: () => source.map(row => row.w), panes: () => source.map(row => ({ tab: `tab-${row.w.id}`, cwd: row.place })), machines: () => [{ name: null, layout: "ready" }, { name: "server", layout: "ready" }], theme: () => ({}), home: () => "/Users/me", layout: () => ({ id: "sidebar", size: { px: rail ? 100 : 300 } }), window: () => ({ active: true }), shared: key => shared.get(key), setShared: (key, value) => { assert(!rendering); shared.set(key, value); }, run: (...args) => commands.push(args), exec: () => { throw Error("No automatic commands during UI test"); }, watchFolder: () => new Promise(() => {}) };
+    props: () => null, spaces: () => source.map(row => row.w), panes: () => source.map(row => ({ tab: `tab-${row.w.id}`, cwd: row.place })), machines: () => [{ name: null, layout: "ready" }, { name: "server", layout: "ready" }], theme: () => ({}), home: () => "/Users/me", layout: () => ({ id: "sidebar", size: { px: rail ? 100 : 300 } }), window: () => ({ active: true }), shared: key => shared.get(key), setShared: (key, value) => { assert(!rendering); shared.set(key, value); }, run: (...args) => commands.push(args), exec: () => { throw Error("No automatic commands during UI test"); }, watchFolder: () => new Promise(() => {}), ...(names ? { hn: names.hn } : {}) };
   const Role = uiFunction(...Object.keys(deps), code("main").replace("export default class", "return class"))(...Object.values(deps)), view = new Role(); view.init({}, cx); for (const row of source) view.git[JSON.stringify([row.w.machine ?? null, row.place])] = row.g;
   return { view, cx, source, shared, commands, inputs, groupKey, mask: value => { masked = value; }, render() { rendering = true; try { return view.render(cx); } finally { rendering = false; } } };
 }
@@ -76,4 +76,23 @@ test("production view-menu toggles only the density key and privacy masks all ne
   const Menu = uiFunction(...Object.keys(deps), code("menus").replaceAll("export ", "") + "\nreturn Menu;")(...Object.values(deps)), menu = new Menu(); menu.init({ role: "view-menu", keys: [f.groupKey] }, f.cx);
   assert(menu.items().find(row => row.label === "Detailed").checked); menu.items().find(row => row.label === "Compact").act(); assert.equal(f.shared.get(model.DENSITY_KEY), "compact"); assert(menu.items().find(row => row.label === "Compact").checked); assert.equal(JSON.stringify(f.shared.get(model.STATE_KEY)), modelBefore);
   f.mask(true); assert.equal(f.render(), "MASK"); f.view.close(f.cx); assert(f.inputs[0].released);
+});
+
+test("Hide names draws aliases for project, space, path, branch and machine text while actions keep real targets", () => {
+  const names = namesFixture(true, "/Users/me"), f = fixture({ names }), tree = f.render(), all = strings(tree).join("\n");
+  const tooltips = nodes(tree).map(node => node.attrs.tooltip).filter(Boolean).join("\n");
+  for (const real of ["project-fix", "~/project", "~/docs", "/srv/app", "server", "fix"]) {
+    assert(!all.split(/[\s·@]+/).includes(real) && !all.includes(real + "/"), `${real} drawn in ${all}`);
+    assert(!tooltips.includes(real === "fix" ? "\nfix" : real), `${real} in tooltips`);
+  }
+  const alias = names.createAliases();
+  assert(all.includes(alias.name("docs")) && all.includes(alias.name("main")), all);
+  assert(all.includes("~/" + alias.name("project-fix")), all);
+  assert(all.includes("@" + alias.machine("server")), all);
+  assert.equal(find(tree, "space-remote").attrs.tooltip, `@${alias.machine("server")}\n/srv/${alias.name("app")}`);
+  // The real path still drives the new-space action.
+  f.view.hover = f.view.lastGroups[0].key;
+  find(f.render(), "group-new-0")?.events.on_click?.({}, f.cx);
+  assert(f.commands.every(([name, args]) => name !== "space.new" || args.folder === "/Users/me/project"));
+  names.namesToggle(); assert(strings(f.render()).includes("docs"));
 });

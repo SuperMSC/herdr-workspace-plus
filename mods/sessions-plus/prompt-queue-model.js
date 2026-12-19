@@ -1,5 +1,6 @@
 import { sessionIdentity, cleanTitle, PROVIDERS } from "./model.js";
 import { referenceMachineMatches } from "./reference-model.js";
+import { clip } from "./text-safe.js";
 
 export const PROMPT_QUEUE_KEY = "sessions-plus.prompt-queue.v1";
 export const QUEUE_LIMITS = { queues: 40, items: 40, text: 12000, total: 240000, message: 48000 };
@@ -33,7 +34,7 @@ export function promptTarget(agent, terminal, pane = {}, identities = {}) {
     : ["terminal", terminal.address, created, identity.provider, launch]);
   return { key, address: terminal.address, created, provider: identity.provider, launch, sessionId: identity.id,
     title: cleanTitle(agent.title || agent.tab_name || terminal.title || PROVIDERS[identity.provider]),
-    cwd: text(pane.cwd || terminal.cwd).slice(0, 1000), machine, status: promptStatus(terminal.status) || promptStatus(agent.status) };
+    cwd: clip(text(pane.cwd || terminal.cwd), 1000), machine, status: promptStatus(terminal.status) || promptStatus(agent.status) };
 }
 
 export function promptTargets(agents, terminals, panes = [], identities = {}) {
@@ -146,7 +147,7 @@ export function saveQueueDraft(state, payload, id = null, now = Date.now()) {
   if (!id && drafts.length >= QUEUE_LIMITS.items) throw new Error("Saved draft limit reached. Assign or remove a draft first.");
   if (typeof payload.text !== "string" || !payload.text.trim() || payload.text.length > 200000 || payload.text.includes("\0")) throw new Error("Use 1–200,000 characters without NUL for a reference draft.");
   if (payload.machine !== null && typeof payload.machine !== "string") throw new Error("The draft's captured machine is invalid.");
-  const item = { ...payload, title: String(payload.title || "Reference draft").slice(0, 120), id: id || `${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`, created: index < 0 ? now : drafts[index].created, updated: now };
+  const item = { ...payload, title: clip(payload.title || "Reference draft", 120), id: id || `${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`, created: index < 0 ? now : drafts[index].created, updated: now };
   const updated = [...drafts]; if (index < 0) updated.push(item); else updated[index] = item;
   const total = next.queues.reduce((sum, entry) => sum + entry.composer.length + entry.items.reduce((n, item) => n + item.text.length, 0), 0) + updated.reduce((sum, item) => sum + item.text.length, 0);
   if (total > QUEUE_LIMITS.total) throw new Error("Saved prompts are full. Remove or clear a saved queue before adding more.");

@@ -9,7 +9,7 @@ import { FILE_TABS_KEY } from "./file-tabs.js";
 import { headerShown } from "./pane-header.js";
 import { DIRTY_KEY } from "./editor-model.js";
 import { LIBRARY_KEY, libraryFor, updateLibrary, validRelative } from "./library-model.js";
-import { CHANGE_KEY, applyPathChange, targetFor, menuHeight } from "./model.js";
+import { CHANGE_KEY, applyPathChange, targetFor, menuSize } from "./model.js";
 
 export default class FilePreview {
   init(p, cx) {
@@ -61,7 +61,7 @@ export default class FilePreview {
   menu(cx) {
     cx.stop_propagation();
     const target = targetFor(this.root, this.path, false, this.on, window()?.platform);
-    if (target) openOverlay({ mod: "files-plus", kind: "popup", width: 200, height: menuHeight(target, {}, globalThis.window.viewport_size().height / (settings().zoom || 1) * 0.85), props: { role: "menu", target } });
+    if (target) openOverlay({ mod: "files-plus", kind: "popup", ...menuSize(target, {}, globalThis.window.viewport_size().height / (settings().zoom || 1) * 0.85), props: { role: "menu", target } });
   }
   close() { this.disposed = true; this.preview.close(); }
   render(cx) {

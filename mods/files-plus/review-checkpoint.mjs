@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { isUtf8 } from "node:buffer";
 import { inspectWriters } from "./agent-writes.mjs";
+import { clip } from "./text-safe.js";
 
 const MIB = 1024 * 1024;
 const digest = value => createHash("sha256").update(value).digest("hex");
@@ -21,7 +22,7 @@ function git(root, args, codes = [0]) {
   const command = ["--literal-pathspecs", "--no-pager", "-c", "core.fsmonitor=false", ...args];
   const result = spawnSync("git", command, { cwd: root, env: gitEnv, maxBuffer: 3 * MIB, timeout: 5000 });
   if (result.error) throw result.error;
-  if (!codes.includes(result.status)) throw new Error(result.stderr.toString().trim().slice(0, 400) || "Cannot compare the selected checkout.");
+  if (!codes.includes(result.status)) throw new Error(clip(result.stderr.toString().trim(), 400) || "Cannot compare the selected checkout.");
   if (!isUtf8(result.stdout)) throw new Error("This comparison requires UTF-8 paths and text.");
   return result.stdout.toString();
 }
@@ -176,7 +177,7 @@ function diffLines(repo, state, checkpoint, request) {
   const lines = patch.replace(/\n$/, "").split("\n");
   const first = lines.findIndex(line => line.startsWith("@@"));
   if (first < 0) return lines.filter(line => /^(?:old mode|new mode|deleted file mode|new file mode|Binary files)/.test(line)).concat("No text changes");
-  const result = lines.slice(first, first + 2500).map(line => line.length > 4000 ? line.slice(0, 4000) + "…" : line);
+  const result = lines.slice(first, first + 2500).map(line => line.length > 4000 ? clip(line, 4000) + "…" : line);
   if (lines.length - first > 2500) result.push("Preview truncated at 2,500 lines");
   return result;
 }
@@ -207,5 +208,5 @@ export async function agentChanges(request) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try { process.stdout.write(JSON.stringify(await agentChanges(JSON.parse(process.argv[2])))); }
-  catch (error) { process.stdout.write(JSON.stringify({ error: String(error.message || error).slice(0, 500) })); process.exitCode = 1; }
+  catch (error) { process.stdout.write(JSON.stringify({ error: clip(error.message || error, 500) })); process.exitCode = 1; }
 }

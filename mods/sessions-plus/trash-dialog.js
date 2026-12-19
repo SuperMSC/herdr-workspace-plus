@@ -6,6 +6,7 @@ import { appHome, exec, terminals, panes, theme, window, shared, setShared, clos
 import { NAMES, PENDING, OPERATIONS, CHANGE_KEY, OPERATION_TTL, operationPending, sessionRows, PROVIDERS } from "./model.js";
 import { createTrashClient } from "./trash-client.js";
 import { providerIcon } from "./icons.js";
+import { hn } from "./names.js";
 
 export default class TrashDialog {
   init(p, cx) {
@@ -97,7 +98,7 @@ export default class TrashDialog {
     const session = h_flex().flex_none().gap(10).items_center().px(12).py(9).rounded(8).border_1().border_color(t.border).bg(t.background)
       .child(providerIcon(this.target.provider, 16))
       .child(v_flex().flex_1().min_w(0).gap(1)
-        .child(div().text_size(TYPE.md).font_medium().text_color(t.foreground).truncate().child(this.target.title || this.target.id || "Session"))
+        .child(div().text_size(TYPE.md).font_medium().text_color(t.foreground).truncate().child(hn.title(this.target.title) || this.target.id || "Session"))
         .child(div().text_size(TYPE.sm).text_color(t.dim).truncate().child(this.target.id ? `${provider} · ${this.target.id}` : provider)));
 
     const files = v_flex().flex_1().min_h(0).rounded(8).border_1().border_color(t.border).overflow_hidden()

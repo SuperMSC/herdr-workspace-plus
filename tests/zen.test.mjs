@@ -165,9 +165,13 @@ test("configure-launcher writes only compatible fixture homes and preserves conf
   const keys = () => JSON.parse(readFileSync(keysFile, "utf8"));
   const launchKey = launcherKeys({}, name).shortcut, zenKey = zenKeys({}, name, fixture()).shortcut;
   const layoutText = JSON.stringify(fixture());
+  // Open with is bound on macOS only, beside the launcher and Zen mode.
+  const openWith = { ...(process.platform === "darwin" ? { "cmd-shift-o": "sessions-plus.open-with" } : {}),
+    // Hide names follows the footer on every platform.
+    [process.platform === "darwin" ? "cmd-shift-h" : "ctrl-shift-h"]: "sessions-plus.hide-names" };
   writeFileSync(layoutFile, layoutText); writeFileSync(keysFile, "{}\n");
   assert.match(configure(), /Zen mode:/);
-  assert.deepEqual(keys()[section], { [launchKey]: "sessions-plus.launcher", [zenKey]: toggle });
+  assert.deepEqual(keys()[section], { [launchKey]: "sessions-plus.launcher", [zenKey]: toggle, ...openWith });
   const bytes = readFileSync(keysFile, "utf8");
   assert.match(configure(), /Zen mode already bound/);
   assert.equal(readFileSync(keysFile, "utf8"), bytes);
@@ -176,10 +180,10 @@ test("configure-launcher writes only compatible fixture homes and preserves conf
   const conflict = configure();
   assert.match(conflict, /Zen shortcut already used in terminal/);
   assert.match(conflict, /herdr-app do layout\.show --id status/);
-  assert.deepEqual(keys(), { terminal: { [zenKey]: "terminal" }, [section]: { [launchKey]: "sessions-plus.launcher" } });
+  assert.deepEqual(keys(), { terminal: { [zenKey]: "terminal" }, [section]: { [launchKey]: "sessions-plus.launcher", ...openWith } });
   writeFileSync(keysFile, JSON.stringify({ global: { [launchKey]: "app.palette" } }));
   assert.match(configure(), /Shortcut already used in global/);
-  assert.deepEqual(keys(), { global: { [launchKey]: "app.palette" }, [section]: { [zenKey]: toggle } });
+  assert.deepEqual(keys(), { global: { [launchKey]: "app.palette" }, [section]: { [zenKey]: toggle, ...openWith } });
   writeFileSync(layoutFile, JSON.stringify(fixture({ footer: false }))); writeFileSync(keysFile, "{}\n");
   assert.match(configure(), /requires a Sessions Plus status footer/);
   assert.deepEqual(keys()[section], { [launchKey]: "sessions-plus.launcher" });

@@ -214,6 +214,19 @@ test("weekly countdown remains labeled when the five-hour reset is unavailable",
   assert.equal(text(find(f.render(), "quota-status-claude")).trim(), "5h 100% 5h · 7d 65% 22h 50m");
 });
 
+test("a per-model Claude window stays out of the strip and its tooltip but shows in the Quota popover", async () => {
+  const f = fixture({ "sessions-plus.quota-hidden": ["codex", "agy"] });
+  await f.finish({ claude: { windows: claudeWindows({
+    five_hour: { utilization: 20, resets_at: null },
+    seven_day: { utilization: 35, resets_at: 1800082260000 },
+    limits: [{ kind: "weekly_scoped", percent_precise: 99, resets_at: 1800082260000, scope: { model: { display_name: "Fable" } }, scope_key: "fable" }],
+  }) } });
+  const tree = f.render(), group = find(tree, "quota-status-claude");
+  assert.equal(text(group).trim(), "5h 80% 5h · 7d 65% 22h 51m");
+  assert.doesNotMatch(group.attributes.tooltip, /Fable/);
+  assert.match(text(find(tree, "quota-card-claude")), /Fable · 7d/);
+});
+
 test("all three providers show percentages and countdowns without progress bars in either mode", async () => {
   const f = fixture();
   await f.finish({

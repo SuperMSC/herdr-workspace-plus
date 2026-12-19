@@ -8,6 +8,7 @@ import { PROMPT_QUEUE_KEY, QUEUE_LIMITS, promptTargets, samePromptTarget, queueS
 import { deliverPrompts } from "./prompt-queue-client.js";
 import { saveQueueDraft, removeQueueDraft, assignQueueDraft } from "./prompt-queue-model.js";
 import { referencePayload, referenceMachineMatches } from "./reference-model.js";
+import { hn } from "./names.js";
 
 export default class PromptQueue {
   init(p, cx) {
@@ -184,7 +185,7 @@ export default class PromptQueue {
       .bg(primary ? t.solid : t.raised).text_color(disabled ? t.dim : primary ? t.solid_foreground : t.foreground)
       .when(!disabled, el => el.cursor_pointer().hover(el => el.bg(t.hover))).disabled(disabled)
       .on_click((_event, cx) => { cx.stop_propagation(); if (!disabled) callback(cx); }).child(label);
-    const targetLabel = target => `${PROVIDERS[target.provider] || "Agent"} · ${target.title || target.address}`;
+    const targetLabel = target => `${PROVIDERS[target.provider] || "Agent"} · ${target.title ? hn.title(target.title) : target.address}`;
     const draft = this.draft(), drafts = this.read().drafts || [];
     const live = this.targets().filter(target => !this.draftId || draft && referenceMachineMatches(draft, target)), saved = this.draftId ? [] : this.read().queues.filter(saved => !live.some(target => target.key === saved.key));
     const chooser = dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("prompt-queue-recipients").flex_1().min_h(0).gap(5)
@@ -247,7 +248,7 @@ export default class PromptQueue {
         .when(!this.draftId, el => el.child(button("prompt-choose-recipient", this.choosing ? "Back" : "Change recipient…", cx => { this.choosing = !this.choosing; cx.notify(); }, this.busy || Boolean(this.prepared) || !this.target && this.choosing))))
       .when(Boolean(this.target), el => el.child(v_flex().gap(3).flex_none()
         .child(div().truncate().font_semibold().tooltip(this.target.address).child(targetLabel(this.target)))
-        .child(div().truncate().text_size(TYPE.xs).text_color(t.muted).tooltip(this.target.cwd).child([this.target.machine || "This computer", this.target.cwd, this.target.sessionId?.slice(0, 8) || this.target.address].filter(Boolean).join(" · ")))
+        .child(div().truncate().text_size(TYPE.xs).text_color(t.muted).tooltip(hn.path(this.target.cwd)).child([this.target.machine ? hn.machine(this.target.machine) : "This computer", hn.path(this.target.cwd), this.target.sessionId?.slice(0, 8) || this.target.address].filter(Boolean).join(" · ")))
         .when(!current, el => el.child(div().text_size(TYPE.sm).text_color(t.blocked).child("This captured agent is unavailable or its session changed. Choose a live agent to send.")))
         .when(Boolean(current) && current.status === "blocked", el => el.child(button("prompt-open-agent", "Agent needs you · open it", () => run("agent.focus", { terminal: current.address }))))))
       .when(drafts.length > 0 && !this.draftId, el => el.child(dialogScroll(v_flex().flex_none().max_h(120), v_flex().flex_none().max_h(120).gap(4).children(drafts.map(item => button(`prompt-draft-${item.id}`, item.title, cx => this.openDraft(item.id, cx), this.busy || Boolean(this.prepared)))))))

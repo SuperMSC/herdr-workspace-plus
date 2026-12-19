@@ -1,12 +1,13 @@
 // Only an explicitly reserved launch reaches this client. No prompts or project hooks are sent.
 import { PRESET_LABEL, PRESET_STEP_LABEL, PRESET_WORKING, presetRoot } from "./presets-model.js";
 import { qualifiedCommandAddress } from "./commands-model.js";
+import { clip } from "./text-safe.js";
 const absolute = value => value.startsWith("/") || /^[a-z]:[\\/]/i.test(value);
-const objectReply = result => { if (result?.code !== 0) throw new Error(result?.stderr?.slice(0, 300) || "Core did not confirm the new terminal."); let body; try { body = JSON.parse(result.stdout); } catch { throw new Error("Core returned an unreadable terminal result."); } if (!body || typeof body !== "object" || Array.isArray(body) || body.error) throw new Error("Core returned an invalid terminal result."); return body; };
+const objectReply = result => { if (result?.code !== 0) throw new Error(clip(result?.stderr, 300) || "Core did not confirm the new terminal."); let body; try { body = JSON.parse(result.stdout); } catch { throw new Error("Core returned an unreadable terminal result."); } if (!body || typeof body !== "object" || Array.isArray(body) || body.error) throw new Error("Core returned an invalid terminal result."); return body; };
 export async function presetAppCommand(name, args, appFolder, execute) {
   if (!["space.new", "tab.new", "tab.rename", "space.rename"].includes(name) || Object.hasOwn(args, "task")) throw new Error("This preset operation is not supported.");
   const result = await execute("/usr/bin/env", [`HERDR_APP_HOME=${appFolder}`, "herdr-app", "do", name, JSON.stringify(args)], { timeout: 15000 });
-  if (result.code !== 0) throw new Error(result.stderr?.slice(0, 300) || "Herdr did not confirm this workspace operation.");
+  if (result.code !== 0) throw new Error(clip(result.stderr, 300) || "Herdr did not confirm this workspace operation.");
   let value; try { value = JSON.parse(result.stdout); } catch { throw new Error("Herdr returned an unreadable workspace acknowledgement."); }
   if (value?.error) throw new Error("Herdr rejected this workspace operation.");
   return value;
@@ -98,7 +99,7 @@ export async function launchWorkspacePreset(record, deps) {
     active(); targetSpace(); await command("space.rename", { id: space.id, name: config.name });
     update({ status: "complete", finished: now(), error: "" });
   } catch (error) {
-    const message = String(error.message || error).slice(0, 600);
+    const message = clip(error.message || error, 600);
     item(currentKey, { status: attempted ? "unconfirmed" : "failed", error: message });
     update({ status: attempted ? space ? "partial" : "unconfirmed" : "failed", finished: now(), error: message });
   }

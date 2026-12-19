@@ -3,8 +3,12 @@ import { TYPE } from "./type-scale.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { markedAgents, UNREAD_KEY } from "./workspace-model.js";
-import { agents, terminals, spaces, shared, hc, theme, run, closeOverlay, checking } from "herdr";
+import { agents, terminals, spaces, shared, setShared, hc, theme, run, closeOverlay, checking, appHome, readTextFile, writeTextFile } from "herdr";
+import { mkdir } from "fs/promises";
+import { INBOX_SETTLED, emptyThreads, needsAsk, askEntry, replyEntries, setDraft, canSettle, isSettled, settle, unsettle, pruneSettled } from "./inbox-model.js";
+import { createInboxClient } from "./inbox-client.js";
 import { privacyEnabled } from "./privacy.js";
+import { hn } from "./names.js";
 import {
   RECAP_LIMITS,
   buildRecapGroups,
@@ -15,6 +19,8 @@ import {
   readScreenArgs,
   buildReplyArgs,
   sameRecapTarget,
+  AUTO_TITLES_KEY,
+  writtenAlias,
 } from "./recap-model.js";
 
 const REFRESH_INTERVAL = 5000;
@@ -31,7 +37,17 @@ export default class Recap {
     this.selectedAddress = null;
     this.snippets = new Map();
     this.inputs = new Map();
+    // Unsent replies survive closing the inbox and restarts; reply threads are stored on disk.
     this.drafts = new Map();
+    this.draftsTouched = new Set();
+    this.dirtyDrafts = new Set();
+    this.settledOpen = false;
+    this.expanded = new Set();
+    this.asked = new Set();
+    this.threads = emptyThreads();
+    this.threadError = "";
+    this.pendingThreads = [];
+    this.loadThreads(cx);
     this.sending = new Set();
     this.feedback = new Map();
     this.loading = false;
@@ -43,6 +59,77 @@ export default class Recap {
         if (!this.disposed) this.refreshSnippets(cx);
       });
     }
+  }
+
+  loadThreads(cx) {
+    try { this.threadStore = createInboxClient({ read: readTextFile, write: writeTextFile, mkdir }, appHome()); }
+    catch (error) { this.threadError = String(error?.message || error); return; }
+    this.threadsReady = false;
+    cx.spawn(async cx => {
+      try { this.threads = await this.threadStore.load(); this.threadsReady = true; }
+      catch (error) { this.threadError = String(error?.message || error); }
+      // Replies sent while the history loaded are appended now, in order; a failed load drops them.
+      const waiting = this.pendingThreads;
+      this.pendingThreads = [];
+      if (this.threadsReady) for (const [key, entries] of waiting) this.appendThread(key, entries, cx);
+      if (!this.disposed) cx?.notify?.();
+    });
+    cx.spawn(async cx => {
+      let stored;
+      try { stored = await this.threadStore.loadDrafts(); } catch { return; }
+      if (this.disposed) return;
+      // Text typed since opening wins over the saved copy.
+      for (const [key, draft] of stored) {
+        if (this.draftsTouched.has(key)) continue;
+        this.drafts.set(key, draft);
+        const input = this.inputs.get(key);
+        if (input && !input.value()) input.set_value?.(draft.text);
+      }
+      cx?.notify?.();
+    });
+  }
+
+  // Appends after the stored history loaded; until then up to RECAP_LIMITS.pendingThreads wait.
+  // `entries` may be a function of the key's loaded thread. A read failure leaves the file untouched.
+  appendThread(key, entries, cx) {
+    if (this.disposed) return;
+    if (!this.threadsReady) {
+      if (this.threadStore && !this.threadError && this.pendingThreads.length < RECAP_LIMITS.pendingThreads) this.pendingThreads.push([key, entries]);
+      return;
+    }
+    const list = typeof entries === "function" ? entries(this.threads.threads[key]) : entries;
+    if (!list?.length) return;
+    const pending = this.threadStore.append(key, list);
+    cx.spawn(async cx => {
+      try { this.threads = await pending; this.threadError = ""; }
+      catch (error) { this.threadError = "Reply history was not saved: " + String(error?.message || error); }
+      if (!this.disposed) cx?.notify?.();
+    });
+  }
+
+  // Drafts are written shortly after typing stops, at once after a send, and when the inbox closes.
+  saveDraft(key, text, cx, now = false) {
+    this.drafts = setDraft(this.drafts, key, text);
+    this.draftsTouched.add(key);
+    this.dirtyDrafts.add(key);
+    if (now) this.flushDrafts();
+    else if (!this.draftTimer && cx?.timer?.after) this.draftTimer = cx.timer.after(800, () => { this.draftTimer = null; this.flushDrafts(); });
+  }
+
+  flushDrafts() {
+    const keys = [...this.dirtyDrafts];
+    this.dirtyDrafts.clear();
+    if (!this.threadStore || !keys.length) return Promise.resolve();
+    return Promise.allSettled(keys.map(key => this.threadStore.saveDraft(key, this.drafts.get(key)?.text ?? "")));
+  }
+
+  toggleSettled(item, cx) {
+    const marks = shared(INBOX_SETTLED);
+    if (item.settled) setShared(INBOX_SETTLED, unsettle(marks, item));
+    else if (canSettle(item)) setShared(INBOX_SETTLED, settle(marks, item));
+    if (this.selectedAddress === item.address) this.selectedAddress = null;
+    this.handle?.focus?.();
+    cx?.notify?.();
   }
 
   snapshot() {
@@ -57,8 +144,10 @@ export default class Recap {
       inbox: this.inbox,
       spaceId: this.local ? active?.id : null,
       folded: this.folded,
+      isSettled: item => isSettled(shared(INBOX_SETTLED), item),
+      settledOpen: this.settledOpen,
     });
-    return { ...view, active };
+    return { ...view, active, all: snapshot.items };
   }
 
   changeView(cx, action, reset = true) {
@@ -97,10 +186,10 @@ export default class Recap {
       if (this.inputs.has(key)) continue;
       const input = InputState.new({
         placeholder: "Reply to blocked agent…",
-        value: this.drafts.get(key) || "",
+        value: this.drafts.get(key)?.text || "",
       });
       input.on("change", (_e, innerCx) => {
-        this.drafts.set(key, input.value());
+        this.saveDraft(key, input.value(), innerCx || cx);
         if (this.feedback.has(key)) this.feedback.delete(key);
         innerCx?.notify?.();
       });
@@ -115,7 +204,10 @@ export default class Recap {
   refreshSnippets(cx, viewChanged = false) {
     if (this.disposed) return;
     const hidden = privacyEnabled();
-    const items = hidden ? [] : this.snapshot().items;
+    const view = this.snapshot(), items = hidden ? [] : view.items;
+    // Settled cards return once their agent starts new work or reports a new status.
+    const marks = shared(INBOX_SETTLED), pruned = marks ? pruneSettled(marks, view.all) : marks;
+    if (pruned !== marks) setShared(INBOX_SETTLED, pruned);
     // GPUI only allows native input creation and release outside render.
     this.syncInputs(items, cx);
     if (this.loading) {
@@ -140,6 +232,9 @@ export default class Recap {
             if (reply?.code === 0) {
               const lines = extractRecentLines(reply.stdout, { maxLines: RECAP_LIMITS.lines });
               this.snippets.set(key, { lines, error: "", updatedAt: Date.now() });
+              // The agent asks again after a reply sent from here: keep its question with the thread.
+              const ask = this.threadsReady && needsAsk(this.threads.threads[key], item) ? askEntry(lines) : null, asked = key + "@" + item.since;
+              if (ask && !this.asked.has(asked)) { this.asked.add(asked); this.appendThread(key, [ask], cx); }
             } else {
               this.snippets.set(key, {
                 lines: this.snippets.get(key)?.lines || [],
@@ -179,7 +274,7 @@ export default class Recap {
     const key = recapKey(item);
     if (this.sending.has(key)) return;
     const input = this.inputs.get(key);
-    const rawText = input ? input.value() : (this.drafts.get(key) || "");
+    const rawText = input ? input.value() : (this.drafts.get(key)?.text || "");
     let args;
     try {
       args = buildReplyArgs(item.address, rawText);
@@ -209,9 +304,11 @@ export default class Recap {
         if (body && (body.error || body.ok === false)) {
           throw new Error(String(body.error || "Delivery was not confirmed."));
         }
-        this.drafts.delete(key);
+        this.saveDraft(key, "", cx, true);
         this.inputs.get(key)?.set_value?.("");
         this.feedback.set(key, { kind: "ok", text: "Sent" });
+        const message = args.at(-1), lines = privacyEnabled() ? [] : this.snippets.get(key)?.lines, at = Date.now();
+        this.appendThread(key, thread => replyEntries(thread, item, lines, message, at), cx);
       } catch (error) {
         if (!this.disposed) {
           this.feedback.set(key, { kind: "error", text: String(error?.message || error || "Could not send reply.") });
@@ -241,7 +338,7 @@ export default class Recap {
       const next = Math.max(0, Math.min(items.length - 1, index + (key === "down" || key === "arrowdown" ? 1 : -1)));
       this.selectedAddress = items[next].address;
       // The scroll container also has one header before every group.
-      const headers = groups.findIndex(group => group.status === items[next].status) + 1;
+      const headers = groups.findIndex(group => group.items.includes(items[next])) + 1;
       this.scroll.scroll_to_item(next + headers);
       cx?.stop_propagation?.();
       cx?.notify?.();
@@ -256,12 +353,15 @@ export default class Recap {
     }
   }
 
-  close() {
+  async close() {
     this.disposed = true;
+    this.draftTimer?.cancel?.();
+    const saving = this.flushDrafts();
     this.refreshTimer?.cancel?.();
     this.generation++;
     for (const input of this.inputs.values()) input?.release?.();
     this.inputs.clear();
+    await saving;
   }
 
   renderCard(t, item, isSelected, hidden, cx) {
@@ -275,6 +375,13 @@ export default class Recap {
     const sending = this.sending.has(key);
     const feedback = this.feedback.get(key);
     const input = item.canReply ? this.inputs.get(key) : null;
+
+    const settleBtn = canSettle(item) ? div().id(`recap-settle-${item.address}`).h(24).px(8).flex_none().flex().items_center().justify_center().rounded(5)
+      .bg(t.surface).text_size(TYPE.xs).text_color(t.muted).cursor_pointer()
+      .hover(el => el.bg(t.hover).text_color(t.foreground))
+      .tooltip(item.settled ? "Return to its status group" : "Move to Settled until this agent starts new work or changes status")
+      .on_click((_e, innerCx) => { innerCx?.stop_propagation?.(); this.toggleSettled(item, innerCx || cx); })
+      .child(item.settled ? "Unsettle" : "Settle") : null;
 
     const focusBtn = div().id(`recap-focus-${item.address}`).h(24).px(8).flex_none().flex().items_center().justify_center().rounded(5)
       .bg(t.surface).text_size(TYPE.xs).text_color(t.foreground).cursor_pointer()
@@ -294,6 +401,12 @@ export default class Recap {
           div().text_color(t.dim).child(this.loading && !snippetEntry ? "Reading terminal…" : (snippetEntry?.error || "No visible terminal output"))
         ));
 
+    // Hide names: the agent's title and its space / tab read as aliases.
+    // A tab title auto titles already replaced with its alias is shown as is, not aliased twice.
+    const written = hn.on() ? writtenAlias(shared(AUTO_TITLES_KEY), item.tabId) : null;
+    const label = (text, ...plain) => written && text === written ? text : hn.label(text, ...plain);
+    const shownName = label(item.name, item.program?.name);
+    const shownLocation = !hn.on() ? item.location : item.tabName && item.tabName !== item.spaceName ? `${hn.name(item.spaceName)} / ${label(item.tabName)}` : item.spaceName === "No project" ? item.spaceName : hn.name(item.spaceName);
     return v_flex().id(`recap-row-${item.address}`).flex_none().p(10).gap(6).rounded(6)
       .bg(isSelected ? t.selected : t.raised)
       .cursor_pointer()
@@ -306,13 +419,15 @@ export default class Recap {
       .child(h_flex().gap(8).items_center().min_w(0)
         .when(item.error, el => el.child(div().text_size(TYPE.xs).text_color(t.ansi1 || t.blocked).child("Error")))
         .when(Boolean(icon), el => el.child(icon.flex_none()))
-        .child(div().id(`recap-name-${item.address}`).flex_1().min_w(0).truncate().font_medium().tooltip(item.name).child(item.name))
-        .child(div().id(`recap-location-${item.address}`).max_w(220).truncate().text_size(TYPE.sm).text_color(t.muted).tooltip(item.location).child(item.location))
+        .child(div().id(`recap-name-${item.address}`).flex_1().min_w(0).truncate().font_medium().tooltip(shownName).child(shownName))
+        .child(div().id(`recap-location-${item.address}`).max_w(220).truncate().text_size(TYPE.sm).text_color(t.muted).tooltip(shownLocation).child(shownLocation))
         .when(Boolean(item.durationLabel), el => el.child(
           div().id(`recap-duration-${item.address}`).flex_none().text_size(TYPE.xs).text_color(statusColor).child(item.durationLabel)
         ))
+        .when(Boolean(settleBtn), el => el.child(settleBtn))
         .child(focusBtn))
       .child(snippetBlock)
+      .when(Boolean(this.threads.threads[key]?.entries.length), el => el.child(this.renderThread(t, item, key, hidden)))
       .when(Boolean(item.canReply && input && !hidden), el => el.child(
         h_flex().id(`recap-reply-${item.address}`).gap(6).items_center().min_w(0)
           .on_click((_e, innerCx) => { innerCx?.stop_propagation?.(); this.selectedAddress = item.address; })
@@ -332,6 +447,28 @@ export default class Recap {
           .text_color(feedback.kind === "error" ? (t.ansi1 || t.blocked) : t.muted)
           .child(feedback.text)
       ));
+  }
+
+  renderThread(t, item, key, hidden) {
+    const entries = this.threads.threads[key].entries, open = this.expanded.has(key);
+    const shown = open ? entries : entries.slice(-3);
+    const time = at => { const d = new Date(at); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+    return v_flex().id(`recap-thread-${item.address}`).px(8).py(6).gap(3).rounded(4).bg(t.background).text_size(TYPE.xs)
+      .child(h_flex().gap(6).items_center()
+        .child(div().flex_1().text_color(t.dim).child(`Thread · ${entries.length}`))
+        .when(entries.length > 3 && !hidden, el => el.child(div().id(`recap-thread-more-${item.address}`).text_color(t.muted).cursor_pointer()
+          .hover(h => h.text_color(t.foreground))
+          .on_click((_e, innerCx) => {
+            innerCx?.stop_propagation?.();
+            if (open) this.expanded.delete(key); else this.expanded.add(key);
+            innerCx?.notify?.();
+          })
+          .child(open ? "Show less" : `Show all ${entries.length}`))))
+      .when(hidden, el => el.child(div().text_color(t.dim).child("Thread hidden in Screenshot mode")))
+      .when(!hidden, el => el.children(shown.map((entry, index) => h_flex().id(`recap-thread-${item.address}-${index}`).gap(6).min_w(0)
+        .child(div().flex_none().w(34).text_color(entry.kind === "reply" ? t.accent || t.foreground : t.dim).child(entry.kind === "reply" ? "You" : "Agent"))
+        .child(div().flex_none().text_color(t.dim).child(time(entry.at)))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).tooltip(entry.text).child(entry.text.replace(/\s+/g, " "))))));
   }
 
   render(cx) {
@@ -374,7 +511,8 @@ export default class Recap {
           h_flex().id(`recap-group-${group.status}`).h(24).px(4).gap(6).items_center().flex_none()
             .rounded(4).cursor_pointer().hover(el => el.bg(t.hover))
             .on_click((_e, innerCx) => this.changeView(innerCx || cx, () => {
-              if (group.collapsed) this.folded.delete(group.status);
+              if (group.status === "settled") this.settledOpen = group.collapsed;
+              else if (group.collapsed) this.folded.delete(group.status);
               else this.folded.add(group.status);
             }, false))
             .child(div().text_color(t.dim).child(group.collapsed ? "▸" : "▾"))
@@ -387,6 +525,7 @@ export default class Recap {
             ? "Inbox clear. No agents waiting or done."
             : this.local && active?.id ? "No running agents in this space." : "No running agents across spaces.")
         ))))
+      .when(Boolean(this.threadError), el => el.child(div().id("recap-thread-error").flex_none().text_size(TYPE.xs).text_color(t.ansi1 || t.blocked).child(this.threadError)))
       .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child("↑ ↓ Select · Enter Focus · Esc Close"));
   }
 }

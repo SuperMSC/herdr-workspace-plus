@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { uiFunction } from "./helpers/ui-function.mjs";
+import { uiFunction, namesFixture } from "./helpers/ui-function.mjs";
 import * as model from "../mods/sessions-plus/recap-model.js";
+import * as inboxModel from "../mods/sessions-plus/inbox-model.js";
+import { createInboxClient } from "../mods/sessions-plus/inbox-client.js";
 import { launcherRows } from "../mods/sessions-plus/launcher-model.js";
 import { TYPE } from "../mods/sessions-plus/type-scale.js";
 
@@ -39,13 +41,17 @@ function recapFixture({
   privacy = false,
   isChecking = false,
   hcImpl = async () => ({ code: 0, stdout: "", stderr: "" }),
+  values = new Map(),
+  files = new Map(),
+  holdThreads = null,
+  extra = {},
 } = {}) {
-  const state = { agentsList, terminalsList, spacesList, privacy, isChecking };
+  const state = { agentsList, terminalsList, spacesList, privacy, isChecking, values, files };
   const hcCalls = [];
   const runCalls = [];
   const closedOverlays = [];
   const inputs = new Map();
-  const timers = { every: [] };
+  const timers = { every: [], after: [] };
   const tasks = [];
   let handleFocused = true;
   let scrolledTo = null;
@@ -62,6 +68,11 @@ function recapFixture({
       every(ms, fn) {
         const handle = { ms, fn };
         timers.every.push(handle);
+        return handle;
+      },
+      after(ms, fn) {
+        const handle = { ms, fn, cancelled: false, cancel() { this.cancelled = true; } };
+        timers.after.push(handle);
         return handle;
       },
     },
@@ -98,6 +109,8 @@ function recapFixture({
   const deps = {
     TYPE,
     ...model,
+    ...inboxModel,
+    createInboxClient,
     div: element,
     svg: element,
     image: element,
@@ -106,7 +119,20 @@ function recapFixture({
     Input: { new: input => element().id(`input-${input.id}`) },
     InputState,
     ScrollHandle: { new: () => ({ scroll_to_item(index) { scrolledTo = index; } }) },
-    shared: () => undefined,
+    shared: key => state.values.get(key),
+    setShared: (key, value) => state.values.set(key, value),
+    appHome: () => "/herdr",
+    mkdir: async () => {},
+    readTextFile: async path => {
+      // `holdThreads`: the first read of the reply history waits for this promise.
+      if (holdThreads && path.endsWith("/threads.json")) { const hold = holdThreads; holdThreads = null; await hold; }
+      return state.files.has(path) ? state.files.get(path) : null;
+    },
+    writeTextFile: async (path, text, expected) => {
+      if ((state.files.has(path) ? state.files.get(path) : null) !== expected) throw new Error("stale");
+      state.files.set(path, text);
+      return null;
+    },
     agents: () => state.agentsList,
     terminals: () => state.terminalsList,
     spaces: () => state.spacesList,
@@ -124,6 +150,7 @@ function recapFixture({
     closeOverlay: id => closedOverlays.push(id),
     checking: () => state.isChecking,
     privacyEnabled: () => state.privacy,
+    ...extra,
   };
 
   const source = readFileSync(new URL("../mods/sessions-plus/recap.js", import.meta.url), "utf8")
@@ -567,5 +594,159 @@ test("native reply inputs are reconciled on init, timer and filter events, never
   f.state.privacy = true;
   f.timers.every[0].fn(f.cx);
   assert.equal(f.view.inputs.size, 0);
+  f.view.close();
+});
+
+test("inbox replies form a per-agent thread with the agent's next question, stored under the Herdr data folder", async () => {
+  let screen = "Allow edit to main.js?\n1. Yes  2. No";
+  const f = recapFixture({
+    inbox: true,
+    agentsList: [{ address: "t1", status: "blocked", since: 1000, seq: 1 }],
+    terminalsList: [{ address: "t1", state: "live", created_ms: 10 }],
+    hcImpl: async args => args[0] === "read" ? { code: 0, stdout: screen } : { code: 0, stdout: "{\"ok\":true}" },
+  });
+  await f.settle();
+  const key = model.recapKey({ address: "t1", created: 10 }), file = "/herdr/data/agent-inbox/threads.json";
+  f.view.inputs.get(key).type("1");
+  find(f.render(), "recap-send-t1").events.on_click({}, f.cx);
+  await f.settle();
+  let stored = JSON.parse(f.state.files.get(file)).threads[key].entries;
+  assert.deepEqual(stored.map(entry => [entry.kind, entry.text]), [["ask", "Allow edit to main.js?\n1. Yes  2. No"], ["reply", "1"]]);
+  assert.match(text(find(f.render(), "recap-thread-t1")), /Thread · 2.*Agent.*Allow edit.*You.*1/);
+  // The agent works, then waits again: the next screen read adds its question once.
+  screen = "Run the test suite?";
+  f.state.agentsList[0].since = Date.now() + 1000;
+  f.timers.every[0].fn(f.cx); await f.settle();
+  f.timers.every[0].fn(f.cx); await f.settle();
+  stored = JSON.parse(f.state.files.get(file)).threads[key].entries;
+  assert.deepEqual(stored.map(entry => entry.kind), ["ask", "reply", "ask"]);
+  assert.equal(stored[2].text, "Run the test suite?");
+  // A reopened inbox shows the saved thread; Screenshot mode hides its text.
+  const reopened = recapFixture({ inbox: true, agentsList: f.state.agentsList, terminalsList: f.state.terminalsList, files: f.state.files, privacy: true });
+  await reopened.settle();
+  assert.match(text(find(reopened.render(), "recap-thread-t1")), /Thread · 3.*hidden in Screenshot mode/);
+  assert.doesNotMatch(text(find(reopened.render(), "recap-thread-t1")), /Run the test suite/);
+});
+
+test("with Hide names on, Recap shows an auto-title alias in a tab as is and aliases real names", async () => {
+  // The registry's alias is what was written into the tab, whatever format produced it (here an older one).
+  const names = namesFixture(true), alias = "Tidy cache layer";
+  const values = new Map([[model.AUTO_TITLES_KEY, { tab1: { name: "Acme billing", alias } }]]);
+  const f = recapFixture({
+    values, extra: { hn: names.hn },
+    spacesList: [{ id: "s1", name: "acme-portal", tabs: [{ id: "tab1", name: alias }, { id: "tab2", name: "billing fix" }] }],
+    agentsList: [{ address: "t1", status: "idle", space: "s1", tab: "tab1", seq: 2 }, { address: "t2", status: "idle", space: "s1", tab: "tab2", title: "Acme export", seq: 1 }],
+    terminalsList: [{ address: "t1", state: "live", created_ms: 1 }, { address: "t2", state: "live", created_ms: 2 }],
+  });
+  await f.settle();
+  const tree = f.render();
+  assert.equal(text(find(tree, "recap-location-t1")), `${names.hn.name("acme-portal")} / ${alias}`);
+  assert.equal(text(find(tree, "recap-name-t1")), alias, "a name that falls back to the tab title is not aliased twice");
+  assert.equal(text(find(tree, "recap-location-t2")), `${names.hn.name("acme-portal")} / ${names.hn.label("billing fix")}`);
+  assert.equal(text(find(tree, "recap-name-t2")), names.hn.label("Acme export"));
+  // Hide names off: the registry has no alias left and real titles show.
+  names.namesToggle(); values.set(model.AUTO_TITLES_KEY, { tab1: { name: "Acme billing" } });
+  f.state.spacesList[0].tabs[0].name = "Acme billing";
+  await f.settle();
+  const real = f.render();
+  assert.equal(text(find(real, "recap-location-t1")), "acme-portal / Acme billing");
+  assert.equal(text(find(real, "recap-name-t2")), "Acme export");
+  f.view.close();
+});
+
+test("a reply sent before the stored history loads is appended once it loads", async () => {
+  let release;
+  const file = "/herdr/data/agent-inbox/threads.json", hold = new Promise(resolve => { release = resolve; });
+  const f = recapFixture({
+    inbox: true, holdThreads: hold,
+    agentsList: [{ address: "t1", status: "blocked", since: 1000, seq: 1 }],
+    terminalsList: [{ address: "t1", state: "live", created_ms: 10 }],
+    hcImpl: async args => args[0] === "read" ? { code: 0, stdout: "Allow edit?" } : { code: 0, stdout: "{\"ok\":true}" },
+  });
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  await tick(); await tick();
+  assert.equal(f.view.threadsReady, false);
+  const key = model.recapKey({ address: "t1", created: 10 });
+  f.view.inputs.get(key).type("yes");
+  find(f.render(), "recap-send-t1").events.on_click({}, f.cx);
+  await tick(); await tick();
+  assert.equal(f.state.files.has(file), false, "nothing is written before the history loads");
+  assert.equal(f.view.pendingThreads.length, 1);
+  release();
+  await f.settle();
+  const stored = JSON.parse(f.state.files.get(file)).threads[key].entries;
+  assert.deepEqual(stored.map(entry => [entry.kind, entry.text]), [["ask", "Allow edit?"], ["reply", "yes"]]);
+  assert.equal(f.view.pendingThreads.length, 0);
+  // Bounded: at most RECAP_LIMITS.pendingThreads wait.
+  f.view.threadsReady = false;
+  for (let i = 0; i < model.RECAP_LIMITS.pendingThreads + 5; i++) f.view.appendThread(key, [{ kind: "reply", text: String(i), at: 1 }], f.cx);
+  assert.equal(f.view.pendingThreads.length, model.RECAP_LIMITS.pendingThreads);
+  f.view.close();
+});
+
+test("an unsent reply is saved per agent across reopening the inbox and cleared after sending", async () => {
+  const files = new Map(), draftsFile = "/herdr/data/agent-inbox/drafts.json", setup = () => recapFixture({
+    inbox: true, files,
+    agentsList: [{ address: "t1", status: "blocked", since: 1 }, { address: "t2", status: "blocked", since: 1 }],
+    terminalsList: [{ address: "t1", state: "live", created_ms: 10 }, { address: "t2", state: "live", created_ms: 20 }],
+    hcImpl: async args => args[0] === "send" ? { code: 0, stdout: "{\"ok\":true}" } : { code: 0, stdout: "?" },
+  });
+  const first = setup();
+  await first.settle();
+  const k1 = model.recapKey({ address: "t1", created: 10 }), k2 = model.recapKey({ address: "t2", created: 20 });
+  first.view.inputs.get(k1).type("use the staging database");
+  assert.equal(first.timers.after.length, 1, "typing schedules one delayed save");
+  first.timers.after[0].fn(first.cx);
+  await first.settle(); await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(Object.keys(JSON.parse(files.get(draftsFile))), [k1]);
+  first.view.inputs.get(k2).type("no");
+  await first.view.close();
+  assert.deepEqual(Object.keys(JSON.parse(files.get(draftsFile))).sort(), [k1, k2].sort(), "closing saves pending drafts");
+  const second = setup();
+  await second.settle();
+  assert.equal(second.view.inputs.get(k1).value(), "use the staging database");
+  assert.equal(second.view.inputs.get(k2).value(), "no");
+  find(second.render(), "recap-send-t1").events.on_click({}, second.cx);
+  await second.settle(); await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(Object.keys(JSON.parse(files.get(draftsFile))), [k2], "a sent reply clears its draft");
+  // Text typed before the saved copy loads is kept.
+  const third = setup();
+  third.view.inputs.get(k2).type("newer");
+  await third.settle();
+  assert.equal(third.view.inputs.get(k2).value(), "newer");
+  await third.view.close();
+  assert.equal(JSON.parse(files.get(draftsFile))[k2].text, "newer");
+});
+
+test("Settle folds completed and errored cards into Settled until their status changes", async () => {
+  const f = recapFixture({
+    inbox: true,
+    agentsList: [
+      { address: "done", status: "done", since: 500, seq: 2 },
+      { address: "err", status: "error", since: 600, seq: 1 },
+      { address: "ask", status: "blocked", since: 700, seq: 3 },
+    ],
+    terminalsList: [{ address: "done", state: "live", created_ms: 1 }, { address: "err", state: "live", created_ms: 2 }, { address: "ask", state: "live", created_ms: 3 }],
+  });
+  await f.settle();
+  let tree = f.render();
+  assert.equal(find(tree, "recap-settle-ask"), undefined, "waiting agents cannot be settled");
+  find(tree, "recap-settle-done").events.on_click({}, f.cx);
+  find(f.render(), "recap-settle-err").events.on_click({}, f.cx);
+  tree = f.render();
+  assert.ok(find(tree, "recap-group-settled"));
+  assert.equal(find(tree, "recap-row-done"), undefined, "Settled starts folded");
+  assert.match(text(find(tree, "recap-inbox")), /Inbox · 1/);
+  find(tree, "recap-group-settled").events.on_click({}, f.cx);
+  tree = f.render();
+  assert.match(text(find(tree, "recap-settle-done")), /Unsettle/);
+  // The done agent starts new work and finishes again: its card returns.
+  f.state.agentsList[0].since = 900;
+  f.timers.every[0].fn(f.cx); await f.settle();
+  tree = f.render();
+  assert.match(text(find(tree, "recap-settle-done")), /^Settle$/);
+  assert.equal(Object.keys(f.state.values.get(inboxModel.INBOX_SETTLED)).length, 1, "the stale mark was pruned");
+  find(tree, "recap-settle-err").events.on_click({}, f.cx);
+  assert.equal(Object.keys(f.state.values.get(inboxModel.INBOX_SETTLED)).length, 0, "Unsettle returns it at once");
   f.view.close();
 });

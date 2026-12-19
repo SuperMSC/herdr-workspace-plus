@@ -5,6 +5,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { parseGitStatus, parseWorktrees } from "./git-overview-model.js";
+import { clip } from "./text-safe.js";
 const execute = promisify(execFile);
 const SKIP = new Set([".git", "node_modules", ".venv", "venv", "vendor", "dist", "build", "target", ".cache", ".Trash"]);
 const exists = async path => Boolean(await lstat(path).catch(() => null));
@@ -101,7 +102,7 @@ export async function scanRepositories(options = {}) {
         for (const [file, label] of [["MERGE_HEAD", "Merge in progress"], ["rebase-merge", "Rebase in progress"], ["rebase-apply", "Rebase/apply in progress"], ["CHERRY_PICK_HEAD", "Cherry-pick in progress"], ["REVERT_HEAD", "Revert in progress"], ["BISECT_LOG", "Bisect in progress"]]) if (await exists(join(gitdir, file))) operations.push(label);
         if (trees) await worktreeStats(row, gitdir, output, deadline);
         rows.push({ ...row, ...parseGitStatus(output), operations });
-      } catch (error) { rows.push({ ...row, error: error.killed ? "Git read timed out" : String(error.stderr || error.message || error).trim().slice(0, 240) }); }
+      } catch (error) { rows.push({ ...row, error: error.killed ? "Git read timed out" : clip(String(error.stderr || error.message || error).trim(), 240) }); }
     }
   }));
   return { rows: rows.sort((a, b) => a.path.localeCompare(b.path)), roots, warnings: warnings.slice(0, 30), limited, visited, scannedAt: Date.now(), depth };

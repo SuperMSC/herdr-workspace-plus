@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import { UUID, sessionKey, cleanTitle, PROVIDERS, codexOrigin } from "./model.js";
+import { clip, wellFormed } from "./text-safe.js";
 export { codexOrigin };
 
 const MAX_FILES = 6000, MAX_ROWS = 500, MAX_READ = 256 * 1024, MAX_INDEX = 4 * 1024 * 1024;
@@ -379,9 +380,9 @@ export function preview(key, options = {}) {
   const take = (target, role, content, record, index) => {
     if (!["user", "assistant"].includes(role)) return;
     const raw = typeof content === "string" ? content : Array.isArray(content) ? content.filter(part => ["text", "input_text", "output_text"].includes(part?.type)).map(part => part.text ?? "").join("\n") : "";
-    const text = raw.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").trim();
+    const text = wellFormed(raw.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").trim());
     if (!text) return;
-    target[role] = { role, text: text.slice(0, 6000), truncated: text.length > 6000, timestamp: time(record.timestamp) || null, index };
+    target[role] = { role, text: clip(text, 6000), truncated: text.length > 6000, timestamp: time(record.timestamp) || null, index };
   };
   values.forEach((record, index) => {
     if (row.provider === "claude") {

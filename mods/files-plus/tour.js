@@ -8,6 +8,11 @@ import { openFileTab } from "./file-tabs.js";
 import { diffRows, inlineDisplay } from "./git-model.js";
 import { inlineDiffRow } from "./git-diff.js";
 import { privacyEnabled } from "./privacy.js";
+import { hn } from "./names.js";
+// Hide names: branch names inside the tour's scope label read as aliases.
+const shownScope = label => !hn.on() || !label ? label : label
+  .replace(/^Branch (\S+) vs (\S+)/, (_m, head, base) => `Branch ${hn.branch(head)} vs ${hn.branch(base)}`)
+  .replace(/^Uncommitted changes on (\S+)/, (_m, head) => `Uncommitted changes on ${hn.branch(head)}`);
 import {
   TOUR_DEPTHS,
   TOUR_LIMITS,
@@ -477,7 +482,7 @@ export default class TourDialog {
         .when(!this.loading && Boolean(this.plan), el => el.child(btn("tour-regenerate", "Regenerate", cx => this.generate(cx, true), { disabled: Boolean(this.context?.on) })))
         .when(!this.loading && !this.plan, el => el.child(btn("tour-generate", "Generate Tour", cx => this.generate(cx, false), { primary: true, disabled: Boolean(this.context?.on) || this.inspecting }))))
       .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).truncate()
-        .child(masked ? "Screenshot mode · repository path hidden" : (this.scopeLabel || this.context?.root || "No repository")))
+        .child(masked ? "Screenshot mode · repository path hidden" : (shownScope(this.scopeLabel) || hn.path(this.context?.root) || "No repository")))
       .child(h_flex().flex_none().gap(6).items_center().flex_wrap()
         .children(scopeChoices.map(choice => btn(`tour-scope-${choice.id}`, choice.label, cx => this.selectScope(choice.id, cx), {
           active: this.scopeKind === choice.id,

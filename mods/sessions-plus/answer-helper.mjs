@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { resolveSession } from "./history.mjs";
 import { activityTarget, activityTime } from "./activity-model.js";
 import { answerParts, answerSections } from "./answer-model.js";
+import { clip, wellFormed } from "./text-safe.js";
 
 const PAGE_BYTES = 16 * 1024 * 1024;
 const MAX_PAYLOAD = 4 * 1024 * 1024;
@@ -43,7 +44,7 @@ function message(record, provider) {
     }
   }
   if (!["user", "assistant"].includes(role)) return null;
-  const text = visibleText(raw, role).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
+  const text = wellFormed(visibleText(raw, role).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, ""));
   if (!text.trim()) return null;
   return { role, text, messageId, time: activityTime(record.timestamp) };
 }
@@ -110,14 +111,14 @@ export async function readAnswers({ target, options, before, bookmark }) {
     const start = first && !skip ? buffer.length : skip;
     const turns = parseTurns(buffer.subarray(start), position + start, row.provider, warnings);
     const pending = turns.at(-1)?.answer ? "" : turns.at(-1)?.question || "";
-    const result = { key: identity.key, entries: [], pending: pending.slice(0, 6000), before: first, warnings: [] };
+    const result = { key: identity.key, entries: [], pending: clip(pending, 6000), before: first, warnings: [] };
     if (pending.length > 6000) warnings.add("Message shortened to 6,000 characters.");
     let bytes = 0, wireBytes = 0;
     for (const turn of turns.reverse()) {
       if (!turn.answer) continue;
       const id = digest(identity.key + "\n" + turn.end + "\n" + turn.answer);
       if (bookmark && id !== bookmark.id) throw new Error("This bookmarked answer has changed or is unavailable.");
-      const entry = { id, time: turn.time, end: turn.end, answer: turn.answer, question: turn.question.slice(0, 6000) };
+      const entry = { id, time: turn.time, end: turn.end, answer: turn.answer, question: clip(turn.question, 6000) };
       const size = Buffer.byteLength(JSON.stringify(entry));
       if (size > MAX_PAYLOAD) {
         warnings.add("An answer exceeds the 4 MiB display limit. Only complete answers are shown.");
@@ -171,7 +172,7 @@ if (process.argv[1] && await realpath(process.argv[1]).catch(() => "") === fileU
     if (!process.argv[2] || Buffer.byteLength(process.argv[2]) > 20000) throw new Error("Invalid answer request.");
     process.stdout.write(JSON.stringify(await readAnswers(JSON.parse(process.argv[2]))));
   } catch (error) {
-    process.stdout.write(JSON.stringify({ error: String(error.message || error).slice(0, 500) }));
+    process.stdout.write(JSON.stringify({ error: clip(error.message || error, 500) }));
     process.exitCode = 1;
   }
 }

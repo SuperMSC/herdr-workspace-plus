@@ -1,5 +1,7 @@
 import { TYPE } from "./type-scale.js";
 import { privacyGuard } from "./privacy.js";
+import { hn } from "./names.js";
+import { clip } from "./text-safe.js";
 // Agents Plus: Herdr's Agents sidebar (Apache-2.0) with a choice of where pinned agents go:
 // together at the top (Herdr's way), split by space at the top, or at the top of their own
 // group. Parents take their most urgent sub-agent's place. A viewed done agent stays in Done
@@ -83,7 +85,7 @@ function subagentRecords(terminal) {
     if (!Object.hasOwn(records, id) || !id || id.length > 256 || /[\s\x00-\x1f\x7f]/.test(id)) continue;
     const record = records[id];
     if (!record || typeof record !== "object" || Array.isArray(record) || record.app !== "claude-code") continue;
-    const title = typeof record.title === "string" ? record.title.slice(0, 500).replace(/[\x00-\x1f\x7f]/g, " ").trim() : "";
+    const title = typeof record.title === "string" ? clip(record.title, 500).replace(/[\x00-\x1f\x7f]/g, " ").trim() : "";
     const status = record.state === "error" ? "blocked" : ["working", "blocked", "done"].includes(record.state) ? record.state : null;
     rows.push({ id, title: title || id, status });
   }
@@ -232,7 +234,7 @@ export default class Agents extends View {
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
       .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted)
-        .when(Boolean(record), el => el.tooltip(record.title)).child(record?.title || k.name || k.template || k.program?.name || k.address))
+        .when(Boolean(record), el => el.tooltip(hn.title(record.title))).child(record?.title ? hn.title(record.title) : hn.label(k.name || k.template || k.program?.name || k.address, k.program?.name)))
       .when(Boolean(usage), el => el.child(usageBadge("sub-context-" + k.address, usage, t).mx(5)))
       .when(Boolean(record?.status), el => el.child(div().ml(5).flex_none().text_color(t[record.status] || t.dim).child(recordLabel(record.status))))
       .when(!record, el => el.child(this.status(t, { status: kidStatus(k, this.listed) }, compact)));
@@ -380,7 +382,9 @@ export default class Agents extends View {
       const full = !g?.space;
       // Inside groups, a pin marks the row since no Pinned header does.
       const marked = isPinned && pins === "inline";
-      const name = full ? a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
+      const realName = full ? a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
+      // Hide names: a space reads as its alias, a tab or task label as a made-up title.
+      const name = full && a.space_name ? hn.name(realName) : hn.label(realName, a.program?.name);
       return h_flex()
         .id(`ag-${a.address}`)
         .px(8)
@@ -411,8 +415,8 @@ export default class Agents extends View {
           })).child(pic)))
         .child(h_flex().flex_1().min_w(0).gap(5).items_center()
           .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
-          .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
-        .when(Boolean(machine), el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child(machine)))
+          .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${hn.label(more, a.program?.name)}`))))
+        .when(Boolean(machine), el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child(hn.machine(machine))))
         .when(Boolean(usage), el => el.child(usageBadge("agent-context-" + a.address, usage, t)))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
         .when(this.hovered === a.address, el => el.child(pin))
@@ -442,7 +446,7 @@ export default class Agents extends View {
           cx.notify();
         })
         .when(g.pinned && Boolean(g.space), (el) => el.child(svg("mods/workspace-chrome/pin.svg").size(11).flex_none().text_color(t.dim)))
-        .child(div().truncate().text_color(t[g.status] ?? t.dim).child(g.label))
+        .child(div().truncate().text_color(t[g.status] ?? t.dim).child(g.space ? hn.name(g.label) : g.label))
         .when(byPriority || !open, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
         .child(div().flex_1())
         .when(!open, (el) => el

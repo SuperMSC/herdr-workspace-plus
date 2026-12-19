@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { SCREEN_LIMITS, validScreenTarget, sameScreenTerminal, extractScreenCandidates } from "./screen-picker-model.js";
+import { clip } from "./text-safe.js";
 export function screenProcess(args, { cap = 80000, timeout = 6000 } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn("hc", args, { stdio: ["ignore", "pipe", "pipe"] });
@@ -39,5 +40,5 @@ if (process.argv[1] && await fs.realpath(process.argv[1]).catch(() => "") === fi
   try {
     if (!process.argv[2] || Buffer.byteLength(process.argv[2]) > 20000) throw new Error("Invalid bounded screen request.");
     process.stdout.write(JSON.stringify(await readScreen(JSON.parse(process.argv[2]))));
-  } catch (error) { process.stdout.write(JSON.stringify({ error: String(error.message || error).replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 500) })); process.exitCode = 1; }
+  } catch (error) { process.stdout.write(JSON.stringify({ error: clip(String(error.message || error).replace(/[\x00-\x1f\x7f]/g, " "), 500) })); process.exitCode = 1; }
 }

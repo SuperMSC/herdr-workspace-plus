@@ -8,6 +8,7 @@ import { diffRows, inlineDisplay, splitDisplay, splitRows, diffCounts } from "./
 import { diffView, splitHeader } from "./git-diff.js";
 import { privacyEnabled } from "./privacy.js";
 import { changesInScope, hasRecentOverlap, reviewSessions } from "./agent-changes-model.js";
+import { hn } from "./names.js";
 
 const label = agent => (agent.provider === "claude" ? "Claude" : "Codex") + " · " + agent.id.slice(0, 8);
 const date = time => new Date(time).toLocaleString();
@@ -191,7 +192,7 @@ export default class AgentChanges {
       .on_key_down((event, cx) => { if (event.key === "escape") { cx.stop_propagation(); closeOverlay(this.p.overlay); } })
       .child(h_flex().flex_none().gap(6).items_center()
         .child(div().font_semibold().text_size(TYPE.lg).child("Agent changes"))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).tooltip(this.p.root).child((branch || "") + " · " + this.p.root))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).tooltip(hn.path(this.p.root)).child((hn.branch(branch) || "") + " · " + hn.path(this.p.root)))
         .child(refreshButton(t, "agent-changes-refresh", "Refresh agent changes", cx => this.refresh(cx), { loading: this.loading }))
         .child(button("mark", "Mark worktree reviewed…", false, disabled, cx => { this.confirm = !this.confirm; cx.notify(); })))
       .when(this.confirm, el => el.child(h_flex().flex_none().items_center().gap(6)

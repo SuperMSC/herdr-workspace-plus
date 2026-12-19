@@ -1,5 +1,6 @@
 // Files Plus can be installed on its own. Only use live Sessions Plus
 // identities from this machine, for the same terminal lifetime and process.
+import { clip } from "./text-safe.js";
 export function reviewSessions(terminals, identities, names, active, now = Date.now(), root = null) {
   const sessions = [];
   for (const term of terminals) {
@@ -12,7 +13,7 @@ export function reviewSessions(terminals, identities, names, active, now = Date.
         || !Number.isFinite(live.at) || now - live.at > 120000) continue;
     const { id, store, provider } = live;
     const key = JSON.stringify([provider, store, id]);
-    const title = String(names?.[key] || live.title || term.title || "").slice(0, 90);
+    const title = clip(names?.[key] || live.title || term.title || "", 90);
     sessions.push({ provider, store, id, title, current: term.address === active });
   }
   return sessions.sort((a, b) => Number(b.current) - Number(a.current));

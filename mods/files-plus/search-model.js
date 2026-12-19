@@ -1,4 +1,5 @@
 // Search arguments are always separate argv values, never shell interpolation.
+import { clip } from "./text-safe.js";
 export const SEARCH_LIMIT = 500;
 export function globLines(value) { return String(value || '').split(/[\n,]/).map(v => v.trim()).filter(Boolean).slice(0, 24); }
 export function searchArgs(options) {
@@ -98,7 +99,7 @@ export function combineWorkspaceResults(results) {
     warnings.push('Workspace search limited to 500 matches. Refine the query.');
     matches.length = SEARCH_LIMIT;
   }
-  return { matches, warning: [...new Set(warnings)].join(' · ').slice(0, 1600) || null };
+  return { matches, warning: clip([...new Set(warnings)].join(' · '), 1600) || null };
 }
 export function parseSearchOutput(stdout, mode, options) {
   if (mode === 'files') {
@@ -111,7 +112,7 @@ export function parseSearchOutput(stdout, mode, options) {
     if (!line) continue;
     try { const event = JSON.parse(line); if (event.type === 'match' && typeof event.data?.path?.text === 'string') {
       if (matches.length >= SEARCH_LIMIT) { limited = true; break; }
-      matches.push({ path: event.data.path.text.replace(/^\.\//, ''), line: event.data.line_number, text: String(event.data.lines?.text || '').replace(/[\r\n]+$/, '').slice(0, 2000) });
+      matches.push({ path: event.data.path.text.replace(/^\.\//, ''), line: event.data.line_number, text: clip(String(event.data.lines?.text || '').replace(/[\r\n]+$/, ''), 2000) });
     } } catch { /* A bounded remote output can end with an incomplete JSON record. */ }
   }
   return { matches, limited };

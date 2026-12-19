@@ -5,12 +5,25 @@ import { fileIcon } from "./icons.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, VirtualListScrollHandle, v_resizable, resizable_panel, Popover } from "gpui-base";
 import { checking, spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, openOverlay, shared, setShared } from "herdr";
-import { CHANGE_KEY, targetFor, menuHeight } from "./model.js";
-import { fileKey, fileTree, diffRows, splitRows, splitDisplay, inlineDisplay, diffCounts, treeFolders } from "./git-model.js";
+import { CHANGE_KEY, targetFor, menuSize } from "./model.js";
+import { fileKey, fileTree, folderKey, diffRows, splitRows, splitDisplay, inlineDisplay, diffCounts, treeFolders, FILE_LIMIT } from "./git-model.js";
 import { createGitReader, READ } from "./git-reader.js";
 import { diffView, splitHeader } from "./git-diff.js";
 import { overlappingFiles } from "./agent-changes.js";
 import { REVIEW_KEY, reviewState, saveReview, reviewFileKey, anchorFor, viewedVersion, setViewed } from "./review-model.js";
+import { compareGroups, stashGroups, fileHistoryFile } from "./compare-model.js";
+import { reviewOrder, viewedProgress, nextUnviewed } from "./review-order.js";
+import { hn } from "./names.js";
+// Compare text names the refs it was opened with ("main...feature-x", "WIP on feature-x: …");
+// under Hide names they read as aliases. HEAD, commit IDs, stashes and the working tree stay.
+function compareText(text, selection) {
+  if (!hn.on() || !text) return text;
+  const spec = selection?.compare, stashBranch = /^(?:WIP on|On) ([^:]+):/.exec(selection?.stash?.subject || "")?.[1];
+  const names = [spec?.base?.label, spec?.target?.label, stashBranch].filter(label => typeof label === "string" && label && label !== "Working tree" && !/^stash@\{\d+\}$/.test(label));
+  return hn.text(text, names.map(label => [label, hn.branch(label)]).filter(([real, shown]) => real !== shown));
+}
+
+const PAGE_NAMES = { changes: "Changes", history: "History", compare: "Compare", "file-history": "File history" };
 
 function location() { const { cwd, on } = projectContext(); return { cwd, on }; }
 const button = (id, label, selected, action, t) => div().id(id).px(7).py(4).rounded(5).text_size(TYPE.sm).flex_none().h(24).py(0).flex().items_center().justify_center().cursor_pointer().when(selected, el => el.bg(t.selected)).text_color(selected ? t.foreground : t.muted).hover(e => e.bg(t.hover)).tooltip(id === "git-expand" ? "Open larger diff preview" : id === "git-refresh" ? "Refresh Git data" : label).accessibility_label(id === "git-expand" ? "Open larger diff preview" : id === "git-refresh" ? "Refresh Git data" : label).on_click((_e, cx) => action(cx)).child(label);
@@ -18,7 +31,9 @@ const button = (id, label, selected, action, t) => div().id(id).px(7).py(4).roun
 export default class Changes {
   init(props, cx) {
     this.props = props || {}; this.source = this.props.source;
-    this.page = this.props.selection?.commit ? "history" : "changes"; this.headerMenu = null; this.headerMenuIndex = 0;
+    const selection = this.props.selection || {};
+    this.page = selection.compare || selection.stash ? "compare" : selection.fileHistory ? "file-history" : selection.commit ? "history" : "changes"; this.headerMenu = null; this.headerMenuIndex = 0;
+    this.compare = null; this.compareFiles = []; this.compareRequest = 0; this.fileCommits = []; this.fileHistoryFiles = []; this.fileHistoryRequest = 0; this.fileHistoryFile = null;
     this.listMode = this.props.listMode || "tree"; this.diffMode = this.props.diffMode || "inline"; this.collapsed = new Set();
     this.lastChange = shared(CHANGE_KEY)?.revision;
     this.refreshRequest = 0; this.diffRequest = 0; this.historyRequest = 0; this.commitRequest = 0;
@@ -26,6 +41,8 @@ export default class Changes {
     this.reviewVersions = {}; this.reviewSelection = null; this.reviewVersion = null;
     this.rows = []; this.split = []; this.diffWidth = 0; this.message = ""; this.branch = {};
     this.handle = cx.focus_handle(); this.diffScroll = VirtualListScrollHandle.new(); this.showFiles = Boolean(this.props.showFiles);
+    // The larger preview takes the keyboard so N (next unviewed) and V (viewed) work at once.
+    if (this.props.expanded) this.handle.focus?.();
     this.input = InputState.new({ placeholder: "Commit message" });
     this.input.on("change", (_e, cx) => {
       const hadMessage = Boolean(this.message.trim()); this.message = this.input.value();
@@ -76,7 +93,8 @@ export default class Changes {
     if (this.disposed) return;
     const { cwd, on } = this.sourceLocation(), context = this.contextKey();
     if (context !== this.context) {
-      this.refreshRequest++; this.diffRequest++; this.historyRequest++; this.commitRequest++;
+      this.refreshRequest++; this.diffRequest++; this.historyRequest++; this.commitRequest++; this.compareRequest++; this.fileHistoryRequest++;
+      this.compare = null; this.compareFiles = []; this.compareLoading = false; this.fileCommits = []; this.fileHistoryFiles = []; this.fileHistoryFile = null; this.fileHistoryPath = null; this.fileHistoryLoading = false;
       this.loading = false; this.historyLoading = false; this.commitLoading = false; this.reloadAgain = false;
       this.reviewVersions = {};
       this.context = context; this.root = null; this.on = on; this.files = []; this.open = null; this.section = null; this.hasStaged = false;
@@ -98,13 +116,15 @@ export default class Changes {
         const snapshot = await reader.snapshot();
         if (!this.current(context, request)) return;
         const headChanged = this.branch.oid !== snapshot.branch.oid;
-        this.reviewVersions = {};
         this.root = root; this.on = on; this.files = snapshot.files; this.limited = snapshot.limited; this.fileCount = snapshot.count; this.branch = snapshot.branch; this.error = null;
         this.hasStaged = this.files.some(file => file.section === "staged"); this.watch(root, cx);
+        this.refreshVersions(cx, context);
         const initial = this.props?.selection;
         if (!this.initialSelectionApplied && initial && this.root) {
           this.initialSelectionApplied = true;
-          if (initial.commit) {
+          if (initial.compare || initial.stash) this.loadCompare(cx);
+          else if (initial.fileHistory) this.loadFileHistory(cx, true);
+          else if (initial.commit) {
             const commit = { hash: initial.commit, parents: initial.parents || [], subject: initial.subject || initial.commit.slice(0, 8) };
             if (this.props.expanded) this.selectCommit(commit, cx, initial.path); else this.showCommit(commit, cx);
           }
@@ -112,7 +132,7 @@ export default class Changes {
         }
         if (this.page === "history") {
           if (!this.historyLoaded || headChanged) this.loadHistory(cx, true);
-        } else {
+        } else if (this.page === "changes") {
           if (this.open && !this.selectedFile()) { this.open = null; this.diffRequest++; this.setLines([]); }
           if (!this.open && !this.closed && this.files.length) { this.open = this.files[0].path; this.section = this.files[0].section; }
           if (this.open) await this.load(this.open, context);
@@ -128,8 +148,124 @@ export default class Changes {
     });
   }
 
+  pageFiles() {
+    return this.page === "history" ? this.historyFiles : this.page === "compare" ? this.compareFiles : this.page === "file-history" ? this.fileHistoryFiles : this.files;
+  }
+  pageSections() {
+    return this.page === "history" ? ["history"] : this.page === "compare" ? (this.compare?.groups || []).map((_group, index) => String(index)) : ["staged", "unstaged"];
+  }
   selectedFile() {
-    return (this.page === "history" ? this.historyFiles : this.files).find(file => file.path === this.open && (!this.section || file.section === this.section));
+    const pinned = this.page === "compare" || this.page === "file-history";
+    return this.pageFiles().find(file => file.path === this.open && (!this.section || file.section === this.section) && (!pinned || file.commit === this.openCommit));
+  }
+
+  // Content versions of listed files that have a Viewed record, so list marks and "N of M viewed"
+  // cover unopened files. The map is replaced in one step (no flicker); the open file keeps the
+  // version load() verified when the batch has none. Files without a record cannot be viewed.
+  refreshVersions(cx, context = this.context) {
+    const viewed = this.reviewDraft().viewed || {}, root = this.root;
+    const files = this.pageFiles().filter(file => reviewFileKey(file) in viewed);
+    const opened = () => { const file = this.selectedFile(); return file && this.reviewVersion ? { [reviewFileKey(file)]: this.reviewVersion } : {}; };
+    const reader = root && files.length ? this.reader() : null;
+    if (!reader?.reviewVersions) { this.reviewVersions = opened(); return; }
+    cx.spawn(async cx => {
+      try {
+        const versions = await reader.reviewVersions(files);
+        if (this.current(context) && this.root === root) this.reviewVersions = { ...opened(), ...versions };
+      } catch { if (this.current(context) && this.root === root) this.reviewVersions = opened(); }
+      finally { if (!this.disposed) cx.notify(); }
+    });
+  }
+
+  // Compare and stash overlays: the captured commit IDs from the Compare dialog, read with the same limits.
+  loadCompare(cx) {
+    const selection = this.props.selection || {};
+    if (!this.root || !(selection.compare || selection.stash)) return;
+    const context = this.context, root = this.root, request = ++this.compareRequest;
+    this.compareLoading = true; this.compareError = null;
+    cx.spawn(async cx => {
+      const current = () => this.current(context) && this.root === root && this.compareRequest === request;
+      try {
+        const reader = this.reader();
+        const plan = selection.stash ? stashGroups(selection.stash) : compareGroups(selection.compare, await reader.compareStart(selection.compare));
+        const lists = await Promise.all(plan.groups.map(group => group.worktree ? reader.worktreeFiles(group.worktree) : reader.files(group.commit)));
+        if (!current()) return;
+        const files = lists.flatMap((list, index) => list.map(file => ({ ...file, group: String(index), label: plan.groups[index].label })));
+        const previous = this.selectedFile();
+        this.compare = plan; this.compareFiles = files.slice(0, FILE_LIMIT); this.compareLimited = files.length > FILE_LIMIT;
+        this.refreshVersions(cx, context);
+        if (this.page === "compare") {
+          const keep = previous && this.compareFiles.find(file => fileKey(file) === fileKey(previous));
+          if (keep || this.compareFiles.length) this.pick(keep || this.compareFiles[0], cx, true);
+          else { this.open = null; this.diffRequest++; this.setLines([]); }
+        }
+      } catch (error) { if (current()) this.compareError = `Cannot compare: ${error.message ?? error}`; }
+      finally { if (current()) this.compareLoading = false; if (!this.disposed) cx.notify(); }
+    });
+    cx.notify();
+  }
+
+  // One file's commits, following renames. The captured path is relative to the source folder.
+  loadFileHistory(cx, reset = false) {
+    const spec = this.props.selection?.fileHistory;
+    if (!this.root || !spec || (this.fileHistoryLoading && !reset)) return;
+    const context = this.context, root = this.root, request = ++this.fileHistoryRequest, offset = reset ? 0 : this.fileCommits.length;
+    this.fileHistoryLoading = true; this.fileHistoryError = null;
+    cx.spawn(async cx => {
+      const current = () => this.current(context) && this.root === root && this.fileHistoryRequest === request;
+      try {
+        let path = this.fileHistoryPath;
+        if (!path) {
+          const { cwd, on } = this.sourceLocation(), prefix = await exec("git", [...READ, "rev-parse", "--show-prefix"], { cwd, on });
+          if (prefix.code !== 0) throw new Error((prefix.stderr || "Cannot locate this file in the repository").trim());
+          path = prefix.stdout.replace(/\r?\n$/, "") + String(spec.path || "");
+        }
+        const page = await this.reader().fileHistory(path, offset);
+        if (!current()) return;
+        this.fileHistoryPath = path;
+        const commits = reset ? page.commits : [...this.fileCommits, ...page.commits.filter(entry => !this.fileCommits.some(old => old.hash === entry.hash))];
+        this.fileCommits = commits; this.fileHistoryMore = page.more; this.fileHistoryLimited = page.limited;
+        this.fileHistoryFiles = commits.flatMap(entry => { try { return [fileHistoryFile(entry)]; } catch { return []; } });
+        this.refreshVersions(cx, context);
+        if (this.page === "file-history" && commits.length) {
+          const selected = commits.find(entry => entry.hash === this.fileHistoryFile?.commit);
+          if (!selected || reset) this.selectFileHistoryCommit(selected || commits[0], cx);
+        }
+      } catch (error) { if (current()) this.fileHistoryError = String(error.message ?? error); }
+      finally { if (current()) this.fileHistoryLoading = false; if (!this.disposed) cx.notify(); }
+    });
+    cx.notify();
+  }
+
+  selectFileHistoryCommit(entry, cx) {
+    const file = this.fileHistoryFiles.find(file => file.commit === entry?.hash);
+    if (!file) return;
+    this.fileHistoryFile = file; this.open = file.path; this.section = file.section; this.openCommit = file.commit;
+    this.diffRequest++; this.setLines([]); this.note = null; this.diffLoading = false; this.diffScroll?.scroll_to_item(0);
+    const context = this.context;
+    cx.spawn(async cx => { await this.load(file.path, context); if (!this.disposed) cx.notify(); });
+    cx.notify();
+  }
+
+  // Review progress over the files of this page, in list order.
+  orderedFiles() {
+    if (this.page === "history" && !this.props.expanded) return [];
+    return this.page === "file-history" ? this.fileHistoryFiles : reviewOrder(this.pageFiles(), this.pageSections(), this.listMode);
+  }
+  fileViewed(file, draft = this.reviewDraft()) {
+    const version = this.reviewVersions?.[reviewFileKey(file)];
+    return Boolean(version && viewedVersion(draft, file, version));
+  }
+  nextUnviewed(cx) {
+    const ordered = this.orderedFiles();
+    if (!ordered.length || this.diffLoading) return;
+    const draft = this.reviewDraft(), next = nextUnviewed(ordered, this.selectedFile(), file => this.fileViewed(file, draft));
+    if (!next) { this.reviewNotice = "Every file is viewed"; cx.notify(); return; }
+    this.reviewNotice = null;
+    // Unfold the folders above it so the selection is visible in the tree.
+    const parts = next.path.split("/").slice(0, -1);
+    for (let i = 1; i <= parts.length; i++) this.collapsed.delete(folderKey(next, parts.slice(0, i).join("/")));
+    this.pick(next, cx, true);
   }
 
   async load(path, context) {
@@ -198,20 +334,26 @@ export default class Changes {
   markViewed(cx) {
     const file = this.selectedFile();
     if (!file || !this.reviewComplete || this.diffLoading) return;
-    const current = this.reviewDraft();
-    this.saveReviewDraft(setViewed(current, file, this.reviewVersion, !viewedVersion(current, file, this.reviewVersion))); cx.notify();
+    const current = this.reviewDraft(), enable = !viewedVersion(current, file, this.reviewVersion);
+    this.saveReviewDraft(setViewed(current, file, this.reviewVersion, enable)); this.reviewNotice = null;
+    (this.reviewVersions ||= {})[reviewFileKey(file)] = this.reviewVersion;
+    // Marking a file viewed moves straight to the next unviewed change.
+    if (enable) this.nextUnviewed(cx); cx.notify();
   }
   reviewToolbar(t) {
     if (!this.root) return div();
     const file = this.selectedFile(), current = this.reviewDraft(), count = current.comments?.length || 0, selection = this.reviewSelection;
     const viewed = file && viewedVersion(current, file, this.reviewVersion);
+    const ordered = this.orderedFiles(), progress = viewedProgress(ordered, item => this.fileViewed(item, current));
     const action = (id, label, callback, disabled = false) => div().id(id).px(7).py(4).rounded(5).text_size(TYPE.xs).flex_none().text_color(disabled ? t.dim : t.muted).when(!disabled, el => el.cursor_pointer().hover(row => row.bg(t.hover))).on_click((_event, cx) => { if (!disabled) callback(cx); }).child(label);
     return h_flex().flex_none().min_h(28).px(5).gap(4).items_center().border_b(1).border_color(t.border)
       .child(action("git-comment", selection ? `Comment ${selection.side} ${selection.start}${selection.end === selection.start ? "" : `–${selection.end}`}` : "Comment file", cx => this.addComment(cx), !file || !this.reviewVersion || this.diffLoading || Boolean(current.delivery)))
       .when(Boolean(selection), el => el.child(action("git-clear-selection", "×", cx => { this.reviewSelection = null; cx.notify(); })))
       .child(action("git-viewed", viewed ? "☑ Viewed" : "☐ Viewed", cx => this.markViewed(cx), !file || !this.reviewComplete || this.diffLoading))
+      .when(ordered.length > 0, el => el.child(action("git-next-unviewed", "Next unviewed ↓", cx => this.nextUnviewed(cx), this.diffLoading || progress.viewed >= progress.total))
+        .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child(this.reviewNotice && progress.viewed >= progress.total ? `All ${progress.total} viewed` : `${progress.viewed} of ${progress.total} viewed`)))
       .child(div().flex_1()).child(action("git-review", `Review (${count})`, () => this.openReview()))
-      .tooltip(!file ? "Select a file in the larger preview to comment or mark it viewed" : !this.reviewComplete ? "Viewed requires a complete, verified text diff. Click a line, Shift-click for a range, then Comment. Right-click adds a comment; Alt-click selects Before in inline context lines." : "Click a line, Shift-click for a range, then Comment. Right-click adds a comment; Alt-click selects Before in inline context lines. Viewed expires when content changes.");
+      .tooltip(!file ? "Select a file in the larger preview to comment or mark it viewed" : !this.reviewComplete ? "Viewed requires a complete, verified text diff. Click a line, Shift-click for a range, then Comment. Right-click adds a comment; Alt-click selects Before in inline context lines." : "Click a line, Shift-click for a range, then Comment. Right-click adds a comment; Alt-click selects Before in inline context lines. Viewed expires when content changes. Marking a file viewed opens the next unviewed file; keys: V viewed, N next unviewed.");
   }
 
   selectHunkHeader(header, cx) {
@@ -253,11 +395,12 @@ export default class Changes {
       .child(div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).tooltip([hunk?.header, hunk?.reason || this.hunkError || "Click a @@ header to choose a hunk. Working files are kept."].filter(Boolean).join("\n")).child(hunk?.reason || this.hunkError || ""));
   }
 
-  pick(file, cx) {
+  pick(file, cx, force = false) {
     if (typeof file === "string") file = this.files.find(item => item.path === file);
     if (!file) return;
-    const selected = this.selectedFile(); this.open = selected && fileKey(selected) === fileKey(file) ? null : file.path;
-    this.section = file.section; this.diffRequest++; this.setLines([]); this.note = null; this.diffLoading = false; this.closed = !this.open;
+    if (this.page === "file-history") { const entry = this.fileCommits.find(entry => entry.hash === file.commit); if (entry) this.selectFileHistoryCommit(entry, cx); return; }
+    const selected = this.selectedFile(); this.open = !force && selected && fileKey(selected) === fileKey(file) ? null : file.path;
+    this.section = file.section; this.openCommit = file.commit; this.diffRequest++; this.setLines([]); this.note = null; this.diffLoading = false; this.closed = !this.open;
     this.diffScroll?.scroll_to_item(0);
     const context = this.context;
     if (this.open) cx.spawn(async cx => { await this.load(file.path, context); if (!this.disposed) cx.notify(); });
@@ -271,6 +414,11 @@ export default class Changes {
       if (!this.historyLoaded) this.loadHistory(cx, true);
       else if (!this.props.expanded) { const commit = this.selectedCommit || this.commits[0]; if (commit) this.showCommit(commit, cx); }
       else if (this.historyFiles.length) this.pick(this.historyFiles[0], cx);
+    } else if (page === "compare") {
+      if (!this.compare && !this.compareLoading) this.loadCompare(cx); else if (this.compareFiles.length) this.pick(this.compareFiles[0], cx, true);
+    } else if (page === "file-history") {
+      const entry = this.fileCommits.find(entry => entry.hash === this.fileHistoryFile?.commit) || this.fileCommits[0];
+      if (!this.fileCommits.length) this.loadFileHistory(cx, true); else this.selectFileHistoryCommit(entry, cx);
     } else { this.closed = false; if (this.files.length) this.pick(this.files[0], cx); }
     cx.notify();
   }
@@ -300,7 +448,7 @@ export default class Changes {
       try {
         const files = await this.reader().files(commit);
         if (!this.current(context) || this.commitRequest !== request || this.selectedCommit?.hash !== commit.hash) return;
-        this.historyFiles = files;
+        this.historyFiles = files; this.refreshVersions(cx, context);
         if (this.page === "history" && files.length) {
           this.open = files.find(file => file.path === selectedPath)?.path || files[0].path;
           this.diffScroll?.scroll_to_item(0); await this.load(this.open, context);
@@ -337,10 +485,10 @@ export default class Changes {
   }
 
   menu(file, cx) {
-    cx.stop_propagation(); if (file.section === "history") return;
+    cx.stop_propagation(); if (["history", "worktree"].includes(file.section)) return;
     const target = targetFor(this.root, file.path, false, this.on, window()?.platform); if (!target) return;
     Object.assign(target, { kind: "changes", xy: file.xy, deleted: file.deleted });
-    openOverlay({ mod: "files-plus", kind: "popup", width: 200, height: menuHeight(target, undefined, globalThis.window.viewport_size().height / (settings().zoom || 1) * 0.85), props: { role: "menu", target } });
+    openOverlay({ mod: "files-plus", kind: "popup", ...menuSize(target, undefined, globalThis.window.viewport_size().height / (settings().zoom || 1) * 0.85), props: { role: "menu", target } });
   }
 
   consumeChange(cx) {
@@ -392,15 +540,22 @@ export default class Changes {
     openOverlay({ mod: "files-plus", kind: "dialog", width: Math.min(1120, viewport.width / zoom * .94), height: Math.min(820, viewport.height / zoom * .9), props: { role, root, on: source.on ?? null, ...extra } });
   }
 
+  openCompare() {
+    if (!this.root) return;
+    const viewport = globalThis.window.viewport_size(), zoom = Number(settings().zoom) || 1;
+    openOverlay({ mod: "files-plus", kind: "dialog", width: Math.min(860, viewport.width / zoom * .94), height: Math.min(640, viewport.height / zoom * .9),
+      props: { role: "compare", root: this.root, on: this.on ?? null, listMode: this.listMode, diffMode: this.diffMode, preset: this.props.selection?.compare || null, replace: this.page === "compare" ? this.props.overlay ?? null : null } });
+  }
+
   fileRow(file, t) {
     if (file.directory) return h_flex().id(`git-dir-${file.key}`).h(this.compact ? 26 : 28).flex_none().pl(8 + file.depth * 12).gap(6).items_center().cursor_pointer().hover(e => e.bg(t.hover))
       .on_click((_e, cx) => { if (this.collapsed.has(file.key)) this.collapsed.delete(file.key); else this.collapsed.add(file.key); cx.notify(); })
       .child(svg(`mods/files-plus/chevron-${file.collapsed ? "right" : "down"}.svg`).size(12).flex_none().text_color(t.dim)).child(fileIcon(file.name, true)).child(div().truncate().text_color(t.muted).child(file.name));
-    const selected = this.selectedFile(), name = this.listMode === "tree" ? file.path.split("/").pop() : file.path;
+    const selected = this.selectedFile(), name = hn.path(this.listMode === "tree" ? file.path.split("/").pop() : file.path, { inside: true });
     return h_flex().id(`change-${fileKey(file)}`).h(this.compact ? 26 : 28).flex_none().pl(8 + (file.depth || 0) * 12).pr(8).gap(6).items_center().rounded(5).cursor_pointer()
       .when(selected && fileKey(selected) === fileKey(file), e => e.bg(t.selected)).hover(e => e.bg(t.hover)).on_click((_e, cx) => this.pick(file, cx)).on_mouse_down("right", (_e, cx) => this.menu(file, cx))
       .child(div().w(14).flex_none().text_size(TYPE.sm).text_color(file.status === "A" ? t.ansi2 : ["D", "U"].includes(file.status) ? t.ansi1 : t.blocked).child(file.status))
-      .when(Boolean(this.reviewVersions[reviewFileKey(file)] && viewedVersion(this.reviewDraft(), file, this.reviewVersions[reviewFileKey(file)])), el => el.child(div().text_size(TYPE.xs).text_color(t.ansi2).tooltip("Viewed this content version").child("✓")))
+      .when(this.fileViewed(file), el => el.child(div().text_size(TYPE.xs).text_color(t.ansi2).tooltip("Viewed this content version").child("✓")))
       .child(fileIcon(file.path)).child(div().flex_1().min_w(0).truncate().tooltip(file.path).child(name))
       .when(this.page === "changes" && this.overlaps?.has(file.path), e => e.child(div().text_color(t.ansi3).tooltip("Multiple agents wrote here in the last 15 minutes. Open By agent for details.").child("⚠")))
       .when(file.binary, e => e.child(div().text_size(TYPE.xs).text_color(t.dim).child("binary")))
@@ -410,8 +565,9 @@ export default class Changes {
 
   // Every folder of the listed sections: any open folds them all, else all open.
   folders() {
-    const files = this.page === "history" ? this.historyFiles : this.files, sections = this.page === "history" ? ["history"] : ["staged", "unstaged"];
-    return sections.flatMap(section => treeFolders(files.filter(file => file.section === section)));
+    if (this.page === "file-history") return [];
+    const files = this.pageFiles(), sections = this.pageSections();
+    return sections.flatMap(section => treeFolders(files.filter(file => (file.group ?? file.section) === section)));
   }
 
   foldAllButton(t) {
@@ -429,17 +585,17 @@ export default class Changes {
   }
 
   fileList(t) {
-    const files = this.page === "history" ? this.historyFiles : this.files, sections = this.page === "history" ? ["history"] : ["staged", "unstaged"];
+    const files = this.pageFiles(), sections = this.pageSections();
     const rows = [];
     for (const section of sections) {
-      const group = files.filter(file => file.section === section);
-      const title = section === "staged" ? "Staged" : section === "unstaged" ? "Unstaged" : "Commit files";
+      const group = files.filter(file => (file.group ?? file.section) === section);
+      const title = section === "staged" ? "Staged" : section === "unstaged" ? "Unstaged" : this.page === "compare" ? compareText(this.compare?.groups?.[Number(section)]?.title, this.props.selection) || "Changed files" : "Commit files";
       rows.push(div().h(25).flex_none().px(8).py(4).font_semibold().text_size(TYPE.sm).text_color(t.muted).child(`${title} · ${group.length}`));
       const visible = this.listMode === "tree" ? fileTree(group, this.collapsed) : group;
       rows.push(...visible.map(file => this.fileRow(file, t)));
     }
     return v_flex().id("changes-list").flex_1().min_h(0).overflow_y_scrollbar().p(5).pr(16).children(rows)
-      .when(!files.length, e => e.child(div().px(8).py(5).text_color(t.dim).child(this.error || (this.page === "history" ? this.commitLoading ? "Loading commit files…" : this.selectedCommit ? "No file changes in this commit" : "Select a commit" : this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder"))));
+      .when(!files.length, e => e.child(div().px(8).py(5).text_color(this.compareError && this.page === "compare" ? t.ansi1 : t.dim).child(this.error || (this.page === "compare" ? this.compareError || (this.compareLoading ? "Loading compare…" : "No differences") : this.page === "history" ? this.commitLoading ? "Loading commit files…" : this.selectedCommit ? "No file changes in this commit" : "Select a commit" : this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder"))));
   }
 
   historyList(t) {
@@ -453,19 +609,49 @@ export default class Changes {
       .when(this.historyLoading || this.historyError || !this.commits.length, e => e.child(div().p(7).text_size(TYPE.sm).text_color(this.historyError ? t.ansi1 : t.dim).child(this.historyError || (this.historyLoading ? "Loading commits…" : "No commits yet"))));
   }
 
+  // Compare: what was captured, with a way back to the picker.
+  compareHeader(t) {
+    const selection = this.props.selection || {}, spec = selection.compare;
+    const detail = spec ? `${spec.base.label} ${spec.base.hash.slice(0, 8)} → ${spec.target.hash ? `${spec.target.label} ${spec.target.hash.slice(0, 8)}` : "working tree"} · ${spec.mode === "two-dot" ? "two-dot: base to target" : "merge base: changes on the target since it left the base"}` : selection.stash ? `${selection.stash.ref || "stash"} · ${selection.stash.subject || ""} · read only` : "";
+    return h_flex().flex_none().min_h(28).px(8).gap(6).items_center().border_b(1).border_color(t.border)
+      .child(div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.muted).tooltip(compareText(`${detail}${spec && !spec.target.hash ? "\nUntracked files are not included; see Changes." : ""}\nCommit IDs were captured when this compare opened. Refresh rereads them.`, selection)).child(compareText(this.compare?.label || (spec ? `${spec.base.label}${spec.mode === "two-dot" ? ".." : "..."}${spec.target.label}` : selection.stash?.ref || "Compare"), selection)))
+      .when(Boolean(spec), el => el.child(button("git-compare-change", "Change…", false, () => this.openCompare(), t)));
+  }
+
+  // File history: the file's commits, newest first, following renames.
+  fileHistoryList(t) {
+    const path = this.fileHistoryPath || this.props.selection?.fileHistory?.path || "";
+    return v_flex().id("git-file-history").flex_1().min_h(0).overflow_y_scrollbar().p(5).pr(16)
+      .child(div().flex_none().px(7).py(3).truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(path).child(`History of ${path}`))
+      .children(this.fileCommits.map(entry => {
+        const file = this.fileHistoryFiles.find(file => file.commit === entry.hash), viewed = file && this.fileViewed(file);
+        return v_flex().id(`git-file-commit-${entry.hash}`).flex_none().px(7).py(5).rounded(5).cursor_pointer()
+          .when(this.fileHistoryFile?.commit === entry.hash, e => e.bg(t.selected)).hover(e => e.bg(t.hover))
+          .on_click((_e, cx) => this.selectFileHistoryCommit(entry, cx))
+          .child(h_flex().gap(6).items_center().child(div().w(14).flex_none().text_size(TYPE.sm).text_color(entry.status === "A" ? t.ansi2 : entry.status === "D" ? t.ansi1 : t.blocked).child(entry.status || "·"))
+            .child(div().flex_1().min_w(0).truncate().child(entry.subject || "(no subject)"))
+            .when(Boolean(viewed), e => e.child(div().text_size(TYPE.xs).text_color(t.ansi2).tooltip("Viewed this content version").child("✓"))))
+          .child(div().truncate().text_size(TYPE.xs).text_color(t.dim).child(`${entry.hash.slice(0, 8)} · ${entry.author} · ${new Date(entry.time * 1000).toLocaleDateString()}${entry.oldPath ? ` · ${entry.status === "C" ? "copied" : "renamed"} from ${entry.oldPath}` : entry.path !== path ? ` · as ${entry.path}` : ""}`));
+      }))
+      .when(this.fileHistoryMore && !this.fileHistoryLoading, e => e.child(button("file-history-more", "Load 50 more", false, cx => this.loadFileHistory(cx), t)))
+      .when(Boolean(this.fileHistoryLimited), e => e.child(div().p(7).text_size(TYPE.xs).text_color(t.dim).child("Showing the first 1,000 commits")))
+      .when(this.fileHistoryLoading || this.fileHistoryError || !this.fileCommits.length, e => e.child(div().p(7).text_size(TYPE.sm).text_color(this.fileHistoryError ? t.ansi1 : t.dim).child(this.fileHistoryError || (this.fileHistoryLoading ? "Loading file history…" : "No commits touch this file"))));
+  }
+
   panes(t) {
     const selected = this.selectedFile(), commitsOnly = this.page === "history" && !this.props.expanded;
     const commit = commitsOnly ? this.selectedCommit : null;
     const navigation = commitsOnly ? v_flex().size_full().min_h(0).min_w(0).child(this.historyList(t)) : v_flex().size_full().min_h(0).min_w(0)
       .when(this.page === "history", e => e.child(this.historyList(t)))
-      .child(this.fileList(t))
-      .when(this.limited && this.page === "changes", e => e.child(div().px(10).py(3).text_size(TYPE.xs).text_color(t.dim).child("Showing the first 1,000 changed files")));
+      .when(this.page === "compare", e => e.child(this.compareHeader(t)))
+      .child(this.page === "file-history" ? this.fileHistoryList(t) : this.fileList(t))
+      .when((this.limited && this.page === "changes") || (this.compareLimited && this.page === "compare"), e => e.child(div().px(10).py(3).text_size(TYPE.xs).text_color(t.dim).child("Showing the first 1,000 changed files")));
     const preview = v_flex().size_full().min_h(0).min_w(0)
       .child(h_flex().h(32).flex_none().px(6).gap(3).items_center().border_b(1).border_color(t.border)
         .child(button("git-inline", "Inline", this.diffMode === "inline", cx => { this.diffMode = "inline"; this.diffScroll.scroll_to_item(0); cx.notify(); }, t))
         .child(button("git-split", "Side by side", this.diffMode === "split", cx => { this.diffMode = "split"; this.diffScroll.scroll_to_item(0); cx.notify(); }, t))
         .child(div().flex_1()).when((Boolean(selected) || Boolean(commit)) && !this.props.expanded, e => e.child(button("git-expand", "↗", false, () => this.expand(), t))))
-      .when(Boolean(selected), e => e.child(div().h(23).flex_none().px(10).py(3).truncate().text_size(TYPE.xs).text_color(t.dim).child(`${selected.section === "staged" ? "HEAD → Index" : selected.section === "history" ? `${selected.commit.slice(0, 8)} · ${selected.parents?.length > 1 ? "first parent" : "parent"}` : "Index → Working tree"} · ${selected.path}`)))
+      .when(Boolean(selected), e => e.child(div().h(23).flex_none().px(10).py(3).truncate().text_size(TYPE.xs).text_color(t.dim).child(`${selected.label ? compareText(selected.label, this.props.selection) : selected.section === "staged" ? "HEAD → Index" : selected.section === "worktree" ? `${selected.commit.slice(0, 8)} → Working tree` : selected.section === "history" ? `${selected.commit.slice(0, 8)} · ${selected.parents?.length > 1 ? "first parent" : "parent"}` : "Index → Working tree"} · ${selected.path}`)))
       .when(Boolean(commit), e => e.child(div().h(23).flex_none().px(10).py(3).truncate().text_size(TYPE.xs).text_color(t.dim).child(`${commit.hash.slice(0, 8)} · ${commit.parents?.length > 1 ? "first parent" : "parent"} · ${commit.subject || "(no subject)"}`)))
       .child(this.reviewToolbar(t))
       .child(this.hunkToolbar(t))
@@ -477,13 +663,14 @@ export default class Changes {
     const id = this.props.expanded ? "git-vertical-expanded-" + this.page : "git-vertical-sidebar";
     const stored = shared("files-plus.git-pane-sizes.v1")?.[id];
     const size = Number.isFinite(stored) ? stored : shared("files-plus.git-pane-sizes.v1")?.["git-vertical-sidebar-changes"];
-    const initial = Number.isFinite(size) ? Math.max(100, Math.min(600, size)) : this.props.expanded && this.page === "history" ? 340 : 210;
+    const tall = this.props.expanded && (this.page === "history" || this.page === "file-history");
+    const initial = Number.isFinite(size) ? Math.max(100, Math.min(600, size)) : tall ? 340 : 210;
     return div().id("git-resizable-content").flex_1().min_h(0).min_w(0).child(v_resizable(id).size_full()
       .on_resize((sizes, cx) => {
         if (Number.isFinite(sizes[0])) setShared("files-plus.git-pane-sizes.v1", { ...(shared("files-plus.git-pane-sizes.v1") || {}), [id]: sizes[0] });
         cx.notify();
       })
-      .child(resizable_panel().size(initial).size_range(this.props.expanded && this.page === "history" ? 220 : 90).child(navigation))
+      .child(resizable_panel().size(initial).size_range(tall ? 220 : 90).child(navigation))
       .child(resizable_panel().size_range(140).child(preview)));
   }
 
@@ -503,15 +690,18 @@ export default class Changes {
     if (kind === "mode") return [
       { id: "git-changes-tab", label: "Changes", checked: this.page === "changes", act: cx => this.setPage("changes", cx) },
       { id: "git-history-tab", label: "History", tooltip: "History is read-only · upstream counts use the last fetched refs.", checked: this.page === "history", act: cx => this.setPage("history", cx) },
+      ...(this.props.selection?.compare || this.props.selection?.stash ? [{ id: "git-compare-tab", label: "Compare", tooltip: "The compare this window opened with · read only", checked: this.page === "compare", act: cx => this.setPage("compare", cx) }] : []),
+      ...(this.props.selection?.fileHistory ? [{ id: "git-file-history-tab", label: "File history", tooltip: "Commits that changed this file, following renames · read only", checked: this.page === "file-history", act: cx => this.setPage("file-history", cx) }] : []),
     ];
     return [
       { id: "git-tree", label: "Group by folder", checked: this.listMode === "tree", act: () => { this.listMode = "tree"; } },
       { id: "git-flat", label: "Flat list", checked: this.listMode === "flat", act: () => { this.listMode = "flat"; } },
       { id: "git-graph-open", label: "Graph", disabled: !this.root, act: () => this.openRepositoryTool("graph") },
+      { id: "git-compare-open", label: "Compare…", tooltip: "Compare branches, tags, commits, stashes or the working tree · read only", disabled: !this.root, act: () => this.openCompare() },
       { id: "git-github-open", label: "PR / CI", disabled: !this.root, act: () => this.openRepositoryTool("github") },
       { id: "git-tour-open", label: "Tour these changes", disabled: !this.root, act: () => this.openRepositoryTool("tour") },
       { id: "git-header-review", label: "Review notes", disabled: !this.root, act: () => this.openReview() },
-      { id: "git-header-expand", label: "Open larger diff", disabled: !this.selectedFile(), act: () => this.expand() },
+      { id: "git-header-expand", label: "Open larger diff", disabled: !this.selectedFile() || this.page === "compare" || this.page === "file-history", act: () => this.expand() },
     ];
   }
 
@@ -526,18 +716,18 @@ export default class Changes {
   }
 
   headerPopover(kind, t) {
-    const open = this.headerMenu === kind, items = this.headerItems(kind), name = kind === "mode" ? this.page === "history" ? "History" : "Changes" : "Repository actions";
+    const open = this.headerMenu === kind, items = this.headerItems(kind), name = kind === "mode" ? PAGE_NAMES[this.page] || "Changes" : "Repository actions";
     const trigger = h_flex().id("git-header-" + kind).h(24).when(kind === "more", el => el.w(24)).px(kind === "mode" ? 4 : 0).gap(4).flex_none().items_center().justify_center().rounded(4).text_size(TYPE.sm).text_color(t.muted).cursor_pointer().hover(el => el.bg(t.hover).text_color(t.foreground)).accessibility_label(name).tooltip(kind === "mode" && this.page === "history" ? items.find(item => item.id === "git-history-tab").tooltip : name)
       .when(kind === "mode", el => el.child(name).child(svg("mods/files-plus/chevron-down.svg").size(10)))
       .when(kind === "more", el => el.child(svg("mods/files-plus/icons/more.svg").size(14)));
-    const menu = v_flex().id("git-header-menu-" + kind).w(210).p(4).gap(1).rounded(6).border_1().border_color(t.border).bg(t.surface).text_color(t.foreground).text_size(TYPE.md)
+    const menu = v_flex().id("git-header-menu-" + kind).w(210).p(5).rounded(8).border_1().border_color(t.border).bg(t.popover || t.surface).text_color(t.foreground).text_size(TYPE.md)
       .on_key_down((event, cx) => {
         const key = String(event.key || "").toLowerCase();
         if (["up", "arrowup", "down", "arrowdown"].includes(key)) { cx.stop_propagation(); this.headerMenuIndex = (this.headerMenuIndex + (key === "up" || key === "arrowup" ? -1 : 1) + items.length) % items.length; cx.notify(); }
         else if (key === "enter") { cx.stop_propagation(); this.chooseHeader(items[this.headerMenuIndex || 0], cx); }
         else if (key === "escape") { cx.stop_propagation(); this.headerMenu = null; cx.notify(); }
       })
-      .children(items.map((item, index) => h_flex().id(item.id).h(29).px(7).gap(6).items_center().rounded(4).text_color(item.disabled ? t.dim : t.foreground).tooltip(item.tooltip || item.label).when(item.disabled, el => el.opacity(0.45)).when(!item.disabled, el => el.cursor_pointer().hover(el => el.bg(t.hover))).when(open && index === this.headerMenuIndex, el => el.bg(t.selected))
+      .children(items.map((item, index) => h_flex().id(item.id).h(31).px(8).gap(6).items_center().rounded(7).text_color(item.disabled ? t.dim : t.foreground).tooltip(item.tooltip || item.label).when(!item.disabled, el => el.cursor_pointer().hover(el => el.bg(t.hover))).when(open && index === this.headerMenuIndex, el => el.bg(t.selected))
         .on_click((_event, cx) => { cx.stop_propagation(); this.chooseHeader(item, cx); })
         .child(div().w(13).flex_none().text_color(t.accent).child(item.checked ? "✓" : "")).child(item.label)));
     return div().flex_none().child(Popover.new("git-header-popover-" + kind).open(open).anchor("top_left")
@@ -547,30 +737,44 @@ export default class Changes {
   render(cx) {
     this.scheduleSync(cx);
     const t = theme(); this.compact = shared("project-spaces.density.v1") === "compact";
-    const loading = Boolean(this.loading || this.historyLoading);
-    const folder = this.root || this.sourceLocation().cwd || "No folder", where = (this.on ? "@" + this.on + ": " : "") + folder;
-    const title = String(folder).replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "No folder";
-    const branch = this.branch.name || (this.root ? "Branch unavailable" : "No repository"), counts = this.branch.upstream ? `↑${this.branch.ahead} ↓${this.branch.behind}` : "No upstream";
+    const loading = Boolean(this.loading || this.historyLoading || this.compareLoading || this.fileHistoryLoading);
+    const folder = this.root || this.sourceLocation().cwd || "No folder", where = (this.on ? "@" + hn.machine(this.on) + ": " : "") + hn.path(folder);
+    const title = hn.name(String(folder).replace(/[\\/]+$/, "").split(/[\\/]/).pop()) || "No folder";
+    const branch = hn.branch(this.branch.name) || (this.root ? "Branch unavailable" : "No repository"), counts = this.branch.upstream ? `↑${this.branch.ahead} ↓${this.branch.behind}` : "No upstream";
     return v_flex().id("changes").size_full().min_h(0).min_w(0).overflow_hidden().bg(this.props.expanded || this.props.bare === true ? t.background : t.chrome).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
-      .on_key_down((e, cx) => { if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); } })
+      .on_key_down((e, cx) => {
+        if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); return; }
+        // N: next unviewed file, V: toggle Viewed. Never while typing or with a modifier.
+        const modifiers = e.modifiers || {};
+        if (this.typing || modifiers.platform || modifiers.control || modifiers.alt || modifiers.shift) return;
+        if (e.key === "n") { cx.stop_propagation(); this.nextUnviewed(cx); }
+        else if (e.key === "v") { cx.stop_propagation(); this.markViewed(cx); }
+      })
       // Same shape as the Files header: one 26px row, then a full-width divider 30px down.
       .child(v_flex().id("git-context-header").flex_none().px(8).pt(2).pb(2)
         .child(h_flex().h(26).gap(3).items_center()
           .child(h_flex().flex_1().min_w(0).h(24).px(5).gap(6).items_center()
             .child(div().min_w(0).truncate().text_size(TYPE.md).text_color(t.foreground).tooltip(where).child(title))
-            .child(div().flex_none().max_w(110).truncate().text_size(TYPE.sm).text_color(t.dim).tooltip(this.branch.upstream ? branch + " → " + this.branch.upstream + " · " + counts : branch).child(branch)))
+            .child(div().flex_none().max_w(110).truncate().text_size(TYPE.sm).text_color(t.dim).tooltip(this.branch.upstream ? branch + " → " + hn.branch(this.branch.upstream) + " · " + counts : branch).child(branch)))
           .when(this.listMode === "tree", el => el.child(this.foldAllButton(t)))
           .when(this.props.expanded, el => el.child(button("git-preview-files", "Files", Boolean(this.showFiles), cx => { this.showFiles = !this.showFiles; cx.notify(); }, t)))
           .child(div().id("git-refresh").size(24).p(0).flex_none().flex().items_center().justify_center().rounded(4)
             .text_color(loading ? t.accent : t.muted).disabled(loading).tooltip(loading ? "Refreshing Git data…" : "Refresh Git data").accessibility_label("Refresh Git data")
             .when(loading, el => el.cursor_default()).when(!loading, el => el.cursor_pointer().hover(el => el.bg(t.hover)))
-            .on_click((_event, cx) => { if (!this.loading && !this.historyLoading) { this.refresh(cx); if (this.page === "history") this.loadHistory(cx, true); cx.notify(); } })
+            .on_click((_event, cx) => {
+              if (this.loading || this.historyLoading) return;
+              this.refresh(cx);
+              if (this.page === "history") this.loadHistory(cx, true);
+              if (this.page === "compare") this.loadCompare(cx);
+              if (this.page === "file-history") this.loadFileHistory(cx, true);
+              cx.notify();
+            })
             .child(svg("mods/files-plus/refresh.svg").id("git-refresh-icon").size(14).flex_none().when(loading, el => el.spin(850))))
           .child(this.headerPopover("more", t))))
       .child(div().id("git-header-divider").h(1).flex_none().bg(t.border))
       .child(h_flex().id("git-subheader").flex_none().h(28).px(8).gap(3).items_center()
         .child(this.headerPopover("mode", t))
-        .child(div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(this.page === "history" ? this.commits.length + " commits" : (this.fileCount ?? this.files.length) + " files"))
+        .child(div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(this.page === "history" ? this.commits.length + " commits" : this.page === "compare" ? `${this.compareFiles.length} files` : this.page === "file-history" ? `${this.fileCommits.length}${this.fileHistoryMore ? "+" : ""} commits` : (this.fileCount ?? this.files.length) + " files"))
         .when(this.page === "changes" && this.root && !this.on, el => el.child(button("git-agent-changes", "By agent", false, () => this.openRepositoryTool("agent-changes"), t)
           .tooltip("Filter writes by session or prompt and compare against the last review"))))
       .child(this.panes(t));

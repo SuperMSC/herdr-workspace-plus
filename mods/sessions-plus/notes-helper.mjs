@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { decodeNotes, encodeNotes, updateNote, removeArchivedNote, validNoteScope } from "./notes-model.js";
+import { clip } from "./text-safe.js";
 
 const JOB = /^job-\d{13}-\d{1,12}-[a-z\d]+\.json$/;
 const REQUEST_BYTES = 2200000;
@@ -45,5 +46,5 @@ if (process.argv[1] && await fs.realpath(process.argv[1]).catch(() => "") === fi
     const result = action === "setup" ? await setupNotesHome(home) : action === "prepare" ? await prepareNotesRequest(home, process.argv[4]) : null;
     if (!result) throw new Error("Unsupported notes operation.");
     process.stdout.write(JSON.stringify(result));
-  } catch (error) { process.stdout.write(JSON.stringify({ error: String(error.message || error).slice(0, 400), ...(error.code === "NOTE_CONFLICT" ? { code: error.code } : {}) })); process.exitCode = 1; }
+  } catch (error) { process.stdout.write(JSON.stringify({ error: clip(error.message || error, 400), ...(error.code === "NOTE_CONFLICT" ? { code: error.code } : {}) })); process.exitCode = 1; }
 }

@@ -132,8 +132,8 @@ test("session actions state the same height on the popup and its scroll area for
     assert.equal(tree.attributes.overflow_y_scrollbar, true);
     assert.equal(menu.items.length, count);
     assert.equal(rows.length, count + 1 + Number(note));
-    assert.deepEqual(rows.map(row => row.attributes.h), [26, ...Array(count).fill(32), ...(note ? [28] : [])]);
-    const natural = 12 + 26 + count * (32 + 4) + (note ? 28 + 4 : 0);
+    assert.deepEqual(rows.map(row => row.attributes.h), [24, ...Array(count).fill(31), ...(note ? [28] : [])]);
+    const natural = 10 + 24 + count * 31 + (note ? 28 : 0);
     assert.equal(tree.attributes.h, Math.min(natural, viewport ? viewport / 2 * 0.85 : Infinity));
     assert(tree.attributes.h > 0);
     assert.equal(spec.height, tree.attributes.h);
@@ -150,8 +150,8 @@ test("Workspace tools popover allocates height from its rows, padding and border
     const menu = find(popover, "sessions-more-actions-popover").slots.content;
     assert.equal(menu.attributes.id, "sessions-tools-menu");
     assert.equal(menu.childNodes.length, count);
-    assert(menu.childNodes.every(row => row.attributes.h === 28));
-    const natural = 2 * (5 + 1) + count * 28 + (count - 1) * 2;
+    assert(menu.childNodes.every(row => row.attributes.h === 31 && row.attributes.rounded === 7));
+    const natural = 2 * (5 + 1) + count * 31;
     assert.equal(menu.attributes.h, Math.min(natural, viewport ? viewport / 2 * 0.85 : Infinity));
     assert(menu.attributes.h > 0);
     assert.equal(menu.attributes.overflow_y_scrollbar, true);

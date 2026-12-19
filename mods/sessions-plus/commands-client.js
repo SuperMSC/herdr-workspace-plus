@@ -1,4 +1,5 @@
 import { COMMAND_LABEL, PROJECT_LABEL, commandRunArgs, commandTerminal, qualifiedCommandAddress } from "./commands-model.js";
+import { clip } from "./text-safe.js";
 const absolute = value => value.startsWith("/") || /^[a-z]:[\\/]/i.test(value);
 const resultObject = result => {
   if (result?.code !== 0) throw new Error("Core did not confirm this operation.");
@@ -65,5 +66,5 @@ export async function commandOutput(record, { control }) {
   const result = await control(["read", "--lines", "1000", record.address]);
   if (result.code !== 0) throw new Error("Core no longer has this task's console output.");
   const text = result.stdout || "";
-  return { text: text.slice(0, 400000), truncated: text.length > 400000 };
+  return { text: clip(text, 400000), truncated: text.length > 400000 };
 }

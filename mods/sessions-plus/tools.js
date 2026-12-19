@@ -4,14 +4,23 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, openOverlay, closeOverlay, settings, shared, setShared } from "herdr";
 import { privacyToggle } from "./privacy.js";
-import { AUTO_TITLES_ENABLED } from "./live-model.js";
+import { namesHidden, namesToggle } from "./names.js";
+import { AUTO_TITLES_ENABLED, AUTO_RESUME_ENABLED, AUTO_RESUME_KEY, TERMINAL_SESSIONS_KEY, interruptedSessions, markTried } from "./live-model.js";
 
 export default class WorkspaceTools {
   init(p, cx) { this.p = p; this.handle = cx.focus_handle(); this.handle.focus(); }
   open(role) {
     if (role === "privacy") { privacyToggle(); return; }
+    if (role === "hide-names") { namesToggle(); return; }
     if (role === "auto-titles") {
       setShared(AUTO_TITLES_ENABLED, shared(AUTO_TITLES_ENABLED) === false);
+      return;
+    }
+    if (role === "auto-resume") {
+      const enable = shared(AUTO_RESUME_ENABLED) !== true;
+      // Only interruptions detected after turning it on are resumed automatically.
+      if (enable) setShared(AUTO_RESUME_KEY, markTried(shared(AUTO_RESUME_KEY), interruptedSessions(shared(TERMINAL_SESSIONS_KEY))));
+      setShared(AUTO_RESUME_ENABLED, enable);
       return;
     }
     const viewport = globalThis.window.viewport_size(), zoom = Number(settings().zoom) || 1;
@@ -30,16 +39,22 @@ export default class WorkspaceTools {
       ["screen-picker", "Screen picker", "Pick paths and links from the captured terminal.", !this.p.target],
       ["presets", "Project presets", "Review and launch a saved workspace."],
       ["privacy", "Screenshot mode", "Hide these panels; terminal text remains visible."],
+      ["hide-names", `Hide names · ${namesHidden() ? "On" : "Off"}`, "Show made-up names for projects, folders, branches, paths, machines and session titles. Content stays real."],
     ];
+    const tooltips = { "hide-names": "Consistent aliases replace project, space, folder, branch, machine and session names in these panels and in automatic tab titles. File previews, diffs, notes, prompt text, terminal output and hover previews are not aliased; use Screenshot mode to hide them. Herdr's native tabs you named yourself and notifications keep real names." };
     return v_flex().id("workspace-tools").size_full().min_h(0).p(14).gap(9).bg(t.surface).text_color(t.foreground).text_size(TYPE.md)
       .track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } })
       .child(h_flex().items_center().gap(7).child(div().flex_1().text_size(TYPE.lg).font_semibold().child("Workspace tools"))
         .child(div().id("tool-auto-titles").px(7).py(4).flex_none().rounded(5).text_size(TYPE.sm).text_color(t.muted)
           .tooltip("Toggle naming eligible tabs from their session titles.").cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.open("auto-titles"))
-          .child(`Auto tab titles · ${shared(AUTO_TITLES_ENABLED) === false ? "Off" : "On"}`)))
+          .child(`Auto tab titles · ${shared(AUTO_TITLES_ENABLED) === false ? "Off" : "On"}`))
+        .child(div().id("tool-auto-resume").px(7).py(4).flex_none().rounded(5).text_size(TYPE.sm).text_color(t.muted)
+          .tooltip("After a reboot or herdr-core restart, type each interrupted agent's resume command into the idle shell that replaced it in its own pane, once. Flags that lift approvals or the sandbox are left out; use Interrupted → Here to keep them.")
+          .cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.open("auto-resume"))
+          .child(`Auto-resume after restart · ${shared(AUTO_RESUME_ENABLED) === true ? "On" : "Off"}`)))
       .child(div().flex_none().text_color(t.muted).child("Timeline and Images are in each session’s ⋯ menu."))
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().flex_1().min_h(0).gap(9).children(rows.map(([id, name, detail, disabled]) => v_flex().id("tool-" + id).flex_none().p(11).gap(4).rounded(7).border_1().border_color(t.border)
-        .text_color(disabled ? t.dim : t.foreground).when(!disabled, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.open(id)))
+        .text_color(disabled ? t.dim : t.foreground).when(!disabled, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.open(id))).when(Boolean(tooltips[id]), el => el.tooltip(tooltips[id]))
         .child(div().font_semibold().child(name)).child(div().text_size(TYPE.sm).text_color(t.muted).child(disabled ? "Focus a live terminal before opening Tools." : detail))))));
   }
 }

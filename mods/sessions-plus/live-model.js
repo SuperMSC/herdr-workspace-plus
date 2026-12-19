@@ -1,3 +1,6 @@
+import { observedFlags, storedFlags } from "./revive-model.js";
+import { clip } from "./text-safe.js";
+export { AUTO_RESUME_ENABLED, AUTO_RESUME_KEY, REVIVE_LIMITS, launchFlags, resumeFlags, observedFlags, storedFlags, promptState, shellName, shellQuote, shellLine, hereTarget, autoResumeToken, autoResumeState, markTried, autoResumeCandidates } from "./revive-model.js";
 export const LIVE_KEY = "sessions-plus.live.v1";
 export const WINDOW_TABLE_DATE = "2026-11-03";
 export const LIVE_LIMITS = { agents: 40, bytes: 8 * 1024 * 1024, deadline: 8000 };
@@ -73,7 +76,7 @@ export function trackClosed(previous, recent, terminals, now) {
     const { provider, store, id, title } = term.identity;
     const item = { address: term.address, created_ms: term.created_ms, pid: term.pid, provider, store, id,
       cwd: term.cwd, tab: term.tab, space: term.space, lastSeen: now, key: sessionKey(term.identity),
-      title: String(title || term.title || term.name || "").slice(0, 160) };
+      title: clip(title || term.title || term.name || "", 160) };
     if (recorded(item)) tracked.set(key, item);
   }
   const items = new Map();
@@ -101,6 +104,15 @@ export function interruptionTitle(entry, names) {
   return `${{ claude: "Claude Code", codex: "Codex", agy: "Antigravity" }[entry.provider]} · ${entry.id.slice(0, 8)}`;
 }
 
+// Flags stored by an older version are filtered again; an unchanged record keeps its identity.
+function scrubbed(record) {
+  if (!Object.hasOwn(record, "flags")) return record;
+  const flags = storedFlags(record.provider, record.flags);
+  if (JSON.stringify(flags) === JSON.stringify(record.flags)) return record;
+  const { flags: _stale, ...rest } = record;
+  return flags ? { ...rest, flags } : rest;
+}
+
 /** Only a changed root PID on the same live terminal is restart evidence. */
 export function updateTerminalSessions(previous, previousMisses, { terminals = [], ready, uncertain = new Set(), now = Date.now() } = {}) {
   if (!ready) return { registry: previous, misses: new Map() };
@@ -117,19 +129,22 @@ export function updateTerminalSessions(previous, previousMisses, { terminals = [
   const elsewhere = (key, identity) => [...(active.get(sessionKey(identity)) ?? [])].some(other => other !== key);
   const eligible = term => term?.state === "live" && term.keep === true && term.parent == null;
   const tabID = id => localID(id) ? id : null;
-  for (const [key, record] of entries(previous)) {
-    if (!recorded(record) || terminalKey(record) !== key || now - record.lastSeen > TERMINAL_SESSION_AGE || elsewhere(key, record)) continue;
+  for (const [key, stored] of entries(previous)) {
+    if (!recorded(stored) || terminalKey(stored) !== key || now - stored.lastSeen > TERMINAL_SESSION_AGE || elsewhere(key, stored)) continue;
+    const record = scrubbed(stored);
     const term = byKey.get(key);
     if (term?.state === "live" && !eligible(term)) continue;
     if (term?.state === "live" && sameSession(term.identity, record)) {
       const pid = positiveInt(term.pid) ? term.pid : record.pid;
       const placed = positiveInt(term.pid) && absolute(term.cwd);
       const cwd = placed ? term.cwd : record.cwd, space = placed ? tabID(term.space) : record.space, tab = placed ? tabID(term.tab) : record.tab;
+      // Launch flags follow the running process; an argv that does not show them keeps the last ones.
+      const seen = observedFlags(term), flags = seen === null ? record.flags : seen.length ? seen : undefined;
       const changed = pid !== record.pid || cwd !== record.cwd || space !== record.space || tab !== record.tab;
       const lastSeen = changed || now - record.lastSeen >= TERMINAL_SESSION_INTERVAL ? now : record.lastSeen;
-      const { interrupted, ...confirmed } = record;
-      registry[key] = interrupted !== undefined || lastSeen !== record.lastSeen || changed
-        ? { ...confirmed, pid, cwd, space, tab, lastSeen } : record;
+      const { interrupted, flags: _flags, ...confirmed } = record;
+      registry[key] = interrupted !== undefined || lastSeen !== record.lastSeen || changed || JSON.stringify(flags) !== JSON.stringify(record.flags)
+        ? { ...confirmed, pid, cwd, space, tab, lastSeen, ...(flags ? { flags } : {}) } : record;
       continue;
     }
     if (term?.state === "live" && positiveInt(term.pid) && term.pid !== record.pid) {
@@ -144,14 +159,26 @@ export function updateTerminalSessions(previous, previousMisses, { terminals = [
   for (const [key, term] of byKey) {
     if (registry[key] || !eligible(term) || !positiveInt(term.pid) || !exact(term.identity) || !absolute(term.cwd) || elsewhere(key, term.identity)) continue;
     const { provider, id, store } = term.identity;
+    const flags = observedFlags(term);
     registry[key] = { address: term.address, created_ms: term.created_ms, pid: term.pid, provider, id, store, cwd: term.cwd,
-      space: tabID(term.space), tab: tabID(term.tab), lastSeen: now };
+      space: tabID(term.space), tab: tabID(term.tab), lastSeen: now, ...(flags?.length ? { flags } : {}) };
   }
   const bounded = Object.entries(registry).sort(([, a], [, b]) => b.lastSeen - a.lastSeen).slice(0, LIVE_LIMITS.agents);
   return { registry: Object.fromEntries(bounded), misses: new Map(bounded.filter(([key]) => misses.has(key)).map(([key]) => [key, misses.get(key)])) };
 }
 
-export function planAutoTitles(previous, { terminals = [], spaces = [], names, ready, screenshot, enabled = true, renamedAt = new Map(), now = Date.now() } = {}) {
+/**
+ * The alias auto titles wrote into tab `id`'s native title while Hide names is on, or null. A surface
+ * that finds this text as the tab's name shows it as is: aliasing it again would show a second alias.
+ */
+export function writtenAlias(registry, id) {
+  const entry = registry && typeof registry === "object" && typeof id === "string" && Object.hasOwn(registry, id) ? registry[id] : null;
+  return entry && entry.user !== true && !entry.hidden && typeof entry.alias === "string" && entry.alias ? entry.alias : null;
+}
+
+// `alias` (Hide names) maps an owned title to what the native tab shows; the registry keeps the real
+// title in `name` and the shown alias in `alias`, so turning it off restores the real title.
+export function planAutoTitles(previous, { terminals = [], spaces = [], names, ready, screenshot, enabled = true, renamedAt = new Map(), now = Date.now(), alias = null } = {}) {
   if (!ready) return { registry: previous, actions: [] };
   const tabs = localTabs(spaces), agents = new Map(), actions = [], registry = {};
   for (const term of terminals) if (term.state === "live" && localID(term.address) && term.agent && tabs.has(term.tab)) {
@@ -160,14 +187,15 @@ export function planAutoTitles(previous, { terminals = [], spaces = [], names, r
   }
   for (const [id, tab] of tabs) {
     const old = Object.hasOwn(previous ?? {}, id) ? previous[id] : null, available = now - (renamedAt.get(id) ?? -Infinity) >= AUTO_TITLE_INTERVAL;
+    const owned = name => { const shown = alias ? alias(name) : name; return shown && shown !== name ? { name, alias: shown } : { name }; };
     if (old?.user === true) { registry[id] = old; continue; }
     if (old?.hidden && tab.named === false) {
       if (!enabled) continue;
       registry[id] = old;
-      if (!screenshot) { actions.push({ id, name: old.name }); registry[id] = { name: old.name }; }
+      if (!screenshot) { registry[id] = owned(old.name); actions.push({ id, name: registry[id].alias ?? old.name }); }
       continue;
     }
-    if (old && tab.name !== old.name) {
+    if (old && tab.name !== (old.hidden ? old.name : old.alias ?? old.name)) {
       registry[id] = tab.named === false && !available ? old : { name: old.name, user: true };
       continue;
     }
@@ -188,12 +216,22 @@ export function planAutoTitles(previous, { terminals = [], spaces = [], names, r
       registry[id] = { name: old.name };
     }
     const inTab = agents.get(id);
-    if (!available || !old && tab.named !== false || inTab?.length !== 1 || !exact(inTab[0].identity)) continue;
-    const identity = inTab[0].identity, value = names?.[sessionKey(identity)] || identity.title;
-    const name = typeof value === "string" ? [...value.replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim()].slice(0, 40).join("").trimEnd() : "";
-    if (!name || name === old?.name) continue;
-    registry[id] = { name };
-    actions.push({ id, name });
+    if (!available || !old && tab.named !== false) continue;
+    let name = old?.name ?? "";
+    if (inTab?.length === 1 && exact(inTab[0].identity)) {
+      const identity = inTab[0].identity, value = names?.[sessionKey(identity)] || identity.title;
+      const fresh = typeof value === "string" ? [...value.replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim()].slice(0, 40).join("").trimEnd() : "";
+      if (fresh) name = fresh;
+    }
+    if (!name) continue;
+    const entry = owned(name), shown = entry.alias ?? name;
+    if (old && shown === tab.name && tab.named !== false) {
+      if (JSON.stringify(entry) !== JSON.stringify(old)) registry[id] = entry;
+      continue;
+    }
+    if (!old && !(inTab?.length === 1 && exact(inTab[0].identity))) continue;
+    registry[id] = entry;
+    actions.push({ id, name: shown });
   }
   return { registry, actions };
 }

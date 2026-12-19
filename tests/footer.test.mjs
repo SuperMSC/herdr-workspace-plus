@@ -1,4 +1,5 @@
-import { uiFunction } from "./helpers/ui-function.mjs";
+import { uiFunction, namesFixture } from "./helpers/ui-function.mjs";
+import { AUTO_TITLES_KEY, writtenAlias } from "../mods/sessions-plus/live-model.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -21,7 +22,7 @@ const descendants = node => !node || typeof node !== "object" ? [] : [node, ...n
 const find = (tree, id) => descendants(tree).find(node => node.attributes.id === id);
 const text = node => typeof node === "string" ? node : (node?.children ?? []).map(text).join(" ");
 
-function fixture({ spaces = [], navigation = false, agents = [], bindings = [], platform = "macos", props = {}, unified = false, hidden = false, width = 268 } = {}) {
+function fixture({ spaces = [], navigation = false, agents = [], bindings = [], platform = "macos", props = {}, unified = false, hidden = false, width = 268, extra = {} } = {}) {
   const state = { spaces, agents, bindings, platform, values: {}, tree: { id: "sidebar", hidden, size: { px: width }, children: unified ? [{ type: "block", content: { mod: "project-spaces", props: { unified: true } } }] : [] } }, calls = [], initialized = [], instances = [], resources = [];
   let renders = 0;
   const dependencies = {
@@ -46,6 +47,7 @@ function fixture({ spaces = [], navigation = false, agents = [], bindings = [], 
       init(p, cx) { initialized.push({ instance: this, props: p, cx }); }
       render() { renders++; return element().id("fixture-statusbar").child("quota data"); }
     },
+    ...extra,
   };
   const source = readFileSync(new URL("../mods/sessions-plus/footer.js", import.meta.url), "utf8")
     .replace(/^import .*;\n/gm, "").replace("export default class", "return class");
@@ -71,6 +73,24 @@ test("footer arrows traverse visits and right-click lists other live panes by sp
   find(recent, "visit-entry-0").events.on_click({}, cx);
   assert.deepEqual(f.calls, ["right", "notes", "left"].map(pane => ["pane.focus", { pane }]));
   assert.equal(f.footer.recentOpen, false);
+});
+
+test("with Hide names on, the visit history shows a tab's auto-title alias as is instead of aliasing it again", () => {
+  // The registry's alias is what was written into the tab, whatever format produced it (here an older one).
+  const names = namesFixture(true), alias = "Tidy cache layer";
+  const f = fixture({ navigation: true, spaces: [{ id: "s", active: true, name: "Repo", tabs: [{ id: "t", name: alias }, { id: "u", name: "Billing notes" }] }],
+    extra: { hn: names.hn, namesHidden: names.namesHidden, AUTO_TITLES_KEY, writtenAlias } });
+  f.state.values[AUTO_TITLES_KEY] = { t: { name: "Acme billing", alias }, u: { name: "Billing notes", alias: "Fix cache layer", user: true } };
+  const cx = { ...f.cx, stop_propagation() {} };
+  f.state.panes = [{ pane: "a", tab: "t", name: alias, terminal: null }, { pane: "b", tab: "u", name: "Billing notes", terminal: null }];
+  for (const pane of ["a", "b", "a"]) { f.state.focus = { pane, tab: pane === "a" ? "t" : "u", space: "s" }; f.render(); }
+  find(f.render(), "visit-Back").events.on_mouse_down({}, cx);
+  const shown = text(find(f.render(), "visit-entry-1"));
+  assert.equal(shown, `${names.hn.name("Repo")} / ${names.hn.label("Billing notes")} · ${names.hn.label("Billing notes")}`, "a tab someone renamed is aliased");
+  const back = find(f.render(), "visit-Back").attributes.tooltip;
+  assert.equal(back, `Back · ${names.hn.name("Repo")} / ${names.hn.label("Billing notes")} · ${names.hn.label("Billing notes")} · Right-click for history`);
+  f.state.focus = { pane: "b", tab: "u", space: "s" }; f.render();
+  assert.match(find(f.render(), "visit-Back").attributes.tooltip, new RegExp(`/ ${alias} · ${alias} ·`), "the written alias is shown once, not re-aliased");
 });
 
 test("the footer retains local device and zero-agent context without an active space", () => {

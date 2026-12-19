@@ -1,6 +1,7 @@
 import { GRAPH_LIMIT, GRAPH_REF_LIMIT, graphHash, parseGraphLog, parseGraphRefs } from "./graph-model.js";
+import { clip } from "./text-safe.js";
 export const GRAPH_GIT = ["--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false"];
-const checked = result => { if (result.code !== 0) throw new Error((result.stderr || "Git graph could not read this checkout.").trim().slice(0, 500)); if (typeof result.stdout !== "string" || result.stdout.length > 700000) throw new Error("Git graph output exceeded its preview limit."); return result.stdout; };
+const checked = result => { if (result.code !== 0) throw new Error(clip((result.stderr || "Git graph could not read this checkout.").trim(), 500)); if (typeof result.stdout !== "string" || result.stdout.length > 700000) throw new Error("Git graph output exceeded its preview limit."); return result.stdout; };
 export async function readGraphRepository(execute, context, selection = "all") {
   const cwd = context?.cwd || context?.root, on = context?.on ?? null;
   if (typeof cwd !== "string" || !cwd || cwd.includes("\0")) throw new Error("Choose a captured project folder first.");

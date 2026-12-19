@@ -26,6 +26,7 @@ import {
   buildAskPrompt,
   tourError,
 } from "./tour-model.js";
+import { clip } from "./text-safe.js";
 
 const CACHE_VERSION = 1;
 const PR_STATE_FILE = "pr-state.json";
@@ -254,7 +255,7 @@ export async function runAiCli(prompt, { cwd, timeoutMs = TOUR_LIMITS.timeoutMs,
       throw new Error(`Tour generation timed out after ${Math.round(timeout / 1000)}s.`);
     }
     if (result.code !== 0) {
-      const detail = (result.stderr || result.stdout || "").trim().slice(0, 300);
+      const detail = clip((result.stderr || result.stdout || "").trim(), 300);
       throw new Error(`${attempt.provider} exited with code ${result.code}${detail ? `: ${detail}` : ""}`);
     }
     return { provider: attempt.provider, stdout: attempt.provider === "claude" && schema ? unwrapClaudeEnvelope(result.stdout) : result.stdout };
@@ -625,7 +626,7 @@ export async function handleTourRequest(request, { execute = runProcess, env = p
       env,
       execute,
     });
-    const answer = ai.stdout.trim().slice(0, TOUR_LIMITS.answerChars);
+    const answer = clip(ai.stdout.trim(), TOUR_LIMITS.answerChars);
     if (!answer) throw new Error("AI CLI returned an empty answer.");
     return { ok: true, provider: ai.provider, answer };
   }

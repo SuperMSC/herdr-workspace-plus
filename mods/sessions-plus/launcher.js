@@ -9,6 +9,19 @@ import { PRESETS_KEY } from "./presets-model.js";
 import { launcherRows, rankRows, sameLauncherTarget, TERMINAL_SESSIONS_KEY, NAMES } from "./launcher-model.js";
 import { projectContext } from "./project-context.js";
 import { ZEN_FOOTER } from "./zen-model.js";
+import { hn } from "./names.js";
+
+// Hide names: a result row as drawn. Search, ranking and activation keep the real row.
+function shownLauncherRow(row, spaceList = []) {
+  if (!hn.on()) return row;
+  const [first, ...rest] = String(row.detail ?? "").split(" · "), place = `${first === "local" ? first : hn.machine(first)} · ${hn.path(rest.join(" · "))}`;
+  if (["space", "choose-space", "preset"].includes(row.kind)) return { ...row, title: hn.name(row.title), detail: place };
+  if (row.kind === "command") return { ...row, detail: place };
+  if (row.kind === "agent") return { ...row, title: hn.label(row.title), detail: hn.text(row.detail, hn.pairs(spaceList)) };
+  if (row.kind === "interrupted") return { ...row, title: hn.title(row.title), detail: hn.path(row.detail) };
+  if (row.kind === "program") return { ...row, detail: hn.name(row.detail) };
+  return row;
+}
 
 function togglesZen(action) {
   if (action === `layout.toggle:${ZEN_FOOTER}`) return true;
@@ -89,19 +102,19 @@ export default class Launcher {
   }
   close() { this.disposed = true; this.request = null; this.input?.release(); }
   render() {
-    const t = theme(), rows = this.rows(); this.index = Math.min(this.index, Math.max(0, rows.length - 1));
+    const t = theme(), rows = this.rows(), spaceList = hn.on() ? spaces() : []; this.index = Math.min(this.index, Math.max(0, rows.length - 1));
     return v_flex().id("workspace-launcher").size_full().min_h(0).p(14).gap(10).bg(t.surface).text_color(t.foreground).text_size(TYPE.md)
       .track_focus(this.handle).on_key_down((e, cx) => {
         if (e.key === "escape") { cx.stop_propagation(); if (this.stage !== "main") { this.request = null; this.loading = false; this.reset("main", cx); } else this.dismiss(); }
         if (["up", "down"].includes(e.key)) { cx.stop_propagation(); this.index = Math.max(0, Math.min(rows.length - 1, this.index + (e.key === "down" ? 1 : -1))); this.scroll.scroll_to_item(this.index); cx.notify(); }
       })
-      .child(div().font_semibold().text_size(TYPE.lg).child(this.stage === "main" ? "Quick launcher" : this.stage === "spaces" ? "Choose a space" : `Start an agent · ${this.spaceName}`))
+      .child(div().font_semibold().text_size(TYPE.lg).child(this.stage === "main" ? "Quick launcher" : this.stage === "spaces" ? "Choose a space" : `Start an agent · ${hn.name(this.spaceName)}`))
       .child(Input.new(this.input).w_full())
       .when(Boolean(this.error), el => el.child(div().text_color(t.blocked).child(this.error)))
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("launcher-results").flex_1().min_h(0).gap(3).track_scroll(this.scroll)
-        .children(rows.map((row, i) => v_flex().id(`launcher-row-${row.id}`).min_h(54).flex_none().p(8).gap(3).rounded(6).bg(i === this.index ? t.selected : t.surface).cursor_pointer().hover(el => el.bg(t.hover))
+        .children(rows.map((real, i, _rows, row = shownLauncherRow(real, spaceList)) => v_flex().id(`launcher-row-${row.id}`).min_h(54).flex_none().p(8).gap(3).rounded(6).bg(i === this.index ? t.selected : t.surface).cursor_pointer().hover(el => el.bg(t.hover))
           .when(Boolean(row.group && row.group !== rows[i - 1]?.group), el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child(row.group)))
-          .on_click((_e, cx) => this.activate(row, cx)).child(h_flex().gap(8).child(div().flex_1().truncate().child(row.title))
+          .on_click((_e, cx) => this.activate(real, cx)).child(h_flex().gap(8).child(div().flex_1().truncate().child(row.title))
             .child(div().text_size(TYPE.xs).text_color(t.dim).child(row.kind === "interrupted" ? this.resuming ? "Resuming…" : "Resume" : row.kind)))
           .child(div().truncate().text_size(TYPE.sm).text_color(t.muted).tooltip(row.detail).child(row.detail))))
         .when(!rows.length, el => el.child(div().p(12).text_color(t.dim).child(this.loading ? "Finding installed agents…" : "No matches")))))

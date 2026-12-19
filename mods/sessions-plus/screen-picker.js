@@ -6,7 +6,9 @@ import { v_flex, h_flex, Input, InputState, Editor, EditorState } from "gpui-bas
 import { appHome, exec, terminals, theme, readTextFile, openOverlay, closeOverlay } from "herdr";
 import { SCREEN_LIMITS, capturedScreenTarget, sameScreenTerminal, screenPath, screenReference } from "./screen-picker-model.js";
 import { createScreenPickerClient } from "./screen-picker-client.js";
-const errorText = error => String(error.message || error).slice(0, 600);
+import { hn } from "./names.js";
+import { clip } from "./text-safe.js";
+const errorText = error => clip(error.message || error, 600);
 export default class ScreenPicker {
   init(p, cx) {
     this.p = p; this.handle = cx.focus_handle(); this.handle.focus(); this.rows = []; this.page = 0; this.query = ""; this.generation = 0; this.selectionVersion = 0; this.error = ""; this.status = ""; this.loading = false; this.busy = false; this.history = SCREEN_LIMITS.history;
@@ -73,7 +75,7 @@ export default class ScreenPicker {
           if (this.disposed || generation !== this.generation || version !== this.selectionVersion) return;
           if (text === null) throw new Error("The selected file is no longer available.");
           if (text.includes("\0")) throw new Error("The selected file is binary; use literal copy or a reference.");
-          this.editor.set_value(text.slice(0, SCREEN_LIMITS.preview));
+          this.editor.set_value(clip(text, SCREEN_LIMITS.preview));
           this.status = `File preview: ${path.resolved}${text.length > SCREEN_LIMITS.preview ? " · first 80,000 characters" : ""}`;
         }
       } catch (error) { if (!this.disposed && generation === this.generation && version === this.selectionVersion) this.error = errorText(error); }
@@ -101,7 +103,7 @@ export default class ScreenPicker {
       .child(h_flex().gap(7).items_center().child(div().flex_1().font_semibold().text_size(TYPE.lg).child("Screen picker"))
         .child(button("screen-picker-depth", this.history ? "+ 200 history lines" : "Screen only", cx => { this.history = this.history ? 0 : SCREEN_LIMITS.history; this.refresh(cx); }, disabled || !this.client))
         .child(refreshButton(t, "screen-picker-refresh", "Refresh terminal screen", cx => this.refresh(cx), { loading: this.loading, disabled: this.busy || !this.client })))
-      .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(`${this.target?.address || ""}\n${this.target?.cwd || ""}\nRoot: ${this.target?.root || "unverified"}`).child(this.target ? `${this.target.on || "This computer"} · ${this.target.address} · ${this.target.cwd || "Folder unknown"}` : "No captured live terminal"))
+      .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(`${this.target?.address || ""}\n${hn.path(this.target?.cwd || "")}\nRoot: ${hn.path(this.target?.root) || "unverified"}`).child(this.target ? `${this.target.on ? hn.machine(this.target.on) : "This computer"} · ${this.target.address} · ${hn.path(this.target.cwd) || "Folder unknown"}` : "No captured live terminal"))
       .child(Input.new(this.input).h(32).flex_none())
       .child(h_flex().flex_1().min_h(0).min_w(0).items_stretch().gap(9)
         .child(v_flex().w(310).h_full().flex_none().min_h(0).gap(5).overflow_y_scrollbar().pr(16).children(shown.map((row, index) => div().id(`screen-picker-row-${row.id}`).px(8).py(7).rounded(5).bg(selected?.id === row.id ? t.selected : t.raised).cursor_pointer().hover(el => el.bg(t.hover)).on_click((_event, cx) => this.choose(row, cx))

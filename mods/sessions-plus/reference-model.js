@@ -1,8 +1,9 @@
 // Captured references become editable drafts in the prompt queue.
+import { clip } from "./text-safe.js";
 export function referencePayload(props = {}) {
   if (typeof props.text === "string") {
     if (props.text.length > 200000 || props.text.includes("\0")) throw new Error("The reference text is unavailable or too large.");
-    return { text: props.text, title: String(props.title || "Add to pending prompts").slice(0, 120), machine: Object.hasOwn(props, "on") ? props.on || "" : null };
+    return { text: props.text, title: clip(props.title || "Add to pending prompts", 120), machine: Object.hasOwn(props, "on") ? props.on || "" : null };
   }
   const value = props.reference;
   if (!value || typeof value.root !== "string" || !value.root || /[\x00-\x1f\x7f]/.test(value.root) || typeof value.relative !== "string" || /[\x00-\x1f\x7f]/.test(value.relative) || value.relative.startsWith("/") || value.relative.split("/").some(part => part === "." || part === "..")) throw new Error("A captured file reference is required.");

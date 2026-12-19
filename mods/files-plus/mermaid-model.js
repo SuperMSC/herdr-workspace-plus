@@ -1,4 +1,5 @@
 // Bounded Mermaid conversion for the native SVG loader. No browser CSS or network fonts.
+import { clip } from "./text-safe.js";
 export const DIAGRAM_CHAR_LIMIT = 24000;
 export const DIAGRAM_LINE_LIMIT = 300;
 export const DIAGRAM_SVG_LIMIT = 1024 * 1024;
@@ -8,7 +9,7 @@ export const DIAGRAM_CACHE_FOLDER = 'data/files-plus-diagrams';
 export const DIAGRAM_CACHE_FILE = /^diagram-\d{13}-[a-f0-9]{16}\.svg$/;
 const color = (value, fallback) => /^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(value || '') ? value : fallback;
 export function diagramLook(t = {}, font = '') {
-  return { bg: color(t.background, '#202020'), fg: color(t.foreground, '#eeeeee'), line: color(t.dim, '#777777'), accent: color(t.ansi4 || t.accent, '#6699ee'), muted: color(t.muted, '#aaaaaa'), border: color(t.border, '#444444'), surface: color(t.surface, '#262626'), font: String(font || 'Arial').replace(/[<>"'&;{}\r\n]/g, '').slice(0, 120) || 'Arial' };
+  return { bg: color(t.background, '#202020'), fg: color(t.foreground, '#eeeeee'), line: color(t.dim, '#777777'), accent: color(t.ansi4 || t.accent, '#6699ee'), muted: color(t.muted, '#aaaaaa'), border: color(t.border, '#444444'), surface: color(t.surface, '#262626'), font: clip(String(font || 'Arial').replace(/[<>"'&;{}\r\n]/g, ''), 120) || 'Arial' };
 }
 export function diagramIdentity(source, look) {
   const value = JSON.stringify([1, source, look]); let a = 2166136261, b = 5381;

@@ -1,4 +1,5 @@
 // Review state is scoped to a machine and checkout. Anchors keep their original source.
+import { clip } from "./text-safe.js";
 export const REVIEW_KEY = "files-plus.review.v1";
 export const REVIEW_LIMIT = 100, COMMENT_LIMIT = 4000, MESSAGE_LIMIT = 60000;
 export const reviewKey = context => JSON.stringify([context.on ?? null, context.root]);
@@ -22,7 +23,7 @@ export function anchorFor(file, version, rows, selection = null) {
   const selected = side === "file" ? [] : rows.filter(row => Number.isSafeInteger(row[field]) && row[field] >= start && row[field] <= end);
   if (side !== "file" && !selected.length) throw new Error("Selected lines are no longer available.");
   const fullSnippet = selected.map(row => `${row[field]}: ${row.text}`).join("\n");
-  const snippet = selected.slice(0, 40).map(row => `${row[field]}: ${row.text}`).join("\n").slice(0, 6000);
+  const snippet = clip(selected.slice(0, 40).map(row => `${row[field]}: ${row.text}`).join("\n"), 6000);
   return { excerptLimited: selected.length > 40 || fullSnippet.length > 6000, file: { path: file.path, section: file.section, commit: file.commit, parents: file.parents }, version, side, start, end, snippet };
 }
 export function validateReviewAnchor(anchor) {
@@ -30,11 +31,12 @@ export function validateReviewAnchor(anchor) {
   const path = file?.path;
   if (!anchor || typeof anchor !== "object" || Array.isArray(anchor) || !file || typeof file !== "object" || Array.isArray(file)
       || typeof path !== "string" || !path || path.startsWith("/") || path.includes("\0") || path.split("/").some(part => !part || part === "." || part === "..")
-      || !["staged", "unstaged", "history"].includes(file.section)
+      || !["staged", "unstaged", "history", "worktree"].includes(file.section)
       || typeof anchor.version !== "string" || !anchor.version.trim() || anchor.version.length > 16384 || anchor.version.includes("\0")
       || !["file", "before", "after"].includes(anchor.side) || typeof anchor.snippet !== "string" || anchor.snippet.length > 6000) throw new Error("This comment has no valid file, source version or line anchor. Reopen the diff and select it again.");
   if (file.section === "history" && (!/^[a-f0-9]{40,64}$/.test(file.commit || "") || !Array.isArray(file.parents)
       || file.parents.some(parent => typeof parent !== "string" || !/^[a-f0-9]{40,64}$/.test(parent)))) throw new Error("This comment has an invalid commit source. Reopen the history diff.");
+  if (file.section === "worktree" && !/^[a-f0-9]{40,64}$/.test(file.commit || "")) throw new Error("This comment has an invalid compare base. Reopen the compare diff.");
   if (anchor.side === "file") {
     if (anchor.start != null || anchor.end != null) throw new Error("A whole-file comment cannot contain a line range.");
   } else if (!Number.isSafeInteger(anchor.start) || !Number.isSafeInteger(anchor.end) || anchor.start < 1 || anchor.end < anchor.start || !anchor.snippet) {

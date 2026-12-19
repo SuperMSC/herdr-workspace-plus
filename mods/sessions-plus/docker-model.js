@@ -1,4 +1,5 @@
 // Keep inspection output limited to displayed fields. In particular, never return .Config.Env.
+import { clip, tail } from "./text-safe.js";
 const FORMAT = [
   "{{json .Id}}", "{{json .Name}}", "{{json .Config.Image}}", "{{json .State.Status}}",
   '{{with index .State "Health"}}{{json .Status}}{{else}}""{{end}}', "{{json .State.StartedAt}}",
@@ -57,7 +58,7 @@ function checkId(id) {
 export function createDocker(execute) {
   async function docker(args, timeout = 12000) {
     const output = await execute("docker", args, { timeout });
-    if (output.code !== 0) throw new Error((output.stderr || "Docker failed. Check your local daemon.").trim().slice(0, 500));
+    if (output.code !== 0) throw new Error(clip((output.stderr || "Docker failed. Check your local daemon.").trim(), 500));
     return output;
   }
   async function endpoint() {
@@ -98,7 +99,7 @@ export function createDocker(execute) {
       const text = [...lines(data.stdout), ...lines(data.stderr)]
         .sort((a, b) => a.slice(0, 30).localeCompare(b.slice(0, 30))).join("\n")
         .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
-      return text.length > 200000 ? "… showing last 200,000 characters\n" + text.slice(-200000) : text;
+      return text.length > 200000 ? "… showing last 200,000 characters\n" + tail(text, 200000) : text;
     },
     async restart(host, row) {
       checkId(row.id);

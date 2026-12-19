@@ -1,11 +1,12 @@
 // Bounded note documents and recovery drafts. Context identities never depend on tab names.
 import { PROVIDERS, UUID } from "./model.js";
+import { clip } from "./text-safe.js";
 
 export const NOTES_LIMITS = { notes: 120, title: 120, body: 40000, versions: 3, bytes: 900000, drafts: 40, draftText: 200000 };
 export const NOTES_DRAFTS = "sessions-plus.notes.drafts.v1";
 export const NOTES_CHANGED = "sessions-plus.notes.changed.v1";
 const string = value => typeof value === "string" ? value : "";
-const label = value => string(value).replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+const label = value => clip(string(value).replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim(), 120);
 const machine = value => typeof value === "string" && value ? value : null;
 export const globalNoteScope = () => ({ key: '["global"]', type: "global", label: "Global", on: null, folder: "" });
 
@@ -27,7 +28,7 @@ export function sessionNoteScope(row) {
   if (UUID.test(id || "") && typeof store === "string" && store && store !== "default") identity = ["session", on, row.provider, store, id];
   else if (typeof row.address === "string" && Number.isFinite(row.created) && row.created > 0 && typeof row.launch === "string" && row.launch) identity = ["terminal", row.address, row.created, row.provider, row.launch];
   else return null;
-  return { key: JSON.stringify(identity), type: "session", label: label(row.title || PROVIDERS[row.provider]), on, folder: string(row.cwd).slice(0, 2000), provider: row.provider, sessionId: UUID.test(id || "") ? id : null };
+  return { key: JSON.stringify(identity), type: "session", label: label(row.title || PROVIDERS[row.provider]), on, folder: clip(string(row.cwd), 2000), provider: row.provider, sessionId: UUID.test(id || "") ? id : null };
 }
 
 export function validNoteScope(scope) {

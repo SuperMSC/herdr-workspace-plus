@@ -1,9 +1,10 @@
 import { normalizeDirectoryPins } from "./directory-pins.js";
+import { clip } from "./text-safe.js";
 // Read-only sidebar projection. Ownership comes from explicit API/labels/parents, never cwd.
 export const UNIFIED_PAGE_SIZE = 30;
 const STATUS = ["blocked", "done", "working", "idle", "unknown"];
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1, unknown: 0 };
-const text = (value, max = 160) => { const s = typeof value === "string" ? value.replace(/[\x00-\x1f\x7f]/g, " ") : ""; return s.length > max ? s.slice(0, max - 1) + "…" : s; };
+const text = (value, max = 160) => { const s = typeof value === "string" ? value.replace(/[\x00-\x1f\x7f]/g, " ") : ""; return clip(s, max, "…"); };
 const identifier = value => typeof value === "string" && value.length > 0 && value.length <= 256 && !/[\s\x00-\x1f\x7f]/.test(value);
 const list = value => Array.isArray(value) ? value : [];
 const machine = address => typeof address === "string" && address.includes("/") ? address.slice(0, address.lastIndexOf("/")) : null;
@@ -26,7 +27,7 @@ export function subagentRecords(terminal) {
     if (!Object.hasOwn(records, id) || !id || id.length > 256 || /[\s\x00-\x1f\x7f]/.test(id)) continue;
     const record = records[id];
     if (!record || typeof record !== "object" || Array.isArray(record) || record.app !== "claude-code") continue;
-    const title = typeof record.title === "string" ? record.title.slice(0, 500).replace(/[\x00-\x1f\x7f]/g, " ").trim() : "";
+    const title = typeof record.title === "string" ? clip(record.title, 500).replace(/[\x00-\x1f\x7f]/g, " ").trim() : "";
     const status = record.state === "error" ? "blocked" : ["working", "blocked", "done"].includes(record.state) ? record.state : null;
     rows.push({ id, title: title || id, status });
   }

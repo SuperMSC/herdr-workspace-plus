@@ -1,4 +1,5 @@
 import { GITHUB_LIMITS, GITHUB_UNKNOWN_OUTCOME, githubContext, githubJson, githubRepo, githubPr, githubList, githubChecks, githubCounts, githubThreads, githubLogTarget, githubError, githubActionError, githubSha, githubCommentBody, githubReviewEvent, githubCommentId, githubMainWorktree, githubWorktreeEntry, githubRemoteForRepo, githubWorktreePath } from "./github-model.js";
+import { clip } from "./text-safe.js";
 
 export const PR_FIELDS = "number,title,url,state,isDraft,headRefName,baseRefName,headRefOid,reviewDecision,updatedAt";
 export const DETAIL_FIELDS = `${PR_FIELDS},body,mergeStateStatus,statusCheckRollup`;
@@ -57,7 +58,7 @@ export async function readGithub(request, execute) {
     const run = await json(["run", "view", target.run, "--repo", repo.spec, "--json", "headSha"]);
     if (run?.headSha !== request.head) throw new Error("This workflow run belongs to another head commit. Refresh the PR before reading logs.");
     const output = await command("gh", ["run", "view", target.run, "--repo", repo.spec, ...(target.job ? ["--job", target.job] : []), "--log-failed"], true);
-    return { text: output.stdout.slice(0, GITHUB_LIMITS.log), truncated: output.truncated === true || output.stdout.length > GITHUB_LIMITS.log, run: target.run, job: target.job, head: request.head };
+    return { text: clip(output.stdout, GITHUB_LIMITS.log), truncated: output.truncated === true || output.stdout.length > GITHUB_LIMITS.log, run: target.run, job: target.job, head: request.head };
   }
   if (request.action === "comment") {
     if (!Number.isSafeInteger(request.number) || request.number < 1) throw new Error("Choose a captured pull request.");

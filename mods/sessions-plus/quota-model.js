@@ -1,5 +1,6 @@
 // Only quota fields cross the helper boundary; account identifiers and credentials do not.
-const label = value => String(value ?? "").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 100);
+import { clip } from "./text-safe.js";
+const label = value => clip(String(value ?? "").replace(/[\x00-\x1f\x7f]/g, " "), 100);
 const finite = value => typeof value === "number" && Number.isFinite(value);
 export function resetTime(value) {
   if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) value = Number(value);
@@ -21,6 +22,17 @@ export function claudeWindows(data) {
   for (const [key, [name, minutes]] of Object.entries(known)) {
     const raw = data?.[key], row = window(key, name, raw?.utilization ?? raw?.used_percentage, raw?.resets_at, minutes);
     if (row) windows.push(row);
+  }
+  // Per-model weekly windows such as Fable arrive only in `limits[]` (kind "weekly_scoped").
+  // They are shown in the Quota popover but never in the footer strip (`scoped`).
+  // Plans without such a window (Pro) simply report none.
+  const seen = new Set(windows.map(row => row.label.toLowerCase()));
+  for (const item of Array.isArray(data?.limits) ? data.limits.slice(0, 20) : []) {
+    if (item?.kind !== "weekly_scoped") continue;
+    const scope = label(item.scope?.model?.display_name || item.scope?.surface || item.scope_key || "").trim();
+    if (!scope || seen.has(`${scope} · 7d`.toLowerCase())) continue;
+    const row = window(`weekly_scoped:${(item.scope_key || scope).toLowerCase()}`, `${scope} · 7d`, item.percent_precise ?? item.percent, item.resets_at, 10080);
+    if (row) { seen.add(row.label.toLowerCase()); windows.push({ ...row, scoped: true }); }
   }
   return windows;
 }

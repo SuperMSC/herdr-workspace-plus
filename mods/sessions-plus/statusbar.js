@@ -8,7 +8,9 @@ import { durationLabel, percentage, resetLabel, quotaWarning, quotaPace, paceLab
 import Quota from "./quota.js";
 import UsageStats from "./usage-stats.js";
 
-const POPOVER_MAX_H = 760;
+// The popover may grow to the window height less a margin, so every quota window shows without scrolling
+// when the window is tall enough; without a viewport reading it falls back to 760px.
+const POPOVER_MAX_H = 760, POPOVER_MARGIN = 64, POPOVER_MIN_H = 240;
 const STATS_FALLBACK_H = 460;
 
 export default class StatusBar {
@@ -45,11 +47,14 @@ export default class StatusBar {
         provider, row: null, text: "—", compact: "—", brief: "—", extra: 0, stale: false, warning,
         tooltip: `${PROVIDERS[provider]}\n${warning}`,
       }] : [];
-      const metered = data.windows.filter(row => Number.isFinite(row?.remaining) && Number.isFinite(row?.used));
+      // Per-model windows (`scoped`, e.g. Claude's Fable weekly) appear only in the Quota popover,
+      // never in the strip, its hover text or its lowest-window emphasis.
+      const strip = data.windows.filter(item => !item?.scoped);
+      const metered = strip.filter(row => Number.isFinite(row?.remaining) && Number.isFinite(row?.used));
       const row = metered.reduce((lowest, row) => !lowest || row.remaining < lowest.remaining ? row : lowest, null)
-        ?? data.windows.find(row => row?.unlimited);
+        ?? strip.find(row => row?.unlimited);
       if (!row) return [];
-      const windows = data.windows.filter(item => item?.unlimited || (Number.isFinite(item?.remaining) && Number.isFinite(item?.used)));
+      const windows = strip.filter(item => item?.unlimited || (Number.isFinite(item?.remaining) && Number.isFinite(item?.used)));
       const label = mode === "used" ? "Used" : "Remaining", stale = data.state === "stale";
       const details = windows.map(item => `${item.label}: ${percentage(item, mode)}${item.unlimited ? "" : ` · ${resetLabel(item.resetAt)}${!Number.isFinite(item.resetAt) && item.minutes === 300 ? " · Showing default 5h" : ""}\n${paceLabel(item, now, stale)}`}`);
       const tooltip = [`${PROVIDERS[provider]} · ${label}${stale ? " · Stale" : ""}`, ...details, warning].filter(Boolean).join("\n");
@@ -142,20 +147,18 @@ export default class StatusBar {
       .when(collapsed && warnings.length > 0, el => el.child(div().id("quota-status-warning").size(13).flex_none().text_color(t.ansi3)
         .tooltip(warnings.map(item => `${PROVIDERS[item.provider]}: ${item.warning}`).join("\n")).accessibility_label("Quota refresh failed; open details").child(svg("mods/sessions-plus/warning.svg").size(13))))
       .when(!summaries.length && loading, el => el.child(div().text_color(t.dim).child("…")));
+    const viewport = globalThis.window?.viewport_size?.()?.height, zoom = Number(settings().zoom) || 1;
+    const available = Number.isFinite(viewport) && viewport > 0 ? Math.max(POPOVER_MIN_H, Math.floor(viewport / zoom) - POPOVER_MARGIN) : POPOVER_MAX_H;
     const details = Popover.new("quota-status-popover").open(this.open).anchor("bottom_right")
       .on_open_change((open, cx) => { this.open = open; cx.notify(); })
       .trigger(groups)
-      .content(v_flex().id("quota-popover-content").w(460).max_h(POPOVER_MAX_H).rounded(9).border_1().border_color(t.border).bg(t.surface).overflow_hidden()
+      .content(v_flex().id("quota-popover-content").w(460).max_h(available).rounded(9).border_1().border_color(t.border).bg(t.surface).overflow_hidden()
         // Remember the normal Quota page, excluding its temporary loading and agent picker states.
         .when(this.page === "quota" && !loading && !this.quota.showAgents, el => el.on_size_change(({ height }) => {
           if (Number.isFinite(height) && height > 0) this.quotaHeight = Math.round(height / (Number(settings().zoom) || 1));
         }))
         // Reserve that same height until Stats can lay out its own cards.
-        .when(this.page === "stats" && this.stats?.loading && !this.stats.data, el => {
-          const viewport = globalThis.window?.viewport_size?.()?.height || Infinity;
-          const available = Math.floor(viewport / (Number(settings().zoom) || 1)) - 64;
-          return el.min_h(Math.min(this.quotaHeight ?? STATS_FALLBACK_H, Math.max(0, available)));
-        })
+        .when(this.page === "stats" && this.stats?.loading && !this.stats.data, el => el.min_h(Math.min(this.quotaHeight ?? STATS_FALLBACK_H, available)))
         .child(h_flex().id("quota-popover-pages").flex_none().px(8).pt(7).gap(3)
           .children([["quota", "Quota", "Account quota windows"], ["stats", "Stats", "Usage for the last 7 days and the last 30 days"]].map(([page, label, hint]) => div().id(`quota-popover-page-${page}`).px(9).py(4).rounded(5)
             .bg(this.page === page ? t.selected : t.surface).text_color(this.page === page ? t.foreground : t.muted).cursor_pointer().hover(el => el.bg(t.hover)).tooltip(hint)

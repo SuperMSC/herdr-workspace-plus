@@ -1,7 +1,8 @@
 // Bounded topology over captured commit IDs. This module never changes refs or files.
+import { clip } from "./text-safe.js";
 export const GRAPH_LIMIT = 200, GRAPH_REF_LIMIT = 500, GRAPH_LANES = 32;
 export const graphHash = value => typeof value === "string" && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
-const clean = (value, limit) => String(value || "").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, limit);
+const clean = (value, limit) => clip(String(value || "").replace(/[\x00-\x1f\x7f]/g, " "), limit);
 export function parseGraphLog(text) {
   if (typeof text !== "string" || text.length > 700000) throw new Error("Git history exceeds the graph preview limit.");
   const fields = text.split("\0"), commits = [];

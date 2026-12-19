@@ -1,4 +1,5 @@
 // Explicit workspace mappings are metadata only. Removing one never touches a directory.
+import { clip } from "./text-safe.js";
 export const WORKSPACES_KEY = "files-plus.workspaces.v1";
 export const WORKSPACE_FOLDS_KEY = "files-plus.workspace-folds.v1";
 export const ROOT_LIMIT = 8, WORKSPACE_LIMIT = 40;
@@ -17,7 +18,7 @@ export function workspaceRecord(state, context) {
   const record = state?.workspaces?.[workspaceKey(context)];
   if (!record || !Array.isArray(record.roots) || record.roots.length < 1 || record.roots.length > ROOT_LIMIT) return null;
   try {
-    const roots = record.roots.map(root => ({ path: normalizeWorkspaceRoot(root.path), name: String(root.name || rootName(root.path)).replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 80) }));
+    const roots = record.roots.map(root => ({ path: normalizeWorkspaceRoot(root.path), name: clip(String(root.name || rootName(root.path)).replace(/[\x00-\x1f\x7f]/g, " "), 80) }));
     if (new Set(roots.map(root => root.path)).size !== roots.length) return null;
     return { ...record, roots };
   } catch { return null; }
@@ -29,7 +30,7 @@ export function saveWorkspace(state, context, roots, expected) {
   const key = workspaceKey(context), raw = state?.workspaces?.[key] ?? null;
   if (expected !== undefined && JSON.stringify(raw) !== expected) throw new Error("Workspace folders changed in another view. Reopen the folder manager before saving.");
   if (!Array.isArray(roots) || !roots.length || roots.length > ROOT_LIMIT) throw new Error(`Keep between 1 and ${ROOT_LIMIT} folders.`);
-  const next = roots.map(root => ({ path: normalizeWorkspaceRoot(root.path), name: String(root.name || rootName(root.path)).replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 80) }));
+  const next = roots.map(root => ({ path: normalizeWorkspaceRoot(root.path), name: clip(String(root.name || rootName(root.path)).replace(/[\x00-\x1f\x7f]/g, " "), 80) }));
   if (new Set(next.map(root => root.path)).size !== next.length) throw new Error("This folder is already in the workspace.");
   const workspaces = { ...(state?.workspaces || {}) };
   if (!(key in workspaces) && Object.keys(workspaces).length >= WORKSPACE_LIMIT) throw new Error("Saved workspace limit reached. Reset an unused workspace first.");

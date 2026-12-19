@@ -133,7 +133,7 @@ test("Tools shows On before the first click and reads the current preference on 
     if (prop === "child" && typeof value === "string" && value.startsWith("Auto tab titles")) rendered.push(value);
     return self;
   } });
-  const Tool = view("tools", { AUTO_TITLES_ENABLED, theme: () => ({}), div: element, h_flex: element, v_flex: element,
+  const Tool = view("tools", { AUTO_TITLES_ENABLED, AUTO_RESUME_ENABLED: live.AUTO_RESUME_ENABLED, theme: () => ({}), div: element, h_flex: element, v_flex: element,
     shared: key => state.get(key), setShared: (key, value) => { writes.push(key); state.set(key, value); } });
   const tool = new Tool(); tool.p = {};
   tool.render();

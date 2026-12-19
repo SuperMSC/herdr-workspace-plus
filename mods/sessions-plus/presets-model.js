@@ -1,5 +1,6 @@
 // Explicit workspace recipes and bounded launch journals. This module never runs a command.
 import { commandContext, validateCommand } from "./commands-model.js";
+import { clip } from "./text-safe.js";
 export const PRESETS_KEY = "sessions-plus.workspace-presets.v1";
 export const PRESET_WORKSPACES_KEY = "files-plus.workspaces.v1";
 export const PRESET_LABEL = "agent-workspace.preset";
@@ -72,7 +73,7 @@ export function favoritePreset(value, id) { const state = presetState(value); re
 export function copyPreset(value, original) {
   const current = presetState(value).presets.find(row => row.id === original.id);
   if (!current || presetRevision(current) !== presetRevision(original)) throw new Error("This preset changed. Review it before copying.");
-  return savePreset(value, { ...current, name: `Copy of ${current.name}`.slice(0, 100) });
+  return savePreset(value, { ...current, name: clip(`Copy of ${current.name}`, 100) });
 }
 export function preparedPreset(preset) { return { presetId: preset.id, revision: presetRevision(preset), config: validatePreset(preset) }; }
 export function reservePresetLaunch(value, prepared, token, now = Date.now()) {

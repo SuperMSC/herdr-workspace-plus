@@ -1,17 +1,34 @@
 import { readFileSync } from "node:fs";
 import { markedAgents, UNREAD_KEY, reconcileUnread, VisitHistory } from "../../mods/sessions-plus/workspace-model.js";
 import { dialogScroll } from "../../mods/sessions-plus/dialog-scroll.js";
+import { INBOX_SETTLED, settledAgent } from "../../mods/sessions-plus/inbox-model.js";
 import { TYPE } from "../../mods/files-plus/type-scale.js";
+import { clip, tail, wellFormed } from "../../mods/sessions-plus/text-safe.js";
 
 // Exercise the real button with each fixture's own GPUI elements.
 const refreshSource = readFileSync(new URL("../../mods/sessions-plus/refresh-button.js", import.meta.url), "utf8")
   .replace(/^import .*;\n/gm, "").replace("export function", "function");
 
+const namesSource = readFileSync(new URL("../../mods/sessions-plus/names.js", import.meta.url), "utf8")
+  .replace(/^import .*;\n/gm, "").replaceAll("export ", "");
+/** names.js with a fixed Hide names state; `home` is the local home directory for path aliases. */
+export function namesFixture(on = false, homeDir = "/Users/me") {
+  let hidden = on;
+  const api = new Function("shared", "setShared", "home", namesSource + "\nreturn { HIDE_NAMES_KEY, namesHidden, namesToggle, createAliases, aliasHash, hn };")(
+    () => hidden, (_key, value) => { hidden = value; }, () => homeDir);
+  return api;
+}
+const namesOff = namesFixture(false);
+
 // UI fixtures strip module imports; provide the same scale to their evaluated source.
 // Mods skip periodic timers during `herdr-app check`; fixtures run as a live window unless they pass their own `checking`.
 export function uiFunction(...parameters) {
-  const defaults = { TYPE, dialogScroll, checking: () => false, markedAgents, UNREAD_KEY, reconcileUnread, VisitHistory };
+  const defaults = { TYPE, dialogScroll, checking: () => false, markedAgents, UNREAD_KEY, reconcileUnread, VisitHistory, INBOX_SETTLED, settledAgent,
+    hn: namesOff.hn, namesHidden: namesOff.namesHidden, namesToggle: namesOff.namesToggle, HIDE_NAMES_KEY: namesOff.HIDE_NAMES_KEY };
   for (const name of parameters.slice(0, -1)) delete defaults[name];
+  // text-safe.js helpers (and the aliases some mods import them under), unless the source declares its own.
+  for (const [name, value] of Object.entries({ clip, tail, wellFormed, clipText: clip, clipStart: clip, tailText: tail }))
+    if (!parameters.slice(0, -1).includes(name) && !new RegExp(`(?:const|let|var|function|class)\\s+${name}\\b`).test(parameters.at(-1))) defaults[name] = value;
   if (parameters.at(-1).includes("refreshButton(") && !parameters.includes("refreshButton")) {
     const svg = parameters.includes("svg") ? "" : "const svg = div;\n";
     parameters[parameters.length - 1] = svg + refreshSource + "\n" + parameters.at(-1);

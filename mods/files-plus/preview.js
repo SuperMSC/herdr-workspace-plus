@@ -13,6 +13,7 @@ import { markdownStructure, markdownBlocks, resolveMarkdownLink, HISTORY_LIMIT }
 import { diagramLook } from './mermaid-model.js';
 import { renderDiagrams } from './mermaid.js';
 import MarkdownEditor from './markdown-editor.js';
+import { clip } from "./text-safe.js";
 const LANG = { ts: 'js', tsx: 'js', mts: 'js', cts: 'js', jsx: 'js', mjs: 'js', toml: 'yaml', jsonc: 'json', svelte: 'html', vue: 'html', md: 'markdown' };
 export default class Preview {
   constructor({ editable = false, id = null, onNavigate = null } = {}) { this.onNavigate = onNavigate; this.history = []; this.expanded = new Set(['$']); this.width = 320; this.mode = 'preview'; this.fontSize = 12; this.editable = editable; this.id = id; }
@@ -44,7 +45,7 @@ export default class Preview {
         if (on) {
           const kind = fileKind(path);
           if (kind === 'image' || kind === 'unsupported') next = { kind, error: kind === 'image' ? 'Image preview is available for local folders' : 'PDF preview is not included' };
-          else { const text = await readTextFile(`${root}/${path}`, { on }); next = text === null ? { error: 'This file is no longer available' } : text.includes('\0') ? { error: 'Binary file · no text preview' } : { kind, text: text.slice(0, TEXT_LIMIT), truncated: text.length > TEXT_LIMIT, signature: text }; }
+          else { const text = await readTextFile(`${root}/${path}`, { on }); next = text === null ? { error: 'This file is no longer available' } : text.includes('\0') ? { error: 'Binary file · no text preview' } : { kind, text: clip(text, TEXT_LIMIT), truncated: text.length > TEXT_LIMIT, signature: text }; }
         } else {
           const result = await exec('node', [`${appHome()}/mods/files-plus/preview-helper.mjs`, JSON.stringify({ root, path, line: this.line, appHome: appHome() })]);
           next = JSON.parse(result.stdout || '{}'); if (result.code && !next.error) throw new Error(result.stderr || 'Cannot read this file');
@@ -368,11 +369,11 @@ export default class Preview {
     if (kind === 'markdown') return body.child(this.renderMarkdown(t));
     if (kind === 'json') {
       const result = jsonRows(this.json, this.expanded);
-      return body.child(v_flex().id('json-file-preview').flex_1().min_h(0).overflow_scroll().p(6).text_size(this.fontSize).children(result.rows.map(row => h_flex().id(`json-${row.path}`).flex_none().min_h(Math.max(25, Math.ceil(this.fontSize * 1.8))).pl(6 + row.depth * 14).pr(8).gap(6).cursor_pointer().hover(s => s.bg(t.hover)).on_click((_e, cx) => { if (row.branch) { this.expanded.has(row.path) ? this.expanded.delete(row.path) : this.expanded.add(row.path); cx.notify(); } }).child(div().w(10).flex_none().text_color(t.dim).child(row.branch ? row.open ? '▾' : '▸' : '')).child(div().text_color(t.accent).child(`${row.key}:`)).child(div().text_size(this.fontSize).text_color(t.muted).child(String(row.value).slice(0, 2000))))).when(result.limited, el => el.child(div().p(8).text_size(TYPE.sm).text_color(t.dim).child('JSON tree limited to 1,000 visible nodes and 40 levels'))));
+      return body.child(v_flex().id('json-file-preview').flex_1().min_h(0).overflow_scroll().p(6).text_size(this.fontSize).children(result.rows.map(row => h_flex().id(`json-${row.path}`).flex_none().min_h(Math.max(25, Math.ceil(this.fontSize * 1.8))).pl(6 + row.depth * 14).pr(8).gap(6).cursor_pointer().hover(s => s.bg(t.hover)).on_click((_e, cx) => { if (row.branch) { this.expanded.has(row.path) ? this.expanded.delete(row.path) : this.expanded.add(row.path); cx.notify(); } }).child(div().w(10).flex_none().text_color(t.dim).child(row.branch ? row.open ? '▾' : '▸' : '')).child(div().text_color(t.accent).child(`${row.key}:`)).child(div().text_size(this.fontSize).text_color(t.muted).child(clip(row.value, 2000))))).when(result.limited, el => el.child(div().p(8).text_size(TYPE.sm).text_color(t.dim).child('JSON tree limited to 1,000 visible nodes and 40 levels'))));
     }
     if (kind === 'csv' || kind === 'tsv') return body
       .when(Boolean(this.table.error || this.table.truncated), el => el.child(div().p(8).text_size(TYPE.sm).text_color(t.blocked).child(this.table.error || 'Table limited to 500 rows and 40 columns')))
-      .child(v_flex().id('table-file-preview').flex_1().min_h(0).overflow_scroll().children(this.table.rows.map((row, i) => h_flex().id(`table-row-${i}`).min_h(28).flex_none().bg(i === 0 ? t.surface : t.background).border_b(1).border_color(t.border).child(div().w(40).flex_none().p(6).text_color(t.dim).text_size(TYPE.xs).child(String(i + 1))).children(row.map(cell => div().w(160).flex_none().p(6).border_r(1).border_color(t.border).text_size(this.fontSize).child(cell.slice(0, 3000)))))));
+      .child(v_flex().id('table-file-preview').flex_1().min_h(0).overflow_scroll().children(this.table.rows.map((row, i) => h_flex().id(`table-row-${i}`).min_h(28).flex_none().bg(i === 0 ? t.surface : t.background).border_b(1).border_color(t.border).child(div().w(40).flex_none().p(6).text_color(t.dim).text_size(TYPE.xs).child(String(i + 1))).children(row.map(cell => div().w(160).flex_none().p(6).border_r(1).border_color(t.border).text_size(this.fontSize).child(clip(cell, 3000)))))));
     return body.child(div().p(10).text_color(t.dim).child('No preview available'));
   }
 }

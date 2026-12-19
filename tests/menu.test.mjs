@@ -3,7 +3,7 @@ import * as libraryModel from "../mods/files-plus/library-model.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { targetFor, localActions, menuItems, menuHeight, copyValue, creationFolder, applyPathChange, CHANGE_KEY, SHOW_HIDDEN_KEY, visibleEntry } from "../mods/files-plus/model.js";
+import { targetFor, localActions, menuItems, menuHeight, menuSize, menuScrolls, copyValue, creationFolder, applyPathChange, CHANGE_KEY, SHOW_HIDDEN_KEY, visibleEntry } from "../mods/files-plus/model.js";
 import * as previewModel from "../mods/files-plus/preview-model.js";
 import { validateName } from "../mods/files-plus/filesystem.js";
 
@@ -58,7 +58,7 @@ function menuHarness(target) {
     exec: (...args) => executions.push(args), shared: () => state, setShared: (_key, value) => { state = value; changes.push(value); },
     createFilesystem: () => ({ reveal: async path => executions.push(["reveal", path]) }),
     createGitActions: () => ({ stage: async path => executions.push(["stage", path]), unstage: async path => executions.push(["unstage", path]) }),
-    settings: () => ({ zoom: 1 }), CHANGE_KEY, SHOW_HIDDEN_KEY, menuItems, menuHeight, copyValue, localActions, parentPath: path => path.slice(0, path.lastIndexOf("/")) || "/" });
+    settings: () => ({ zoom: 1 }), CHANGE_KEY, SHOW_HIDDEN_KEY, menuItems, menuHeight, menuScrolls, copyValue, localActions, parentPath: path => path.slice(0, path.lastIndexOf("/")) || "/" });
   const env = context(), menu = new Menu();
   menu.init({ target, overlay: "menu1" }, env.cx);
   return { ...env, menu, overlays, closed, changes, executions };
@@ -77,7 +77,7 @@ test("targets preserve punctuation, backslashes and platform roots", () => {
 
 test("remote menus capture transfer targets while local non-Mac menus keep their read actions", () => {
   const remote = targetFor(root, "x", false, "server", "macos");
-  assert.deepEqual(menuItems(remote).map(item => item.id), ["copyPath", "copyRelative", "copyName", "queueReference", "upload", "download", "refresh"]);
+  assert.deepEqual(menuItems(remote).map(item => item.id), ["copyPath", "copyRelative", "copyName", "queueReference", "fileHistory", "upload", "download", "refresh"]);
   assert(!menuItems({ ...remote, dir: true }).some(item => item.id === "download"));
   for (const action of ["upload", "download"]) {
     const env = menuHarness(remote);
@@ -88,10 +88,10 @@ test("remote menus capture transfer targets while local non-Mac menus keep their
     assert.equal(env.executions.length, 0);
   }
   for (const target of [targetFor(root, "x", false, null, "linux"), targetFor(root, "x", false, null, "windows")]) {
-    assert.deepEqual(menuItems(target).map(item => item.id), ["copyPath", "copyRelative", "copyName", "queueReference", "refresh"]);
+    assert.deepEqual(menuItems(target).map(item => item.id), ["copyPath", "copyRelative", "copyName", "queueReference", "fileHistory", "refresh"]);
   }
   assert(!menuItems(targetFor(root, "", true, null, "macos")).some(item => ["rename", "trash"].includes(item.id)));
-  assert(menuHeight(file()) <= 450);
+  assert(menuHeight(file()) <= 500);
 });
 
 test("new items go inside a selected folder or beside a selected file", () => {
@@ -247,7 +247,7 @@ function browserHarness({ readTextFile = async () => "", exec = async () => ({ c
     Editor: { new: element }, EditorState: { new: options => ({ ...options, release() {} }) },
     spaces: () => [{ active: true, id: "s", folder: root }], panes: () => [], focused: () => ({ pane: null, terminal: "t1", cwd: root }),
     exec, readTextFile, watchFolder() {}, theme: () => ({}), settings: () => ({}), window: () => ({ platform: "macos" }),
-    openOverlay() {}, shared: () => change, setShared() {}, CHANGE_KEY, SHOW_HIDDEN_KEY, visibleEntry, targetFor, menuHeight, applyPathChange });
+    openOverlay() {}, shared: () => change, setShared() {}, CHANGE_KEY, SHOW_HIDDEN_KEY, visibleEntry, targetFor, menuHeight, menuSize, applyPathChange });
   const browser = new Browser();
   Object.assign(browser, { preview: new Preview(), context: { ...location, key: JSON.stringify(location) }, root, on: null,
     selected: new Set(), entries: new Map(), folders: new Set(), pending: new Set(), folderRequests: new Map() });
@@ -296,4 +296,16 @@ test("late folder load cannot overwrite a newer refresh", async () => {
   pending[0]({ code: 0, stdout: "f\0old.txt\0" });
   await first;
   assert.equal(env.browser.entries.get("")[0].name, "new.txt");
+});
+
+test("File history opens the larger Changes preview from the file's folder or the repository root", () => {
+  const env = menuHarness(file());
+  env.menu.choose(env.menu.items.findIndex(item => item.id === "fileHistory"), env.cx);
+  assert.deepEqual(env.closed, ["menu1"]);
+  assert.deepEqual(env.overlays[0].props, { role: "changes", expanded: true, showFiles: true, source: { cwd: `${root}/src`, on: null }, selection: { fileHistory: { path: "my file.js" } } });
+  const changes = menuHarness({ ...targetFor(root, "src/my file.js", false, "server", "macos"), kind: "changes", xy: " M" });
+  changes.menu.choose(changes.menu.items.findIndex(item => item.id === "fileHistory"), changes.cx);
+  assert.deepEqual(changes.overlays[0].props.source, { cwd: root, on: "server" });
+  assert.deepEqual(changes.overlays[0].props.selection, { fileHistory: { path: "src/my file.js" } });
+  assert.equal(changes.executions.length, 0);
 });

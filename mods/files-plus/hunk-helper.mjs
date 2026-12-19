@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { HUNK_READ, hunkPath } from "./hunk-model.js";
 import { readHunkSource } from "./hunk-reader.js";
+import { clip } from "./text-safe.js";
 const digest = value => createHash("sha256").update(value).digest("hex");
 const aborted = signal => { if (signal?.aborted) throw new Error("Hunk action was cancelled before publication."); };
 
@@ -101,5 +102,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     if (!process.argv[2] || Buffer.byteLength(process.argv[2]) > 120000) throw new Error("Captured hunk request is too large.");
     process.stdout.write(JSON.stringify(await applyHunk(JSON.parse(process.argv[2]), { signal: controller.signal })));
-  } catch (error) { process.stdout.write(JSON.stringify({ error: String(error.message || error).slice(0, 500) })); process.exitCode = 1; }
+  } catch (error) { process.stdout.write(JSON.stringify({ error: clip(error.message || error, 500) })); process.exitCode = 1; }
 }

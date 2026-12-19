@@ -8,6 +8,7 @@ import { projectContext } from "./file-tabs.js";
 import { WORKSPACES_KEY, WORKSPACE_FOLDS_KEY, workspaceKey, workspaceRecord, workspaceRoots, rootKey } from "./workspace-model.js";
 import { EXPAND_LIMIT } from "./model.js";
 import { iconButton, fileIcon } from "./icons.js";
+import { hn } from "./names.js";
 
 export default class WorkspaceBrowser {
   init(p, cx) { this.p = p; this.children = new Map(); this.sync(cx); }
@@ -85,7 +86,7 @@ export default class WorkspaceBrowser {
         .child(h_flex().id(`workspace-root-${index}`).h(rowHeight).flex_none().gap(6).px(5).items_center().rounded(4).hover(el => el.bg(t.hover)).cursor_pointer()
           .on_click((_e, cx) => this.toggle(key, cx)).on_mouse_down("right", (_e, cx) => browser.menu("", true, cx, true))
           .child(svg(`mods/files-plus/chevron-${closed ? "right" : "down"}.svg`).size(10).text_color(t.dim)).child(fileIcon(root.path, true, !closed))
-          .child(div().flex_1().min_w(0).truncate().font_semibold().tooltip(`${this.context.on ? this.context.on + ":" : ""}${root.path}`).child(root.name))
+          .child(div().flex_1().min_w(0).truncate().font_semibold().tooltip(`${this.context.on ? hn.machine(this.context.on) + ":" : ""}${hn.path(root.path)}`).child(hn.name(root.name)))
           .child(iconButton(`workspace-root-search-${index}`, "search", "Search this folder", (_e, cx) => Browser.prototype.search.call({ ...browser, onWorkspaceSearch: null }, cx), t)))
         .when(!closed, el => el.when(browser.mode !== "tree", child => child.child(browser.libraryHeader(t, entries.length, `workspace-${index}-`))).children(visible.map(entry => browser.row(entry, t, `workspace-${index}`)))
           .when(!visible.length, child => child.child(div().px(10).py(6).text_color(t.dim).text_size(TYPE.sm).child(browser.error || (browser.loading ? "Loading files…" : browser.filterQuery?.trim() ? "No matching files in this folder." : browser.mode === "tree" ? "No files" : "No saved files in this folder"))))

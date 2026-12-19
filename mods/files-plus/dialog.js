@@ -8,6 +8,7 @@ import { createFilesystem, validateName } from "./filesystem.js";
 import { localActions, creationFolder } from "./model.js";
 import { changed } from "./menu.js";
 import { fileIcon } from "./icons.js";
+import { hn } from "./names.js";
 
 const TITLES = { createFile: "New File", createFolder: "New Folder", rename: "Rename", trash: "Move to Trash?", stage: "Stage File", unstage: "Unstage File" };
 
@@ -80,8 +81,8 @@ export default class Dialog {
     const target = h_flex().flex_none().gap(10).items_center().px(12).py(9).rounded(8).border_1().border_color(t.border).bg(t.background)
       .child(fileIcon(path ?? "", Boolean(isFolder)))
       .child(v_flex().flex_1().min_w(0).gap(1)
-        .child(div().text_size(TYPE.md).font_medium().text_color(t.foreground).truncate().child(name))
-        .when(Boolean(parent), el => el.child(div().text_size(TYPE.sm).text_color(t.dim).truncate().text_ellipsis_start().child(parent))));
+        .child(div().text_size(TYPE.md).font_medium().text_color(t.foreground).truncate().child(this.target?.isRoot ? hn.name(name) : hn.path(name, { inside: true })))
+        .when(Boolean(parent), el => el.child(div().text_size(TYPE.sm).text_color(t.dim).truncate().text_ellipsis_start().child(hn.path(parent, { root: this.target?.root })))));
 
     return v_flex().id("files-plus-dialog").track_focus(this.handle).size_full().min_h(0).p(14).gap(14)
       .overflow_hidden().bg(t.popover).text_size(TYPE.md).text_color(t.foreground)

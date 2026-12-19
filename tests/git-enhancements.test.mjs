@@ -8,7 +8,9 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { test } from "node:test";
 import { createGitReader, READ } from "../mods/files-plus/git-reader.js";
-import { branchInfo, diffRows, splitRows, splitDisplay, inlineDisplay, diffCounts, treeFolders, fileTree, statusFiles, fileKey, PAGE_SIZE, lineMarks, expandTabs } from "../mods/files-plus/git-model.js";
+import { branchInfo, diffRows, splitRows, splitDisplay, inlineDisplay, diffCounts, treeFolders, fileTree, folderKey, statusFiles, fileKey, PAGE_SIZE, lineMarks, expandTabs } from "../mods/files-plus/git-model.js";
+import * as compareModel from "../mods/files-plus/compare-model.js";
+import * as reviewOrderModel from "../mods/files-plus/review-order.js";
 
 const run = promisify(execFile);
 const identity = { ...process.env, GIT_AUTHOR_NAME: "Git Preview Test", GIT_AUTHOR_EMAIL: "preview@example.invalid", GIT_COMMITTER_NAME: "Git Preview Test", GIT_COMMITTER_EMAIL: "preview@example.invalid" };
@@ -100,6 +102,13 @@ test("tree sections and collapsed directories preserve separate selections", () 
   assert.equal(fileTree(staged)[0].key, "staged:src");
   assert.deepEqual(fileTree(unstaged, new Set(["unstaged:src"])).filter(row => !row.directory).map(row => row.path), ["root"]);
   assert.equal(fileTree(staged, new Set(["unstaged:src"])).filter(row => !row.directory).length, 1);
+  // A stash's two compare groups are both "history": each group folds its own folders.
+  const stash = group => [{ path: "src/a.js", section: "history", group }, { path: "top.js", section: "history", group }];
+  const [tracked, untracked] = [fileTree(stash("0")), fileTree(stash("1"))];
+  assert.deepEqual([tracked[0].key, untracked[0].key], ["history#0:src", "history#1:src"]);
+  assert.deepEqual(fileTree(stash("1"), new Set([tracked[0].key])).map(row => row.path), ["src", "src/a.js", "top.js"]);
+  assert.deepEqual(fileTree(stash("0"), new Set([tracked[0].key])).map(row => row.path), ["src", "top.js"]);
+  assert.equal(folderKey({ section: "history", group: "1" }, "src"), "history#1:src");
 });
 
 test("read-only remote commands retain host, disable external tools and validate revision/path input", async () => {
@@ -141,11 +150,11 @@ async function changesHarness() {
   const pending = [], timers = [], overlays = [], calls = [];
   const cx = { notify() { notifications++; }, stop_propagation() {}, focus_handle: () => ({ focus() {} }), spawn(task) { pending.push(task(cx)); }, timer: { every() {}, after(_ms, task) { timers.push(task); } } };
   const dependencies = {
-    ...reviewModel,
-    projectContext: () => ({ cwd: active, on: null }), closeButton: element, v_resizable: element, resizable_panel: element, fileIcon: element, div: element, svg: element, h_flex: element, v_flex: element, fileKey, fileTree, diffRows, splitRows, splitDisplay, inlineDisplay, diffCounts, treeFolders, splitHeader: () => null, createGitReader, READ,
+    ...reviewModel, ...compareModel, ...reviewOrderModel, FILE_LIMIT: 1000,
+    projectContext: () => ({ cwd: active, on: null }), closeButton: element, v_resizable: element, resizable_panel: element, fileIcon: element, div: element, svg: element, h_flex: element, v_flex: element, fileKey, fileTree, folderKey, diffRows, splitRows, splitDisplay, inlineDisplay, diffCounts, treeFolders, splitHeader: () => null, createGitReader, READ,
     diffView: () => element().id("diff-preview"), theme: () => ({}), settings: () => ({}), window: () => ({ platform: "macos" }),
     Popover: { new: element }, Input: { new: element }, InputState: { new: () => ({ on() {}, set_value() {}, release() {} }) }, VirtualListScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) },
-    spaces: () => [{ active: true, folder: active }], focused: () => ({}), panes: () => [], shared: () => change, setShared() {}, CHANGE_KEY: "changes", targetFor() {}, menuHeight: () => 200,
+    spaces: () => [{ active: true, folder: active }], focused: () => ({}), panes: () => [], shared: () => change, setShared() {}, CHANGE_KEY: "changes", targetFor() {}, menuHeight: () => 200, menuSize: () => ({ width: 200, height: 200 }),
     openOverlay: spec => overlays.push(spec), watchFolder: () => new Promise(() => {}), readTextFile: async () => "",
     exec: async (_command, args, options) => { calls.push({ args, options }); return { code: 0, stdout: args.includes("--show-toplevel") ? `${options.cwd}\n` : "", stderr: "" }; },
   };
@@ -234,7 +243,8 @@ test("a commit's whole diff keeps file and hunk lines and drops the per-file pre
   const reader = createGitReader(async (_c, args) => { calls.push(args); return { code: 0, stdout: out, stderr: "" }; }, async () => "", { root: "/repo" });
   const { lines } = await reader.commitDiff({ hash, parents: [parent] });
   assert.deepEqual(lines, ["diff --git a/x.py b/x.py", "@@ -1 +1 @@", "-a", "+b", "diff --git a/img.png b/img.png", "Binary files /dev/null and b/img.png differ"]);
-  assert.ok(calls[0].includes(parent) && calls[0].includes(hash) && !calls[0].includes("--"));
+  // "--" ends the revisions and no path follows: a file named like a commit ID is never a pathspec.
+  assert.ok(calls[0].includes(parent) && calls[0].includes(hash) && calls[0].at(-1) === "--" && calls[0].indexOf("--") === calls[0].length - 1);
   const shown = inlineDisplay(diffRows(lines));
   assert.equal(shown[0].kind, ""); assert.equal(shown[2].kind, "-");
   await assert.rejects(() => reader.commitDiff({ hash: "nope", parents: [] }), /Invalid commit/);
@@ -247,7 +257,7 @@ test("compact Changes menus retain every mode and repository tool at the capture
   assert.deepEqual(f.view.headerItems("mode").map(item => item.id), ["git-changes-tab", "git-history-tab"]);
   assert.match(f.view.headerItems("mode").find(item=>item.id==='git-history-tab').tooltip,/History is read-only/);
   const items = f.view.headerItems("more");
-  assert.deepEqual(items.map(item => item.id), ["git-tree", "git-flat", "git-graph-open", "git-github-open", "git-tour-open", "git-header-review", "git-header-expand"]);
+  assert.deepEqual(items.map(item => item.id), ["git-tree", "git-flat", "git-graph-open", "git-compare-open", "git-github-open", "git-tour-open", "git-header-review", "git-header-expand"]);
   f.view.headerTarget = { key: f.view.contextKey(), root: f.view.root, on: f.view.on }; f.view.headerMenu = "more";
   f.view.chooseHeader(items.find(item => item.id === "git-flat"), f.cx); assert.equal(f.view.listMode, "flat"); assert.equal(f.view.headerMenu, null);
   const selected = f.view.headerItems("more").find(item => item.id === "git-github-open");

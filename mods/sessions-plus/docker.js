@@ -6,6 +6,7 @@ import { checking, closeOverlay, exec, openOverlay, theme } from "herdr";
 import { TYPE } from "./type-scale.js";
 import { containerGroups, createDocker } from "./docker-model.js";
 import { projectContext } from "./project-context.js";
+import { hn } from "./names.js";
 
 function button(id, label, action, disabled = false) {
   const t = theme();
@@ -168,7 +169,7 @@ export default class Docker {
           .child(svg("mods/workspace-chrome/x.svg").size(14).flex_none())))
       .when(this.logs, el => el.child(div().flex_1().min_h(0).child(Editor.new(this.editor).size_full())))
       .when(!this.logs, el => el.child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("docker-mounts").flex_1().min_h(0).gap(5)
-        .child(div().text_color(t.muted).child([row.image, row.service, row.cwd].filter(Boolean).join(" · ")))
+        .child(div().text_color(t.muted).child([row.image, row.service, hn.path(row.cwd)].filter(Boolean).join(" · ")))
         .child(div().child(row.mounts.length ? "Mounts & volumes" : "No mounts"))
         .children(row.mounts.map(m => div().text_size(TYPE.sm).child(
           [m.type, m.name, m.writable ? "rw" : "ro", m.source + " → " + m.target].filter(Boolean).join(" · ")))))));
@@ -184,7 +185,7 @@ export default class Docker {
         .child(div().flex_1().font_semibold().text_size(TYPE.lg).tooltip(this.host || "").child("Docker · " + this.rows.filter(r => r.status === "running").length + " running"))
         .child(button("scope", this.projectOnly ? "Current project" : "All containers", cx => {
           this.confirm = null; this.projectOnly = !this.projectOnly; this.row = null; ++this.generation; cx.notify();
-        }, !this.folder || this.busy).tooltip(this.folder || "Local Docker only"))
+        }, !this.folder || this.busy).tooltip(hn.path(this.folder) || "Local Docker only"))
         .child(refreshButton(t, "docker-refresh", "Refresh containers", cx => this.refresh(cx), {
           loading: this.loading, disabled: this.busy, hint: this.busy ? "Starting container…" : ""
         })))
@@ -194,7 +195,7 @@ export default class Docker {
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("docker-list").flex_1().min_h(0).gap(6)
         .when(!groups.length && !this.loading && !this.error, el => el.child(div().p(10).text_color(t.dim).child("No matching containers.")))
         .children(groups.map(group => v_flex().id("docker-project-" + group.key).flex_none().gap(3)
-          .child(div().font_semibold().text_color(t.muted).child(group.name + " · " + group.items.length))
+          .child(div().font_semibold().text_color(t.muted).child(hn.name(group.name) + " · " + group.items.length))
           .children(group.items.map(row => this.item(row, t)))))))
       .when(Boolean(this.row), el => el.child(this.detailPanel(this.row, t)));
   }

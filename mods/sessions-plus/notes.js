@@ -9,6 +9,10 @@ import { promptTargets } from "./prompt-queue-model.js";
 import { createNativeNotesClient } from "./notes-client.js";
 import { projectContext } from "./project-context.js";
 import { NOTES_LIMITS, NOTES_DRAFTS, NOTES_CHANGED, globalNoteScope, projectNoteScope, sessionNoteScope, validNoteScope, noteFor, filterNotes, decodeNoteDrafts, keepNoteDraft, dropNoteDraft } from "./notes-model.js";
+import { hn } from "./names.js";
+import { clip } from "./text-safe.js";
+// Hide names: a project scope reads as its alias, a session scope as a made-up title. Note text stays.
+const shownScopeLabel = scope => scope.type === "project" ? hn.name(scope.label) : scope.type === "session" ? hn.title(scope.label) : scope.label;
 
 export default class Notes {
   init(p, cx) {
@@ -210,8 +214,8 @@ export default class Notes {
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("notes-results").flex_1().min_h(0).gap(5)
         .children(notes.map(note => div().id("notes-entry-" + note.key).p(9).rounded(6).bg(t.raised).cursor_pointer().hover(row => row.bg(t.hover)).on_click((_event, cx) => this.choose(note.scope, cx))
           .child(div().font_semibold().truncate().child(`${note.archived ? "Archived · " : ""}${note.title}`))
-          .child(div().text_size(TYPE.xs).text_color(t.muted).truncate().tooltip(note.scope.folder).child(`${note.scope.type} · ${note.scope.label}${note.scope.on ? " · " + note.scope.on : ""}`))
-          .child(div().text_size(TYPE.sm).text_color(t.muted).truncate().child(note.body.slice(0, 240).replace(/\s+/g, " ").slice(0, 110)))))
+          .child(div().text_size(TYPE.xs).text_color(t.muted).truncate().tooltip(hn.path(note.scope.folder)).child(`${note.scope.type} · ${shownScopeLabel(note.scope)}${note.scope.on ? " · " + hn.machine(note.scope.on) : ""}`))
+          .child(div().text_size(TYPE.sm).text_color(t.muted).truncate().child(clip(clip(note.body, 240).replace(/\s+/g, " "), 110)))))
         .children(unsaved.map(draft => button(`notes-unsaved-${draft.owner}-${draft.scope.key}`, `Recovery draft · ${draft.title}`, cx => this.choose(draft.scope, cx))))
         .when(!notes.length && !unsaved.length, el => el.child(div().p(12).text_color(t.muted).child("No saved notes match this search.")))));
     const editor = v_flex().id("notes-editor").flex_1().min_h(0).gap(8)
@@ -246,7 +250,7 @@ export default class Notes {
       .child(h_flex().gap(6).flex_none().flex_wrap()
         .children(this.contexts.map(scope => button("notes-context-" + scope.type, scope.type === "project" ? "Project" : scope.type === "session" ? "Session" : "Global", cx => this.choose(scope, cx), this.saving, !this.showAll && this.scope.key === scope.key)))
         .child(button("notes-all", "All notes", cx => this.all(cx), this.saving, this.showAll)))
-      .child(div().flex_none().text_size(TYPE.xs).text_color(t.muted).truncate().tooltip(this.scope.folder || this.scope.label).child(`${this.scope.type} · ${this.scope.label}${this.scope.on ? " · " + this.scope.on : ""}`))
+      .child(div().flex_none().text_size(TYPE.xs).text_color(t.muted).truncate().tooltip(hn.path(this.scope.folder) || shownScopeLabel(this.scope)).child(`${this.scope.type} · ${shownScopeLabel(this.scope)}${this.scope.on ? " · " + hn.machine(this.scope.on) : ""}`))
       .child(this.loading ? div().flex_1().p(12).text_color(t.muted).child("Loading saved notes…") : this.loadFailed ? div().flex_1().p(12).text_color(t.muted).child("Saved notes could not be opened. Existing notes and recovery drafts were left unchanged. Use Refresh to try again.") : this.showAll ? list : editor)
       .when(Boolean(this.error || recoveryError), el => el.child(dialogScroll(v_flex().flex_none().max_h(75), div().flex_none().max_h(75).text_size(TYPE.sm).text_color(t.ansi1).child(this.error || recoveryError))));
   }

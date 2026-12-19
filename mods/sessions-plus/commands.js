@@ -7,6 +7,8 @@ import { theme, settings, shared, setShared, terminals, panes, exec, run, closeO
 import { COMMANDS_KEY, COMMAND_LIMITS, ACTIVE_COMMAND_STATES, commandContext, commandProject, commandRevision, parseCommandForm, saveCommand, removeCommand, favoriteCommand, moveCommand, displayedCommands, commandDraftRevision, commandDraftContent, saveCommandDraft, removeCommandDraft, reserveCommandRun, patchCommandRun, reserveCommandCancel, commandStatusText, COMMAND_LABEL } from "./commands-model.js";
 import { startCommand, inspectCommand, cancelCommand, commandOutput } from "./commands-client.js";
 import { projectContext } from "./project-context.js";
+import { hn } from "./names.js";
+import { clip } from "./text-safe.js";
 
 export default class Commands {
   init(p, cx) {
@@ -103,7 +105,7 @@ export default class Commands {
     this.busyToken = token; this.error = ""; const record = this.project().runs.find(run => run.token === token); cx.notify();
     cx.spawn(async cx => {
       try { this.write(patchCommandRun(this.state(), this.context, token, await startCommand(record, this.dependencies()))); }
-      catch (error) { this.write(patchCommandRun(this.state(), this.context, token, { status: error.launchAttempted ? "unconfirmed" : "failed", error: String(error.message || error).slice(0, 400) })); }
+      catch (error) { this.write(patchCommandRun(this.state(), this.context, token, { status: error.launchAttempted ? "unconfirmed" : "failed", error: clip(error.message || error, 400) })); }
       finally { this.busyToken = null; if (!this.disposed) { this.refresh(cx); cx.notify(); } }
     });
   }
@@ -120,7 +122,7 @@ export default class Commands {
           const current = this.project().runs.find(run => run.token === record.token);
           if (current?.cancelToken && patch.cancelToken !== null && ["running", "starting"].includes(patch.status)) patch.status = "cancelling";
           this.write(patchCommandRun(this.state(), this.context, record.token, patch));
-        } catch (error) { this.write(patchCommandRun(this.state(), this.context, record.token, { error: String(error.message || error).slice(0, 400) })); }
+        } catch (error) { this.write(patchCommandRun(this.state(), this.context, record.token, { error: clip(error.message || error, 400) })); }
       }
       this.refreshing = false;
       if (!this.disposed) { if (this.refreshAgain) { this.refreshAgain = false; this.refresh(cx); } cx.notify(); }
@@ -143,7 +145,7 @@ export default class Commands {
     const captured = this.project().runs.find(run => run.token === record.token);
     cx.spawn(async cx => {
       try { this.write(patchCommandRun(this.state(), this.context, record.token, await cancelCommand(captured, this.dependencies()))); }
-      catch (error) { this.write(patchCommandRun(this.state(), this.context, record.token, { error: String(error.message || error).slice(0, 400) })); }
+      catch (error) { this.write(patchCommandRun(this.state(), this.context, record.token, { error: clip(error.message || error, 400) })); }
       finally { if (!this.disposed) cx.notify(); }
     });
   }
@@ -215,7 +217,7 @@ export default class Commands {
             .child(button(`command-delete-${command.id}`, "Remove", cx => { this.confirmDelete = { id: command.id, revision: commandRevision(command) }; cx.notify(); }, activeFor(command)))
             .child(button(`command-start-${command.id}`, "Run", cx => this.start(command, cx), activeFor(command) || Boolean(this.busyToken), true)))
           .child(div().text_size(TYPE.xs).text_color(t.muted).truncate().tooltip(JSON.stringify(command.argv)).child(JSON.stringify(command.argv)))
-          .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(command.cwd).child(command.cwd))
+          .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(hn.path(command.cwd)).child(hn.path(command.cwd)))
           .when(this.confirmDelete?.id === command.id, el => el.child(h_flex().gap(6).items_center().child(div().flex_1().child("Remove this saved command? Existing task output stays in core."))
             .child(button(`command-remove-no-${command.id}`, "Keep", cx => { this.confirmDelete = null; cx.notify(); }))
             .child(button(`command-remove-yes-${command.id}`, "Remove command", cx => this.remove(command, cx)))))
@@ -230,7 +232,7 @@ export default class Commands {
     return v_flex().id("project-commands").size_full().min_h(0).p(14).gap(10).overflow_hidden().bg(t.popover).text_color(t.foreground).text_size(TYPE.md)
       .track_focus(this.handle).on_key_down((event, cx) => { if (event.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } })
       .child(h_flex().gap(8).items_center().child(svg("mods/sessions-plus/commands.svg").size(16).text_color(t.muted)).child(div().flex_1().font_semibold().text_size(TYPE.lg).child("Project commands")))
-      .when(Boolean(this.context), el => el.child(div().truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(`${this.context.on || "This computer"} · ${this.context.root}`).child(`${this.context.on || "This computer"} · ${this.context.root}`)))
+      .when(Boolean(this.context), el => el.child(div().truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(`${this.context.on ? hn.machine(this.context.on) : "This computer"} · ${hn.path(this.context.root)}`).child(`${this.context.on ? hn.machine(this.context.on) : "This computer"} · ${hn.path(this.context.root)}`)))
       .child(body)
       .when(Boolean(this.error), el => el.child(div().text_color(t.blocked).child(this.error)));
   }

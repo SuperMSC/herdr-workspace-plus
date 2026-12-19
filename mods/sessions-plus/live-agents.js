@@ -3,6 +3,7 @@ import { TYPE } from './type-scale.js';
 import { div, image, svg } from 'gpui-kit';
 import { h_flex, v_flex, Input, InputState } from 'gpui-base';
 import { markedAgents, UNREAD_KEY } from "./workspace-model.js";
+import { hn } from "./names.js";
 import { agents, terminals, theme, run, closeOverlay, shared, openOverlay } from 'herdr';
 const LABEL = { blocked: 'Needs you', done: 'Done', working: 'Working', idle: 'Idle' };
 const RANK = { blocked: 0, done: 1, working: 2, idle: 3 };
@@ -41,7 +42,7 @@ export default class LiveAgents {
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id('live-agents-list').flex_1().min_h(0).gap(4).children(rows.flatMap(row => {
         const group = row.pinned ? 'Pinned' : LABEL[row.status] || row.status, elements = [];
         if (group !== previous) elements.push(div().pt(7).pb(2).text_size(TYPE.xs).text_color(t.dim).child(group)); previous = group;
-        const name = row.title || row.tab_name || row.program?.name || row.address, color = t[row.status] || t.dim;
+        const name = hn.label(row.title || row.tab_name || row.program?.name || row.address, row.program?.name), color = t[row.status] || t.dim;
         const icon = row.program?.icon ? row.program.tint ? svg(row.program.icon).size(18) : image(row.program.icon).size(18) : null;
         elements.push(h_flex().id('live-agent-' + row.address).min_h(58).flex_none().p(9).gap(10).items_center().rounded(6).bg(row.focused ? t.selected : t.raised)
           .cursor_pointer().hover(s => s.bg(t.hover)).on_click(() => this.open(row))
@@ -52,7 +53,7 @@ export default class LiveAgents {
           })
           .when(Boolean(icon), el => el.child(icon.flex_none()))
           .child(v_flex().flex_1().min_w(0).gap(4).child(div().truncate().tooltip(name).child(name))
-            .child(div().text_size(TYPE.sm).text_color(t.muted).truncate().child(`${row.space_name || 'No project'} · ${row.program?.name || row.app || 'Agent'} · ${row.address}`)))
+            .child(div().text_size(TYPE.sm).text_color(t.muted).truncate().child(`${row.space_name ? hn.name(row.space_name) : 'No project'} · ${row.program?.name || row.app || 'Agent'} · ${row.address}`)))
           .child(div().text_size(TYPE.xs).text_color(color).child(LABEL[row.status] || row.status))
           .child(div().id('live-agent-pin-' + row.address).size(24).flex_none().flex().items_center().justify_center().rounded(4).tooltip(row.pinned ? 'Unpin agent' : 'Pin agent').hover(s => s.bg(t.selected))
             .on_click((_e, cx) => { cx.stop_propagation(); this.pin(row); }).child(svg(`mods/workspace-chrome/${row.pinned ? 'pin-off' : 'pin'}.svg`).size(13))));

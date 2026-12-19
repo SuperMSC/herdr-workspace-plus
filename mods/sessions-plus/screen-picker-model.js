@@ -1,4 +1,5 @@
 // Terminal output stays data. Only explicit, validated selections become references or reads.
+import { clip } from "./text-safe.js";
 export const SCREEN_LIMITS = { bytes: 1048576, candidates: 200, page: 20, history: 200, value: 2048, preview: 80000 };
 const control = /[\x00-\x1f\x7f]/;
 function digest(value) {
@@ -20,7 +21,7 @@ export function capturedScreenTarget(value, context = null) {
   const cwd = typeof value.cwd === "string" && value.cwd.length <= 4096 && !control.test(value.cwd) ? value.cwd : "";
   const root = context ? context.root ?? context.cwd : cwd;
   const safeRoot = absoluteUnix(root);
-  return { address, on, created_ms, cwd, root: safeRoot || null, stamp: digest(JSON.stringify([value.argv, value.pid ?? null, cwd])), title: String(value.title || value.name || address).replace(/[\x00-\x1f\x7f]/g, " ").slice(0, 120) };
+  return { address, on, created_ms, cwd, root: safeRoot || null, stamp: digest(JSON.stringify([value.argv, value.pid ?? null, cwd])), title: clip(String(value.title || value.name || address).replace(/[\x00-\x1f\x7f]/g, " "), 120) };
 }
 export function validScreenTarget(target) {
   if (!target || typeof target.address !== "string" || !/^[^\s/\x00-\x1f\x7f]+(?:\/[^\s/\x00-\x1f\x7f]+)?$/.test(target.address) || target.address.length > 200 || !Number.isSafeInteger(target.created_ms) || target.created_ms <= 0 || typeof target.cwd !== "string" || target.cwd.length > 4096 || control.test(target.cwd) || typeof target.stamp !== "string" || !/^\d{1,5}:[a-f\d]{1,8}:[a-f\d]{1,8}$/.test(target.stamp)) return false;
@@ -72,11 +73,11 @@ export function extractScreenCandidates(source, target) {
     if (!candidate) return;
     const key = `${candidate.kind}:${candidate.value}`; if (seen.has(key)) return; seen.add(key);
     if (candidates.length >= SCREEN_LIMITS.candidates) { limited = true; return; }
-    candidates.push({ ...candidate, searchText: `${candidate.kind} ${candidate.value} ${candidate.resolved || ""} ${lineText.slice(0, 500)}`.toLocaleLowerCase(), id: `pick-${candidates.length + 1}`, sourceLine, excerpt: lineText.slice(0, 500) });
+    candidates.push({ ...candidate, searchText: `${candidate.kind} ${candidate.value} ${candidate.resolved || ""} ${clip(lineText, 500)}`.toLocaleLowerCase(), id: `pick-${candidates.length + 1}`, sourceLine, excerpt: clip(lineText, 500) });
   };
   for (let index = 0; index < lines.length && index < 5000; index++) {
     if (lines[index].length > 12000) lineLimited = true;
-    const line = lines[index].slice(0, 12000), covered = [];
+    const line = clip(lines[index], 12000), covered = [];
     for (const match of line.matchAll(/(?:https?|ftp|ssh|file):\/\/[^\s<>"'`]+/gi)) { add(match[0], index + 1, line); covered.push([match.index, match.index + match[0].length]); }
     for (const match of line.matchAll(/"([^"\r\n]{1,2048})"|'([^'\r\n]{1,2048})'|`([^`\r\n]{1,2048})`/g)) { add(match[1] ?? match[2] ?? match[3], index + 1, line); covered.push([match.index, match.index + match[0].length]); }
     for (const match of line.matchAll(/[^\s<>"'`]+/g)) {

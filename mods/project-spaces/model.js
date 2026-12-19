@@ -4,6 +4,8 @@
 // every linked worktree share one), else the folder it is in. Dragging a space onto another
 // group, or choosing "Move to project", records a manual assignment that wins over that.
 
+import { clip, tail } from "./text-safe.js";
+
 export const STATE_KEY = "project-spaces.v1";
 export const FILTER_KEY = "project-spaces.filter.v1";
 export const SIDEBAR_COLUMNS = { pin: 19, gap: 3, summary: 56, width: 78, inset: 5 };
@@ -25,7 +27,7 @@ export const STATUS_GROUPS = [
 export const PALETTE = ["ansi1", "ansi2", "ansi3", "ansi4", "ansi5", "ansi6"];
 const URGENCY = { blocked: 3, done: 2, working: 1, idle: 0 };
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
-const text = (value, limit = 80) => typeof value === "string" ? value.slice(0, limit) : "";
+const text = (value, limit = 80) => typeof value === "string" ? clip(value, limit) : "";
 
 export const baseName = path => String(path ?? "").replace(/\/+$/, "").split("/").pop() || "/";
 
@@ -365,7 +367,7 @@ export function gitAlerts(git, ci, now = Date.now()) {
 
 // Only return a generic operation to the activity cache. The hover text stays transient.
 export function screenSummary(raw) {
-  const lines = String(raw || "").slice(-12000).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
+  const lines = tail(String(raw || ""), 12000).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
     .split(/\r?\n/).map(line => line.replace(/[\x00-\x1f\x7f]/g, " ").trim())
     .filter(line => line && !/^(?:[─━═\s]+|[❯›>]\s*.*|.*(?:for shortcuts|esc to interrupt|context left|accept edits on).*)$/i.test(line));
   let operation = "";
@@ -378,6 +380,6 @@ export function screenSummary(raw) {
     else if (/^(?:Thinking|Reasoning|Planning)\b/i.test(s)) operation = "Thinking";
     if (operation) break;
   }
-  const text = lines.slice(-6).map(line => /(?:password|secret|api[_-]?key|authorization|bearer |token\s*[:=]|sk-[\w-]{12}|gh[pousr]_)/i.test(line) ? "•••" : line.slice(0, 110)).join("\n");
+  const text = lines.slice(-6).map(line => /(?:password|secret|api[_-]?key|authorization|bearer |token\s*[:=]|sk-[\w-]{12}|gh[pousr]_)/i.test(line) ? "•••" : clip(line, 110)).join("\n");
   return { operation, text };
 }

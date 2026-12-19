@@ -4,6 +4,7 @@ import path from "node:path";
 import { constants } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { DELIVERABLE_LIMITS as LIMIT, deliverableScope, safeDeliverableUrl } from "./deliverables-model.js";
+import { clip } from "./text-safe.js";
 const fail = (message, code = "invalid") => { const error = new Error(message); error.code = code; throw error; };
 const clean = (value, max, label, empty = false) => { if (typeof value !== "string" || value.length > max || /[\x00-\x1f\x7f]/.test(value) || !empty && !value.trim()) fail(`${label} is missing, too long, or contains control characters.`); return value; };
 export function fileDeliverable(scope, value) {
@@ -25,7 +26,7 @@ export function validateDeliverable(scope, value) {
   const kind = value?.kind; if (!["file", "url"].includes(kind)) fail("Choose File or URL.");
   const title = clean(value.title || "", 160, "Title", true).trim(), note = clean(value.note || "", 1000, "Note", true);
   if (kind === "url") { let url; try { url = new URL(safeDeliverableUrl(value.location)); } catch { fail("Use an absolute HTTP or HTTPS URL with a host."); } if (url.username || url.password) fail("URLs with embedded credentials are not stored. Use a link without a username or password."); if (!url.hostname || !["http:", "https:"].includes(url.protocol)) fail("Only HTTP or HTTPS links are supported."); if (url.href.length > 4000) fail("The encoded URL is too long. Use a shorter link."); return { kind, title: title || url.hostname.slice(0, 160), location: url.href, note }; }
-  const file = fileDeliverable(scope, value.location); return { kind, title: title || file.file.path.split("/").pop().slice(0, 160), location: file.location, note };
+  const file = fileDeliverable(scope, value.location); return { kind, title: title || clip(file.file.path.split("/").pop(), 160), location: file.location, note };
 }
 export function decodeDeliverables(raw) {
   if (raw === null) return { schema: 1, revision: 0, projects: [] };

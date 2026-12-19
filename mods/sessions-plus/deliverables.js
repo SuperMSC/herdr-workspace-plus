@@ -7,6 +7,7 @@ import { appHome, exec, theme, shared, setShared, readTextFile, openOverlay, clo
 import { projectContext } from "./project-context.js";
 import { DELIVERABLE_DRAFTS, DELIVERABLE_CHANGED, deliverableScope, deliverableDrafts, deliverableDraftRevision, deliverableDraftContent, saveDeliverableDraft, removeDeliverableDraft, safeDeliverableUrl } from "./deliverables-model.js";
 import { createDeliverablesClient } from "./deliverables-client.js";
+import { hn } from "./names.js";
 const freshId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2, 8)}`;
 
 export default class Deliverables {
@@ -143,7 +144,7 @@ export default class Deliverables {
           .child(button("delivery-previous", "Previous", cx => { this.page = Math.max(0, data.page - 1); this.load(cx); }, data.page === 0 || this.loading || this.busy))
           .child(button("delivery-next", "Next", cx => { this.page = data.page + 1; this.load(cx); }, data.page + 1 >= data.pages || this.loading || this.busy)))
         .when(drafts.length > 0, el => el.child(dialogScroll(v_flex().max_h(120), v_flex().max_h(120).gap(4).child(div().text_size(TYPE.xs).text_color(t.dim).child("Saved forms · restoring keeps the original"))
-          .children(drafts.map(draft => h_flex().gap(6).items_center().child(div().flex_1().truncate().tooltip(`${draft.scope.on || "This computer"} · ${draft.scope.root}`).child(draft.title || draft.location || "Untitled form"))
+          .children(drafts.map(draft => h_flex().gap(6).items_center().child(div().flex_1().truncate().tooltip(`${draft.scope.on ? hn.machine(draft.scope.on) : "This computer"} · ${hn.path(draft.scope.root)}`).child(draft.title || draft.location || "Untitled form"))
             .child(button(`delivery-restore-${draft.id}`, draft.scope.key === this.scope.key ? "Restore copy" : "Open project", cx => this.restore(draft, cx), this.busy))
             .child(button(`delivery-discard-${draft.id}`, this.confirmDraft === draft.id ? "Confirm discard" : "Discard", cx => { if (this.confirmDraft === draft.id) this.discard(draft, cx); else { this.confirmDraft = draft.id; cx.notify(); } }, this.busy)))))));
     }
@@ -151,7 +152,7 @@ export default class Deliverables {
       .on_key_down((event, cx) => { if (event.key === "escape" && !this.busy) { closeOverlay(this.p.overlay); cx.stop_propagation(); } })
       .on_drop((event, cx) => this.drop(event.paths, cx))
       .child(div().font_semibold().text_size(TYPE.lg).child("Deliverables to review"))
-      .child(div().truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(this.scope ? `${this.scope.on || "This computer"} · ${this.scope.root}` : "No captured project").child(this.scope ? `${this.scope.on || "This computer"} · ${this.scope.root}` : "No captured project"))
+      .child(div().truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(this.scope ? `${this.scope.on ? hn.machine(this.scope.on) : "This computer"} · ${hn.path(this.scope.root)}` : "No captured project").child(this.scope ? `${this.scope.on ? hn.machine(this.scope.on) : "This computer"} · ${hn.path(this.scope.root)}` : "No captured project"))
       .child(body).when(Boolean(this.error || this.draftError), el => el.child(div().text_color(t.blocked).child(this.error || this.draftError)));
   }
 }

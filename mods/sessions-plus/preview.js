@@ -7,6 +7,8 @@ import { appHome, exec, theme, openOverlay, closeOverlay, shared, setShared, pic
 import { PROVIDERS } from "./model.js";
 import { activityTarget } from "./activity-model.js";
 import { BOOKMARK_KEY, MAX_QUOTES, sectionDisplay, quoteSelection, annotatedReply, bookmarks, toggleBookmark } from "./answer-model.js";
+import { hn } from "./names.js";
+import { clip, wellFormed } from "./text-safe.js";
 
 function button(id, label, click, disabled = false, active = false) {
   const t = theme();
@@ -219,7 +221,7 @@ export default class Preview {
         .child(row().child(button("copy-" + i, "Copy", cx => this.copy(value, cx)))
           .child(button("annotate-" + i, "Annotate", cx => this.annotate(value, cx), this.notes.length >= MAX_QUOTES))
           .child(button("queue-" + i, "Pending prompts…", cx => this.queue(value, cx))))
-        .child(div().child(value.length > 12000 ? value.slice(0, 12000) + "\n… Long excerpt · copy for full text" : value))))
+        .child(div().child(value.length > 12000 ? clip(value, 12000) + "\n… Long excerpt · copy for full text" : wellFormed(value)))))
       .when(items.length > this.count, el => el.child(button("more", "Show more", cx => { this.count += 30; cx.notify(); }))));
   }
 
@@ -278,7 +280,7 @@ export default class Preview {
       })
       .child(row().child(div().id("preview-info").flex_1().min_w(0).truncate().font_semibold().text_size(TYPE.lg)
         .tooltip("Read-only excerpts and complete answers · No generated summary or persistent message index.")
-        .child((latest ? "Last Answer" : "Answer") + " · " + (this.target?.title || "Session")))
+        .child((latest ? "Last Answer" : "Answer") + " · " + (hn.title(this.target?.title) || "Session")))
         .child(button("newer", "Newer", cx => this.move(false, cx), this.loading || !this.index && !this.history.length))
         .child(button("older", "Older", cx => this.move(true, cx), this.loading || this.index + 1 >= this.entries.length && !this.older))
         .child(latest || this.error

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderMermaidSVG } from './mermaid.bundle.js';
 import { diagramIdentity, diagramLook, validateDiagram, nativeDiagramSvg, diagramCachePlan, DIAGRAM_CACHE_FOLDER } from './mermaid-model.js';
+import { clip } from "./text-safe.js";
 const JOB = /^job-\d{13}-\d{1,12}-[a-z\d]+\.json$/;
 const REQUEST_LIMIT = 650000;
 async function ownedDirectory(folder) {
@@ -31,7 +32,7 @@ export async function renderBatch(home, sources, suppliedLook) {
         if (info?.isFile() && !info.isSymbolicLink() && info.uid === process.getuid()) await fs.unlink(target).catch(() => {});
       }
       results.push({ media: { path: `${DIAGRAM_CACHE_FOLDER}/${name}`, width: media.width, height: media.height } });
-    } catch (error) { results.push({ error: String(error.message || error).slice(0, 300) }); }
+    } catch (error) { results.push({ error: clip(error.message || error, 300) }); }
   }
   return results;
 }
@@ -54,5 +55,5 @@ export async function renderRequest(home, jobName) {
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try { process.stdout.write(JSON.stringify(await renderRequest(process.argv[2], process.argv[3]))); }
-  catch (error) { process.stdout.write(JSON.stringify({ error: String(error.message || error).slice(0, 300) })); process.exitCode = 1; }
+  catch (error) { process.stdout.write(JSON.stringify({ error: clip(error.message || error, 300) })); process.exitCode = 1; }
 }

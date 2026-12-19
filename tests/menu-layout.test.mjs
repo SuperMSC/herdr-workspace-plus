@@ -47,10 +47,16 @@ for (const kind of ["browser", "changes"]) {
     assert.equal(f.spec.height, natural);
     assert.equal(f.tree.attrs.h, f.spec.height);
     assert(f.spec.height < f.maximum);
-    assert.equal(f.spec.height, 52 + f.menu.items.length * 30 + f.menu.items.filter(item => item.separator).length * 7);
-    assert.equal(f.tree.attrs.p, 4);
-    assert.equal(f.tree.childNodes[0].attrs.h, 22);
+    assert.equal(f.spec.height, 56 + f.menu.items.length * 31 + f.menu.items.filter(item => item.separator).length * 9);
+    // Herdr's own menu metrics: padding 5, 31px rows rounded 7 with a hover colour, separators mx 7 / my 4.
+    assert.equal(f.tree.attrs.p, 5);
+    assert.equal(f.tree.childNodes[0].attrs.h, 24);
     assert.equal(f.tree.childNodes.at(-1).attrs.h, 22);
+    const rows = nodes(f.tree).filter(node => String(node.attrs.id ?? "").startsWith("files-plus-") && node.attrs.h === 31);
+    assert.equal(rows.length, f.menu.items.length);
+    assert(rows.every(row => row.attrs.rounded === 7 && row.attrs.px === 8 && row.attrs.hover), "rows match Herdr's menu");
+    const separators = nodes(f.tree).filter(node => node.attrs.h === 1);
+    assert(separators.length > 0 && separators.every(line => line.attrs.mx === 7 && line.attrs.my === 4));
   });
 
   test(`${kind} menu remains scrollable when window size and zoom cap its height`, () => {
@@ -61,6 +67,8 @@ for (const kind of ["browser", "changes"]) {
     assert.equal(list.attrs.min_h, 0);
     assert.equal(list.attrs.overflow_y_scrollbar, true);
     assert.equal(list.childNodes.length, f.menu.items.length);
+    assert.equal(list.attrs.pr, 16, "a scrolling menu keeps its scrollbar gutter");
+    assert.equal(f.spec.width, model.menuWidth(f.spec.props.target, { preferences: true }) + 16);
   });
 }
 
@@ -69,4 +77,23 @@ test("the header preference row is included in both popup and content sizing", (
   assert(header.spec.height > plain.spec.height);
   assert.equal(header.tree.attrs.h, header.spec.height);
   assert(header.menu.items.some(item => item.id === "toggleHidden"));
+});
+
+for (const kind of ["browser", "changes"]) {
+  test(`${kind} popup is wide enough for its longest label`, () => {
+    const f = popup(kind), longest = Math.max(...f.menu.items.map(item => [...item.label].length));
+    assert(f.menu.items.some(item => item.label === "Add reference to pending prompts"));
+    assert.equal(f.spec.width, model.menuWidth(f.spec.props.target, { preferences: f.spec.props.preferences }));
+    assert(f.spec.width >= longest * 6.4 + 24, `${f.spec.width}px for ${longest} characters`);
+    assert.equal(nodes(f.tree).find(node => node.attrs.id === "files-plus-menu-items").attrs.pr, 0, "no scrollbar gutter when the menu fits");
+    assert(f.spec.width <= 320);
+  });
+}
+
+test("the file name heading never widens the popup and labels carry no trailing ellipsis", () => {
+  const short = { root: "/r", relative: "a.txt", name: "a.txt", dir: false, on: null };
+  const long = { ...short, name: "a-very-long-generated-report-name-for-the-quarterly-review.md" };
+  assert.equal(model.menuWidth(long), model.menuWidth(short));
+  assert.equal(model.menuHeight(long), model.menuHeight(short));
+  assert(model.menuItems(short).every(item => !item.label.endsWith("…")));
 });

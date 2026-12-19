@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { join, dirname, basename, resolve, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
+import { clip } from "./text-safe.js";
 
 const CHUNK = 512 * 1024;
 const MAX = 256 * 1024 * 1024;
@@ -39,7 +40,7 @@ function remoteCall(machine, script, args, input) {
   argv.push("--", "sh", "-c", "set -eu\numask 077\n" + script, "herdr-file", ...args.map(String));
   const result = spawnSync("hc", argv, { input, timeout: 45000, maxBuffer: 1024 * 1024 });
   if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(result.stderr.toString().trim().slice(0, 400) || "Remote file operation failed.");
+  if (result.status !== 0) throw new Error(clip(result.stderr.toString().trim(), 400) || "Remote file operation failed.");
   return result.stdout;
 }
 

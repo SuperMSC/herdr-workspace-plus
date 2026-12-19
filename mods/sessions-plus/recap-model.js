@@ -1,4 +1,5 @@
 // Pure Recap overview model: grouping, sorting, screen-text truncation, and inline reply args.
+import { clip } from "./text-safe.js";
 
 export const RECAP_STATUS_ORDER = ["blocked", "working", "done", "idle"];
 export const RECAP_STATUS_LABELS = {
@@ -14,6 +15,8 @@ export const RECAP_LIMITS = {
   maxLines: 5,
   lineLength: 140,
   replyLength: 4000,
+  // Replies sent before the stored history loads, kept until it does.
+  pendingThreads: 20,
 };
 
 const RANK = { blocked: 0, working: 1, done: 2, idle: 3 };
@@ -39,7 +42,7 @@ export function normalizeRecapStatus(status) {
 
 function cleanLabel(value, max = 160) {
   const s = typeof value === "string" ? value.replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim() : "";
-  return s.length > max ? s.slice(0, max - 1) + "…" : s;
+  return clip(s, max, "…");
 }
 
 export function formatDuration(sinceMs, now = Date.now(), status = "") {
@@ -69,6 +72,9 @@ function pickDurationSince(status, tab, terminal, now) {
   }
   return null;
 }
+
+// Auto titles may have written a Hide names alias into a tab; Recap shows that text as is.
+export { AUTO_TITLES_KEY, writtenAlias } from "./live-model.js";
 
 export function buildRecapGroups({ agents = [], terminals = [], spaces = [], now = Date.now() } = {}) {
   const terminalMap = new Map();
@@ -114,10 +120,12 @@ export function buildRecapGroups({ agents = [], terminals = [], spaces = [], now
       spaceId: agent.space || tabEntry?.space.id || terminal?.space || null,
       error: agent.status === "error",
       tabName,
+      tabId: tab?.id || (typeof agent.tab === "string" ? agent.tab : null),
       location,
       pinned: Boolean(agent.pinned),
       focused: Boolean(agent.focused),
       seq: Number.isFinite(agent.seq) ? agent.seq : 0,
+      since: Number.isFinite(agent.since) && agent.since > 0 ? agent.since : null,
       durationSince,
       durationLabel: formatDuration(durationSince, now, status),
       canReply: agent.status === "blocked",
@@ -148,23 +156,30 @@ export function buildRecapGroups({ agents = [], terminals = [], spaces = [], now
 }
 
 // Counts include folded rows. Keyboard navigation and screen reads only use visible cards.
-export function recapView(snapshot, { inbox = false, spaceId = null, folded = new Set() } = {}) {
-  const groups = [], items = [];
+// `isSettled(item)`: settled cards leave their group for a final Settled group, folded unless `settledOpen`.
+export function recapView(snapshot, { inbox = false, spaceId = null, folded = new Set(), isSettled = () => false, settledOpen = false } = {}) {
+  const groups = [], items = [], settled = [];
   let total = 0, pending = 0, elsewhere = 0;
   for (const group of snapshot.groups) {
     const attention = group.status === "blocked" || group.status === "done";
-    const rows = spaceId ? group.items.filter(item => item.spaceId === spaceId) : group.items;
-    total += rows.length;
+    const scoped = spaceId ? group.items.filter(item => item.spaceId === spaceId) : group.items;
+    const rows = scoped.filter(item => !isSettled(item));
+    settled.push(...scoped.filter(item => !rows.includes(item)).map(item => ({ ...item, settled: true })));
+    total += scoped.length;
     if (attention) {
       pending += rows.length;
-      elsewhere += group.items.length - rows.length;
+      elsewhere += group.items.filter(item => !isSettled(item)).length - rows.length;
     }
     if (!rows.length || (inbox && !attention)) continue;
     const collapsed = folded.has(group.status);
     groups.push({ ...group, items: rows, collapsed });
     if (!collapsed) items.push(...rows);
   }
-  return { groups, items, total, pending, elsewhere };
+  if (settled.length) {
+    groups.push({ status: "settled", label: "Settled", items: settled, collapsed: !settledOpen });
+    if (settledOpen) items.push(...settled);
+  }
+  return { groups, items, total, pending, elsewhere, settled: settled.length };
 }
 
 export function extractRecentLines(rawText, { maxLines = RECAP_LIMITS.lines, maxLineLength = RECAP_LIMITS.lineLength } = {}) {
@@ -182,7 +197,7 @@ export function extractRecentLines(rawText, { maxLines = RECAP_LIMITS.lines, max
   for (const rawLine of cleaned.split("\n")) {
     const trimmed = rawLine.trimEnd();
     if (!trimmed.trim()) continue;
-    nonEmpty.push(trimmed.length > width ? trimmed.slice(0, width - 1) + "…" : trimmed);
+    nonEmpty.push(clip(trimmed, width, "…"));
   }
   return nonEmpty.slice(-limit);
 }

@@ -6,16 +6,17 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { resolveSession } from "./history.mjs";
 import { ACTIVITY_LIMITS as L, activityTarget, activityTime } from "./activity-model.js";
+import { clip, wellFormed } from "./text-safe.js";
 const digest = value => createHash("sha256").update(value).digest("hex");
-const clean = (value, max = 2400) => { const text = typeof value === "string" ? value.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "") : ""; return text.length > max ? text.slice(0, max - 1) + "…" : text; };
+const clean = (value, max = 2400) => { const text = typeof value === "string" ? value.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "") : ""; return clip(text, max, "…"); };
 const stamp = info => `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}`;
 const safePath = value => typeof value === "string" && path.isAbsolute(value) && !/[\x00-\x1f\x7f]/.test(value);
 function recordText(content) { return typeof content === "string" ? content : Array.isArray(content) ? content.filter(part => ["text", "input_text", "output_text"].includes(part?.type)).map(part => part.text || "").join("\n") : ""; }
 function toolFiles(input) {
   const files = [input?.file_path, input?.path, input?.notebook_path].filter(value => typeof value === "string" && value.length < 2000);
   const patch = input?.patch || input?.input;
-  if (typeof patch === "string") for (const match of patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)) if (files.length < 12) files.push(match[1].slice(0, 2000));
-  return [...new Set(files)].slice(0, 8).map(file => file.length > 300 ? file.slice(0, 300) + "…" : file);
+  if (typeof patch === "string") for (const match of patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)) if (files.length < 12) files.push(clip(match[1], 2000));
+  return [...new Set(files)].slice(0, 8).map(file => file.length > 300 ? clip(file, 300) + "…" : wellFormed(file));
 }
 export function timelineEvents(records, provider) {
   const events = [], offsets = new Map(), eventBodies = { user: new Map(), assistant: new Map() };
@@ -177,5 +178,5 @@ export async function activity(request, { now = Date.now() } = {}) {
 }
 if (process.argv[1] && await fs.realpath(process.argv[1]).catch(() => "") === fileURLToPath(import.meta.url)) {
   try { if (!process.argv[2] || Buffer.byteLength(process.argv[2]) > 20000) throw new Error("Invalid bounded activity request."); process.stdout.write(JSON.stringify(await activity(JSON.parse(process.argv[2])))); }
-  catch (error) { process.stdout.write(JSON.stringify({ error: String(error.message || error).slice(0, 500) })); process.exitCode = 1; }
+  catch (error) { process.stdout.write(JSON.stringify({ error: clip(error.message || error, 500) })); process.exitCode = 1; }
 }

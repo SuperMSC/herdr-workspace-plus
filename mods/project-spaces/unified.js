@@ -3,15 +3,26 @@ import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Input, Popover, ScrollHandle } from "gpui-base";
 import { checking, window, nextCommand, terminalRows, exec, agents, terminals, spaces, panes, focused, theme, run, openOverlay, shared, setShared, setAgentOrder } from "herdr";
 import { menuTooltipKey } from "./menu-tooltip.js";
+import { hn } from "./names.js";
 import { RECENT_LIMIT_KEY, recentLimit, screenSummary, FILTER_KEY, SIDEBAR_COLUMNS, spacePath, echoesName } from "./model.js";
 import { DIRECTORY_PINS_KEY, normalizeDirectoryPins, setDirectoryPin } from "./directory-pins.js";
 import { unifiedRows, validateUnifiedTarget, subagentRecords } from "./unified-model.js";
+import { clip } from "./text-safe.js";
 const chrome = name => `mods/workspace-chrome/${name}.svg`;
-const label = (value, limit = 500) => String(value ?? "").replace(/[\x00-\x1f\x7f]/g, " ").slice(0, limit);
+const label = (value, limit = 500) => clip(String(value ?? "").replace(/[\x00-\x1f\x7f]/g, " "), limit);
 const TREE_STEP = 20, ROW_GAP = 2;
 const CONTROL = { height: 24, radius: 4, glyph: 14 };
 const treeDepth = row => Math.min(4, Math.max(0, Number.isFinite(row.displayDepth) ? row.displayDepth : row.depth || 0));
 const countTooltip = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+// Hide names: what a row's title shows. Spaces and projects are names, tabs and terminals are labels
+// (numbers and program names stay), agent tasks and subagent records are titles.
+function shownTitle(row, value) {
+  if (!hn.on() || !value) return value;
+  if (row.kind === "space" || row.kind === "group") return hn.name(value);
+  if (row.kind === "record") return hn.title(value);
+  if (["tab", "agent", "terminal"].includes(row.kind)) return hn.label(value, row.program?.name, row.agent?.program?.name, row.terminal?.program?.name);
+  return value;
+}
 const statusName = status => ({ blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" }[status] || "Unknown");
 
 // Shared registry contract. Mods each keep their own formatter because imports are local.
@@ -256,12 +267,25 @@ export default class UnifiedSidebar {
     if (row.kind === "space" && row.sourceSpace?.w) {
       const group = row.sourceGroup || {}, nested = row.depth > 0 || group.custom || group.manual || group.rows?.length > 1;
       const location = spacePath(row.sourceSpace, group, home, Boolean(nested), group.displayLocation), git = row.sourceSpace.g, branch = git?.branch ?? "detached";
+      if (hn.on()) return this.shownSpaceMetadata(row, location, git, branch, full);
       if (full) return [location?.tooltip, git?.name, git ? branch : "", git?.ahead > 0 ? "Ahead: " + git.ahead : "", git?.behind > 0 ? "Behind: " + git.behind : ""].filter(Boolean).join("\n");
       return label([git && !["main", "master"].includes(branch) ? "⑂ " + branch : "", location && !location.repeat && !echoesName(location, row.sourceSpace.w.name) ? location.short : ""].filter(Boolean).join(" · "), 700);
     }
-    if (Array.isArray(row.metadata)) return row.metadata.map(value => label(value, 200)).filter(Boolean).join(" · ");
-    if (typeof row.metadata === "string") return label(row.metadata, 700);
-    return [row.spaceName || row.agent?.space_name, row.tabName || row.agent?.tab_name, row.branch, row.on || row.target?.on ? `@${row.on || row.target.on}` : "local", row.cwd || row.terminal?.cwd].filter(Boolean).map(value => label(value, 220)).join(" · ");
+    if (Array.isArray(row.metadata)) return row.metadata.map(value => label(hn.text(value, this.knownNames ?? []), 200)).filter(Boolean).join(" · ");
+    if (typeof row.metadata === "string") return label(row.kind === "space" ? hn.path(row.metadata) : hn.text(row.metadata, this.knownNames ?? []), 700);
+    return [hn.name(row.spaceName || row.agent?.space_name), hn.label(row.tabName || row.agent?.tab_name), hn.branch(row.branch), row.on || row.target?.on ? `@${hn.machine(row.on || row.target.on)}` : "local", hn.path(row.cwd || row.terminal?.cwd)].filter(Boolean).map(value => label(value, 220)).join(" · ");
+  }
+  // Hide names: the same details as metadata() for a space, with every name drawn as its alias.
+  shownSpaceMetadata(row, location, git, branch, full) {
+    const path = value => typeof value === "string" && !/^[~/]/.test(value) ? hn.path(value, { inside: true }) : hn.path(value);
+    const tooltip = location ? location.on ? `@${hn.machine(location.on)}\n${hn.path(location.path)}` : hn.path(location.path) : "";
+    if (full) return [tooltip, hn.name(git?.name), git ? hn.branch(branch) : "", git?.ahead > 0 ? "Ahead: " + git.ahead : "", git?.behind > 0 ? "Behind: " + git.behind : ""].filter(Boolean).join("\n");
+    return label([git && !["main", "master"].includes(branch) ? "⑂ " + hn.branch(branch) : "", location && !location.repeat && !echoesName(location, row.sourceSpace.w.name) ? path(location.short) : ""].filter(Boolean).join(" · "), 700);
+  }
+  // Real names this frame can show inside free text (agent details), paired with their aliases.
+  namesOf(frame) {
+    if (!hn.on()) return [];
+    return [...(frame.groups ?? []).map(group => [group.name, hn.name(group.name)]), ...hn.pairs(this.snapshots(frame).spaces)];
   }
   activity(row) {
     const now = Date.now();
@@ -279,10 +303,10 @@ export default class UnifiedSidebar {
   }
   entityRow(row, index, frame, cx, directoryPin = null, projectIcon = null) {
     const t = theme(), density = frame.density || "detailed", detailed = density !== "compact", target = row.target, disabled = Boolean(target?.disabled), program = this.program(row), depth = treeDepth(row);
-    const task = label(row.title || row.taskTitle || row.agent?.title || row.terminal?.name || row.tabName || target?.address || "Workspace item", 2000), metadata = this.metadata(row, false, frame.home), agent = ["agent", "terminal"].includes(target?.kind), activity = this.activity(row);
+    const task = label(shownTitle(row, row.title || row.taskTitle || row.agent?.title || row.terminal?.name || row.tabName) || target?.address || "Workspace item", 2000), metadata = this.metadata(row, false, frame.home), agent = ["agent", "terminal"].includes(target?.kind), activity = this.activity(row);
     const terminalOnly = target?.kind === "terminal" && !row.agent;
     const usage = this.contextFor?.(target);
-    const completeTask = label(row.taskTitle || task, 2048), ownStatus = terminalOnly ? "" : statusName(row.status), knownStatus = ["blocked", "done", "working", "idle", "unknown"].includes(row.status);
+    const completeTask = label(shownTitle(row, row.taskTitle) || task, 2048), ownStatus = terminalOnly ? "" : statusName(row.status), knownStatus = ["blocked", "done", "working", "idle", "unknown"].includes(row.status);
     const localMetadata = metadata.trim().toLocaleLowerCase() === task.trim().toLocaleLowerCase() || metadata.trim().toLocaleLowerCase() === "unknown" ? "" : metadata;
     const hint = row.status === "working" && this.operations?.get(row.id);
     const operation = hint && hint.created === target?.created_ms && Date.now() - hint.at < 15000 ? hint.operation : "";
@@ -294,7 +318,7 @@ export default class UnifiedSidebar {
     const statusText = detailed && row.status !== "idle", statusWidth = showStatus ? statusText ? 72 : 13 : 0, actionWidth = pinWidth + (pinWidth && statusWidth ? SIDEBAR_COLUMNS.gap : 0) + statusWidth;
     const fullDetails = [this.metadata(row, true), activity?.tooltip, ownStatus, !terminalOnly && row.branchStatus && row.branchStatus !== row.status ? "Child activity: " + statusName(row.branchStatus) : ""].filter(Boolean).join(" · ");
     const preview = this.preview?.id === row.id && this.preview.created === target?.created_ms ? this.preview.text : "";
-    const tooltip = preview ? completeTask + "\n\n" + preview : [completeTask, fullDetails, row.parentId ? "Parent: " + label(row.parentId, 256) : "", target?.address, target?.reason].filter(Boolean).join("\n");
+    const tooltip = preview ? completeTask + "\n\n" + preview : [completeTask, fullDetails, row.parentId ? "Parent: " + label(hn.text(row.parentId, this.knownNames ?? []), 256) : "", hn.text(target?.address, this.knownNames ?? []), hn.text(target?.reason, this.knownNames ?? [])].filter(Boolean).join("\n");
     const folding = div().id("unified-fold-" + row.id).w(18).h(16).flex_none().rounded(4).flex().items_center().justify_center().text_color(t.dim)
       .when(Boolean(row.foldable), el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click((_event, cx) => { cx.stop_propagation(); this.fold(row, cx); }).child(svg(chrome(row.folded ? "chevron-right" : "chevron-down")).size(10)))
       .when(!row.foldable, el => el.child(div().w(1)));
@@ -337,12 +361,12 @@ export default class UnifiedSidebar {
     return row.groupKey && row.groupKey !== previous.groupKey ? 6 : 0;
   }
   recordRow(row, index, t) {
-    const title = row.taskTitle || row.title, disabled = row.target.disabled;
+    const title = hn.title(row.taskTitle || row.title), disabled = row.target.disabled;
     return h_flex().id(this.tooltipKey("unified-record-" + row.id)).relative().h(22).min_w(0).flex_none().pl(27 + treeDepth(row) * TREE_STEP).pr(SIDEBAR_COLUMNS.inset)
       .gap(6).items_center().rounded(4).text_size(TYPE.xs).text_color(t.muted).children(this.guides(row, t, index))
       .when(!this.popupTooltipState?.open, el => el.tooltip(title))
       .when(!disabled, el => el.cursor_pointer().hover(node => node.bg(t.hover)).on_click((_event, cx) => this.navigate(row, cx)))
-      .child(div().flex_1().min_w(0).truncate().child(row.title))
+      .child(div().flex_1().min_w(0).truncate().child(hn.title(row.title)))
       .when(Boolean(row.status), el => el.child(div().flex_none().text_color(t[row.status] || t.dim).child(statusName(row.status))));
   }
   draw(row, index, frame, owner, cx, canonical) {
@@ -372,7 +396,7 @@ export default class UnifiedSidebar {
       .when(Boolean(row.sourceGroup) && canonical.groups.has(row.groupKey), el => el.on_mouse_down("right", (_event, cx) => { cx.stop_propagation(); owner.groupMenu(row.sourceGroup); }))
       .child(div().w(18).h(18).flex_none().flex().items_center().justify_center().when(Boolean(row.foldable), el => el.child(svg(chrome(row.folded ? "chevron-right" : "chevron-down")).size(10))))
       .child(div().w(18).h(18).mr(3).flex_none().flex().items_center().justify_center().child(owner.projectIcon?.(row.sourceGroup) || svg(chrome("folder")).size(15)))
-      .child(div().flex_1().min_w(0).truncate().text_size(TYPE.md).font_semibold().child(row.title || row.name || "Workspaces"))
+      .child(div().flex_1().min_w(0).truncate().text_size(TYPE.md).font_semibold().child(hn.name(row.title || row.name) || "Workspaces"))
       .child(h_flex().w(SIDEBAR_COLUMNS.pin * 2 + SIDEBAR_COLUMNS.gap).flex_none().gap(SIDEBAR_COLUMNS.gap).items_center()
         .child(div().size(SIDEBAR_COLUMNS.pin).flex_none().when(Boolean(pin), el => el.child(pin)))
         .child(div().w(SIDEBAR_COLUMNS.pin).min_w(0).flex_none().truncate().text_right().text_size(TYPE.sm).text_color(t.dim).when(row.folded && Boolean(row.count ?? row.childCount), el => el.when(!this.popupTooltipState?.open, el => el.tooltip(countTooltip(row.count ?? row.childCount, "item"))).child(String(row.count ?? row.childCount)))));
@@ -383,7 +407,7 @@ export default class UnifiedSidebar {
   }
   railRow(row, selected, frame, owner) {
     const t = theme(), target = row.target, disabled = Boolean(target.disabled), program = this.program(row);
-    const title = label(row.title || row.taskTitle || "Workspace item", 2048);
+    const title = label(shownTitle(row, row.title || row.taskTitle) || "Workspace item", 2048);
     const details = [title, this.metadata(row, true, frame.home), row.agent ? statusName(row.status) : "", target.reason, this.contextFor?.(target)?.tooltip].filter(Boolean).join("\n");
     let icon = svg(chrome(target.kind === "space" ? "folder" : target.kind === "tab" ? "layers" : "terminal")).size(16);
     if (row.kind === "space" && row.sourceGroup?.rows?.length === 1) icon = owner?.projectIcon?.(row.sourceGroup, 16) || icon;
@@ -415,9 +439,9 @@ export default class UnifiedSidebar {
       .child(div().text_size(TYPE.xs).text_color(t.dim).child(String(rows.length)));
     if (!this.showRecent) return [header];
     return [header, ...rows.map((item, index) => {
-      const title = label(names?.[item.key] || item.title || item.id, 160);
+      const title = label(names?.[item.key] || item.title ? hn.title(names?.[item.key] || item.title) : item.id, 160);
       return h_flex().id("recent-session-" + index).h(26).flex_none().px(8).gap(7).items_center().rounded(5)
-        .cursor_pointer().hover(el => el.bg(t.hover)).when(!this.popupTooltipState?.open, el => el.tooltip(["Resume " + title, item.cwd].join("\n")))
+        .cursor_pointer().hover(el => el.bg(t.hover)).when(!this.popupTooltipState?.open, el => el.tooltip(["Resume " + title, hn.path(item.cwd)].join("\n")))
         .on_click(() => openOverlay({ mod: "sessions-plus", kind: "dialog", width: 400, height: 125,
           props: { role: "reopen", key: item.key, closedAt: item.closedAt } }))
         .child(div().text_size(TYPE.xs).text_color(t.dim).child(({ claude: "Claude", codex: "Codex", agy: "agy" })[item.provider] || ""))
@@ -436,6 +460,7 @@ export default class UnifiedSidebar {
       return !target?.disabled && terminal && target.created_ms === terminal.created_ms
         ? liveContext(registry[`${terminal.address}@${terminal.created_ms}`], terminal, now) : null;
     };
+    this.knownNames = this.namesOf(frame);
     this.request(frame, owner, cx);
     const result = this.result || { rows: [], agentOrder: [], pages: 1 }, rows = result.rows || [], t = theme(), st = frame.state || {}, collapsed = frame.collapsed, view = st.mode === "status" ? "status" : "project";
     if (this.result) setAgentOrder(result.agentOrder || []);
@@ -448,7 +473,7 @@ export default class UnifiedSidebar {
     const changeFilter = (filter, cx) => { owner.projectFilter = filter; setShared(FILTER_KEY, filter); this.page = 0; this.cacheKey = null; cx.notify(); };
     const dropdown = (id, trigger, options, current, choose) => {
       const pick = (key, cx) => { this.toolbarMenu = null; choose(key, cx); };
-      const menu = v_flex().id(id + "-items").w(184).p(5).gap(1).rounded(6).border_1().border_color(t.border).bg(t.popover || t.surface).text_size(TYPE.md).text_color(t.foreground)
+      const menu = v_flex().id(id + "-items").w(184).p(5).rounded(8).border_1().border_color(t.border).bg(t.popover || t.surface).text_size(TYPE.md).text_color(t.foreground)
         .on_key_down((event, cx) => {
           const key = String(event.key || "").toLowerCase();
           if (["up", "arrowup", "down", "arrowdown"].includes(key)) this.toolbarIndex = ((this.toolbarIndex || 0) + (key === "up" || key === "arrowup" ? -1 : 1) + options.length) % options.length;
@@ -457,7 +482,7 @@ export default class UnifiedSidebar {
           else return;
           cx.stop_propagation(); cx.notify();
         })
-        .children(options.map(([key, title], index) => h_flex().id(id + "-" + key).h(29).px(7).gap(7).items_center().rounded(4).cursor_pointer().when(this.toolbarMenu === id && this.toolbarIndex === index, el => el.bg(t.selected)).hover(el => el.bg(t.hover))
+        .children(options.map(([key, title], index) => h_flex().id(id + "-" + key).h(31).px(8).gap(7).items_center().rounded(7).cursor_pointer().when(this.toolbarMenu === id && this.toolbarIndex === index, el => el.bg(t.selected)).hover(el => el.bg(t.hover))
           .on_click((_event, cx) => { cx.stop_propagation(); pick(key, cx); })
           .child(div().size(13).flex_none().when(key === current, el => el.child(svg(chrome("check")).size(13).text_color(t.accent))))
           .child(div().flex_1().child(title))));

@@ -45,6 +45,23 @@ test("remaining and used are complementary, preserving zero and exhaustion", () 
   assert.deepEqual(claudeWindows({ five_hour: { utilization: null } }), []);
 });
 
+test("Claude per-model weekly windows come from limits[] and are marked scoped; plans without one report none", () => {
+  const limits = [
+    { kind: "session", percent: 3, resets_at: "2026-12-19T15:40:00+00:00", scope: null },
+    { kind: "weekly_all", percent: 15, resets_at: "2026-12-24T12:00:00+00:00", scope: null },
+    { kind: "weekly_scoped", percent: 2, percent_precise: 1.4, resets_at: "2026-12-24T12:00:00+00:00", scope: { model: { id: null, display_name: "Fable" }, surface: null }, scope_key: "fable" },
+    { kind: "weekly_scoped", percent: null, resets_at: null, scope: { model: { display_name: "Broken" } } },
+  ];
+  const max = claudeWindows({ five_hour: { utilization: 3, resets_at: "2026-12-19T15:40:00+00:00" }, seven_day: { utilization: 15, resets_at: "2026-12-24T12:00:00+00:00" }, limits });
+  assert.deepEqual(max.map(row => [row.id, row.label, row.used, row.minutes, Boolean(row.scoped)]), [
+    ["five_hour", "5h", 3, 300, false], ["seven_day", "7d", 15, 10080, false], ["weekly_scoped:fable", "Fable · 7d", 1.4, 10080, true],
+  ]);
+  assert.equal(max[2].resetAt, Date.parse("2026-12-24T12:00:00Z"));
+  const pro = claudeWindows({ five_hour: { utilization: 3 }, seven_day: { utilization: 15 }, limits: limits.slice(0, 2) });
+  assert.deepEqual(pro.map(row => row.id), ["five_hour", "seven_day"]);
+  assert.deepEqual(claudeWindows({ five_hour: { utilization: 3 }, limits: "unexpected" }).map(row => row.id), ["five_hour"]);
+});
+
 test("Codex uses every supplied bucket and its actual window duration, without identifiers", () => {
   const rows = codexWindows({ accountId: "private-account-fixture", rateLimits: { primary: { usedPercent: 99 } }, rateLimitsByLimitId: {
     codex: { limitId: "codex", primary: { usedPercent: 30, windowDurationMins: 300, resetsAt: 1800000000 }, secondary: { usedPercent: 10, windowDurationMins: 10080 } },

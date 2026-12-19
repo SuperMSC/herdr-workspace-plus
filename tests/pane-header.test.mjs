@@ -1,9 +1,10 @@
-import { uiFunction } from "./helpers/ui-function.mjs";
+import { uiFunction, namesFixture } from "./helpers/ui-function.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as library from "../mods/files-plus/library-model.js";
 import * as model from "../mods/files-plus/model.js";
+import * as paneActions from "../mods/files-plus/pane-actions-model.js";
 
 const FILE_TABS_KEY = "files-plus.file-tabs.v1";
 const source = readFileSync(new URL("../mods/files-plus/pane-header.js", import.meta.url), "utf8")
@@ -25,7 +26,7 @@ const nodes = node => !node || typeof node !== "object" ? [] : [node, ...node.ch
 const find = (tree, id) => nodes(tree).find(node => node.attrs.id === id);
 const texts = tree => nodes(tree).flatMap(node => node.childNodes.filter(child => typeof child === "string"));
 
-function harness({ pane = "file-pane", tree = null, termTab = "Claude", extraPanes = [], sheet = false, programBackground = null } = {}) {
+function harness({ pane = "file-pane", tree = null, termTab = "Claude", extraPanes = [], sheet = false, programBackground = null, extra = {} } = {}) {
   const row = { tab: "file-tab", pane: "file-pane", space: "s", root: "/Users/me/project", path: "src/deep/app.py", on: null, previewId: "p" };
   const state = { [FILE_TABS_KEY]: { tabs: { [row.tab]: row } } }, overlays = [], commands = [];
   const all = [
@@ -33,12 +34,12 @@ function harness({ pane = "file-pane", tree = null, termTab = "Claude", extraPan
     { pane: "term-pane", tab: "term-tab", terminal: "t1", title: "zsh", cwd: "/Users/me/project", branch: "main", program_background: programBackground, status: "working", program: { name: "Claude Code", agent: true, icon: null }, zoomed: false },
     ...extraPanes,
   ];
-  const deps = { ...library, ...model, FILE_TABS_KEY, DIRTY_KEY: "files-plus.dirty.v1", div: () => element(), svg: path => element("svg").path?.(path) ?? element("svg"), image: () => element("image"), h_flex: () => element(),
+  const deps = { ...library, ...model, ...paneActions, clipboardImageKind: async () => null, runPaneAction: async () => {}, FILE_TABS_KEY, DIRTY_KEY: "files-plus.dirty.v1", div: () => element(), svg: path => element("svg").path?.(path) ?? element("svg"), image: () => element("image"), h_flex: () => element(),
     fileIcon: path => element("icon").id(`icon-${path}`), iconButton: (id, _icon, label, callback) => element().id(id).tooltip(label).on_click(callback),
     panes: () => all, spaces: () => [{ id: "s", tabs: [{ id: "file-tab", name: "app.py" }, { id: "term-tab", name: termTab }] }],
     props: () => ({ pane, terminal: null, role: "pane-header", ...(sheet ? { sheet: true } : {}) }), run: (...args) => commands.push(args), theme: () => ({ blocked: "#f00", background: "#101010", border: "#222222", dim: "#777777" }), home: () => "/Users/me",
     shared: key => state[key], setShared: (key, value) => { state[key] = value; }, openOverlay: spec => overlays.push(spec),
-    settings: () => ({ zoom: 1 }), window: () => ({ platform: "macos" }), layout: () => tree };
+    settings: () => ({ zoom: 1 }), window: () => ({ platform: "macos" }), layout: () => tree, ...extra };
   globalThis.window = { viewport_size: () => ({ width: 1400, height: 900 }) };
   const api = uiFunction(...Object.keys(deps), source)(...Object.values(deps));
   const view = new api.PaneHeader(); view.init({ pane, ...(sheet ? { sheet: true } : {}) });
@@ -126,4 +127,63 @@ test("program ink picks dark text on light programs and leaves bad colors alone"
 test("a file preview on the sheet keeps its file header without a rule", () => {
   const tree = harness({ sheet: true }).view.render();
   assert(texts(tree).includes("app.py")); assert.equal(tree.attrs.border_b, undefined); assert.equal(tree.attrs.bg, "#101010");
+});
+
+test("a terminal header's pane menu checks the clipboard first and lists Paste shot only for an image", async () => {
+  for (const clipboard of ["png", null]) {
+    const tasks = [];
+    const f = harness({ pane: "term-pane", extraPanes: [{ pane: "other", tab: "term-tab", terminal: "t2", title: "zsh", cwd: "/tmp" }], extra: { clipboardImageKind: async () => clipboard } });
+    const cx = { ...f.cx, spawn: task => tasks.push(task()) };
+    const more = f.view.controls({}, f.view.me())[0];
+    assert.equal(more.attrs.id, "ph-m-term-pane");
+    more.events.on_click({}, cx);
+    more.events.on_click({}, cx); // A second click while the clipboard is checked opens nothing more.
+    await Promise.all(tasks);
+    assert.equal(f.overlays.length, 1);
+    const spec = f.overlays[0];
+    assert.equal(spec.kind, "popup"); assert.equal(spec.props.role, "pane-menu");
+    assert.deepEqual(spec.props.items.map(item => item.id), [...(clipboard ? ["paste-shot"] : []), "capture", "attach", "open-with", "equalize"]);
+    assert.equal(spec.height, paneActions.paneMenuHeight(spec.props.items));
+    assert.equal(spec.props.terminal, "t1"); assert.equal(spec.props.cwd, "/Users/me/project");
+  }
+});
+
+test("right-clicking a split file preview header offers only Equalize panes; a lone one opens nothing", () => {
+  const split = harness({ extraPanes: [{ pane: "file-2", tab: "file-tab", mod: "files-plus", terminal: null, title: "files-plus" }] });
+  split.view.render().events.on_mouse_down({}, split.cx);
+  assert.deepEqual(split.overlays[0].props.items.map(item => item.id), ["equalize"]);
+  assert.equal(split.view.controls({}, split.view.me()).some(node => node.attrs.id?.startsWith("ph-m-")), false);
+  const lone = harness();
+  lone.view.render().events.on_mouse_down({}, lone.cx);
+  assert.equal(lone.overlays.length, 0);
+});
+
+test("the owning header runs a fresh pane-menu request once and clears it", async () => {
+  const ran = [], f = harness({ pane: "term-pane", extra: { runPaneAction: async request => ran.push(request.action) } });
+  const timers = [], spawned = [], cx = { timer: { after: (_ms, callback) => timers.push(callback) }, spawn: task => spawned.push(task({})) };
+  f.state[paneActions.PANE_ACTION_KEY] = { token: "a", pane: "term-pane", terminal: "t1", action: "attach", at: Date.now() };
+  f.view.render(cx); f.view.render(cx);
+  assert.equal(timers.length, 1);
+  timers[0](cx); await Promise.all(spawned);
+  assert.deepEqual(ran, ["attach"]); assert.equal(f.state[paneActions.PANE_ACTION_KEY], null);
+  f.state[paneActions.PANE_ACTION_KEY] = { token: "b", pane: "other", terminal: "t2", action: "attach", at: Date.now() };
+  f.view.render(cx);
+  f.state[paneActions.PANE_ACTION_KEY] = { token: "c", pane: "term-pane", terminal: "t1", action: "attach", at: Date.now() - 60000 };
+  f.view.render(cx);
+  assert.equal(timers.length, 1);
+});
+
+test("Hide names aliases the header's folders and branch; a file name inside the project stays readable", () => {
+  const names = namesFixture(true, "/Users/me"), alias = names.createAliases(), extra = { hn: names.hn };
+  const terminal = harness({ pane: "term-pane", sheet: true, extra, extraPanes: [{ pane: "pane-feature", tab: "term-tab", terminal: "t3", title: "zsh", cwd: "/Users/me/client-acme", branch: "feat/acme-login" }] });
+  let tree = terminal.view.render();
+  assert(texts(tree).includes("Claude Code")); assert(texts(tree).includes(`~/${alias.name("project")} · main`), texts(tree).join("|"));
+  assert(!texts(tree).some(text => text.includes("~/project")));
+  const feature = harness({ pane: "pane-feature", sheet: true, extra, extraPanes: [{ pane: "pane-feature", tab: "term-tab", terminal: "t3", title: "zsh", cwd: "/Users/me/client-acme", branch: "feat/acme-login" }] });
+  tree = feature.view.render();
+  assert(texts(tree).includes(`~/${alias.name("client-acme")} · ${alias.branch("feat/acme-login")}`), texts(tree).join("|"));
+  assert(!texts(tree).join(" ").includes("acme"));
+  const file = harness({ pane: "file-pane", extra }); tree = file.view.render();
+  assert(texts(tree).includes("app.py")); assert(texts(tree).includes(`~/${alias.name("project")}/src/deep`), texts(tree).join("|"));
+  names.namesToggle(); assert(texts(file.view.render()).includes("~/project/src/deep"));
 });

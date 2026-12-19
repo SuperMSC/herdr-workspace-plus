@@ -145,6 +145,15 @@ Do not install hooks, add model calls, create transcript indexes, fetch remotes 
 
 Quota tooltips use one provider/mode heading, followed by one line per window. Omit duplicate window headings and internal Bar explanations; generic Codex pool names do not repeat the provider name, while named model pools stay visible.
 
+## Gallery 0.24 additions
+
+- Claude per-model weekly windows come only from `limits[]` (`kind: "weekly_scoped"`); mark them `scoped` and keep them out of the footer strip, its tooltip and lowest-window emphasis. Plans without one report none and that is not an error.
+- Resume interrupted agents in place only after verifying the same terminal, a new root process, an idle foreground shell and the recorded folder; otherwise fall back to a new tab and say why. Rebuild resume commands from allow-listed flags of the recorded argv, never prompts. Unattended auto-resume is opt-in, runs once per record and drops flags that lift approvals or the sandbox.
+- Replace writes compare-and-swap against the text read for the preview, whole files only, local roots only; keep undo in memory and verify each file before restoring.
+- Compare and File history stay read only, capture choices as commit IDs and reuse the existing diff limits.
+- Pane actions paste quoted local paths without Enter and restore the borrowed clipboard text. Equalize reads the split tree and refuses when panes changed.
+- Hide names aliases only at render time with a deterministic, collision-safe mapping identical in all four mods; actions always use real names and paths.
+
 ## Gallery 0.23 additions
 
 - Keep Agent inbox inside Recap. Use the existing unread marks and live terminal identities. Count waiting, errored and finished agents even when folded. Limit screen reads and keyboard navigation to expanded groups in the chosen scope. Create reply inputs outside render and bind drafts to terminal creation time as well as address.

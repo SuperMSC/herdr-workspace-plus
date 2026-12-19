@@ -37,31 +37,35 @@ export function menuItems(target, { preferences = false, showHidden = false } = 
       { id: "copyPath", label: "Copy Path", separator: local },
       { id: "copyRelative", label: "Copy Relative Path" },
       { id: "copyName", label: "Copy Name" },
-      { id: "queueReference", label: "Add reference to pending prompts…", separator: true },
+      { id: "queueReference", label: "Add reference to pending prompts", separator: true },
+      ...(xy !== "??" ? [{ id: "fileHistory", label: "File history" }] : []),
       ...(local && (xy === "??" || xy[1] !== " " || conflict) ? [{ id: "stage", label: conflict ? "Stage Resolution" : "Stage File", separator: true }] : []),
       ...(local && xy !== "??" && xy[0] !== " " ? [{ id: "unstage", label: "Unstage File", separator: true }] : []),
       { id: "refresh", label: "Refresh", separator: true },
     ];
   }
+  const openWith = Boolean(target.dir && target.path.startsWith("/") && (localActions(target) || (target.on && target.platform !== "windows")));
   return [
     ...(localActions(target) ? [
       { id: "open", label: "Open with Default App" },
       { id: "reveal", label: "Reveal in Finder" },
     ] : []),
-    { id: "copyPath", label: "Copy Path", separator: localActions(target) },
+    ...(openWith ? [{ id: "openWith", label: "Open with Editor" }] : []),
+    { id: "copyPath", label: "Copy Path", separator: localActions(target) || openWith },
     { id: "copyRelative", label: "Copy Relative Path" },
     { id: "copyName", label: "Copy Name" },
-    { id: "queueReference", label: "Add reference to pending prompts…", separator: true },
+    { id: "queueReference", label: "Add reference to pending prompts", separator: true },
+    ...(!target.dir && !target.isRoot ? [{ id: "fileHistory", label: "File history" }] : []),
     ...(target.on && target.path.startsWith("/") && target.platform !== "windows" ? [
-      { id: "upload", label: "Upload file…", separator: true },
-      ...(!target.dir ? [{ id: "download", label: "Download file…" }] : []),
+      { id: "upload", label: "Upload file", separator: true },
+      ...(!target.dir ? [{ id: "download", label: "Download file" }] : []),
     ] : []),
     ...(localActions(target) ? [
-      { id: "createFile", label: "New File…", separator: true },
-      { id: "createFolder", label: "New Folder…" },
+      { id: "createFile", label: "New File", separator: true },
+      { id: "createFolder", label: "New Folder" },
       ...(!target.isRoot ? [
-        { id: "rename", label: "Rename…", separator: true },
-        { id: "trash", label: "Move to Trash…", danger: true },
+        { id: "rename", label: "Rename", separator: true },
+        { id: "trash", label: "Move to Trash", danger: true },
       ] : []),
     ] : []),
     { id: "refresh", label: "Refresh", separator: true },
@@ -80,10 +84,29 @@ export function creationFolder(target) {
   return target.dir ? target.path : parentPath(target.path);
 }
 
+// Menu labels use 12.5px text (measured ≈ 6.1px per character; 6.4 leaves room for wide letters),
+// the key hint 10.5px text (≈ 5.4px).
+const LABEL_CHAR = 6.4, HINT_CHAR = 5.4, HINT = 34;
+/** Popup width that fits the longest label and the key hint, at most 320px. The file name heading never widens it.
+ *  The 16px scrollbar gutter is added only when the menu is taller than `maximumHeight` and scrolls. */
+export function menuWidth(target, options, maximumHeight = Infinity) {
+  const longest = Math.max(0, ...menuItems(target, options).map(item => [...String(item.label ?? "")].length));
+  const gutter = menuScrolls(target, options, maximumHeight) ? 16 : 0;
+  // Popup padding 10 + row padding 16; the hint has popup 10 + its own 16.
+  return Math.min(320, Math.max(Math.ceil(longest * LABEL_CHAR) + 26, Math.ceil(HINT * HINT_CHAR) + 26) + gutter);
+}
+/** Whether the menu's natural height exceeds `maximumHeight`, so its list scrolls. */
+export function menuScrolls(target, options, maximumHeight = Infinity) {
+  return menuHeight(target, options) > maximumHeight;
+}
+/** Popup width and height for `openOverlay`. */
+export function menuSize(target, options, maximumHeight = Infinity) {
+  return { width: menuWidth(target, options, maximumHeight), height: menuHeight(target, options, maximumHeight) };
+}
 export function menuHeight(target, options, maximum = Infinity) {
   const items = menuItems(target, options);
-  // Padding (8), title (22), hint (22), rows (30), separators (7).
-  return Math.min(52 + items.length * 30 + items.filter(item => item.separator).length * 7, maximum);
+  // Herdr's menu metrics: padding (10), title (24), hint (22), rows (31), separators (9).
+  return Math.min(56 + items.length * 31 + items.filter(item => item.separator).length * 9, maximum);
 }
 
 export function applyPathChange(path, change) {

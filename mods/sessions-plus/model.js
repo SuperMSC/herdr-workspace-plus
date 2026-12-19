@@ -1,5 +1,7 @@
 // Session identities, launch commands and shared operation coordination.
 import { contextLabel } from "./live-model.js";
+import { unwrapArgv } from "./revive-model.js";
+import { clip } from "./text-safe.js";
 export { LIVE_KEY, TERMINAL_SESSIONS_KEY, interruptedSessions } from "./live-model.js";
 export const NAMES = "sessions-plus.names";
 export const PENDING = "sessions-plus.pending";
@@ -12,7 +14,7 @@ export const PROVIDERS = { claude: "Claude Code", codex: "Codex", agy: "Antigrav
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const base = value => String(value ?? "").split(/[\\/]/).pop();
 export const sessionKey = row => JSON.stringify([row.provider, row.store, row.id]);
-export const cleanTitle = text => String(text ?? "").replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+export const cleanTitle = text => clip(String(text ?? "").replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim(), 120);
 const CODEX_VALUE_OPTIONS = new Set(["-c", "--config", "-p", "--profile", "-m", "--model", "-C", "--cd", "-s", "--sandbox", "-a", "--ask-for-approval", "--add-dir", "--enable", "--disable", "--remote"]);
 
 function codexSessionCommand(argv) {
@@ -25,17 +27,8 @@ function codexSessionCommand(argv) {
 }
 
 export function argvIdentity(terminal) {
-  let argv = terminal.foreground?.argv?.length ? terminal.foreground.argv : terminal.argv ?? [];
   // Herdr passes the agent's arguments separately through its login-shell wrapper.
-  if (["sh", "bash", "zsh", "fish"].includes(base(argv[0])) && /-.*c$/.test(argv[1] ?? "") &&
-      ["\"$@\"; exec \"$0\" -li", "\"$@\"; exec \"$0\" -i", "command $argv[2..]; exec $argv[1] -li", "command $argv[2..]; exec $argv[1] -i"].includes(argv[2])) argv = argv.slice(4);
-  const env = {};
-  if (base(argv[0]) === "env") {
-    argv = argv.slice(1);
-    while (/^[A-Z_][A-Z_0-9]*=/.test(argv[0] ?? "")) {
-      const at = argv[0].indexOf("="); env[argv[0].slice(0, at)] = argv[0].slice(at + 1); argv = argv.slice(1);
-    }
-  }
+  const { argv, env } = unwrapArgv(terminal.foreground?.argv?.length ? terminal.foreground.argv : terminal.argv ?? []);
   const provider = base(argv[0]);
   if (!Object.hasOwn(PROVIDERS, provider)) return null;
   const index = provider === "codex" ? codexSessionCommand(argv) : argv.indexOf(provider === "agy" ? "--conversation" : "--resume", 1);
@@ -87,7 +80,8 @@ export function filterRows(rows, { cwd, remote = false, all = false, provider = 
 }
 
 // Heights include vertical padding. The note has two 14px lines.
-export const ACTION_MENU = { padding: 6, gap: 4, title: 26, row: 32, note: 28 };
+// Herdr's own menu metrics (padding 5, 31px rows), shared by the Sessions and agent menus.
+export const ACTION_MENU = { padding: 5, gap: 0, title: 24, row: 31, note: 28 };
 
 export function actionsHeight(count, note) {
   const itemHeight = count * (ACTION_MENU.row + ACTION_MENU.gap);
@@ -99,17 +93,19 @@ export function canFork(row) {
     typeof row.store === "string" && row.store.startsWith("/") && row.key === sessionKey(row));
 }
 
-export function resumeArgv(row, executable, { fork = false } = {}) {
+// `flags`: launch flags already filtered by resumeFlags(); they never select a session.
+export function resumeArgv(row, executable, { fork = false, flags = [] } = {}) {
   if (!Object.hasOwn(PROVIDERS, row.provider) || !UUID.test(row.id) || !row.cwd?.startsWith("/") || !row.store?.startsWith("/") || !executable?.startsWith("/")) throw new Error("Invalid session metadata.");
   if (fork && row.provider === "agy") throw new Error("Antigravity does not support forking sessions.");
-  if (row.provider === "agy") return [executable, "--conversation", row.id];
+  if (!Array.isArray(flags) || !flags.every(flag => typeof flag === "string")) throw new Error("Invalid launch flags.");
+  if (row.provider === "agy") return [executable, ...flags, "--conversation", row.id];
   const env = row.provider === "codex" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR";
-  const args = row.provider === "codex" ? [fork ? "fork" : "resume", row.id] : ["--resume", row.id, ...(fork ? ["--fork-session"] : [])];
+  const args = row.provider === "codex" ? [fork ? "fork" : "resume", ...flags, row.id] : [...flags, "--resume", row.id, ...(fork ? ["--fork-session"] : [])];
   return ["/usr/bin/env", `${env}=${row.store}`, executable, ...args];
 }
 
-export function launchCommand(row, executable, spaces, { fork = false } = {}) {
-  const argv = resumeArgv(row, executable, { fork }), name = cleanTitle(row.title) || PROVIDERS[row.provider];
+export function launchCommand(row, executable, spaces, { fork = false, flags = [] } = {}) {
+  const argv = resumeArgv(row, executable, { fork, flags }), name = cleanTitle(row.title) || PROVIDERS[row.provider];
   const title = fork ? cleanTitle("Fork: " + name) : name;
   const space = spaces.find(s => !s.machine && s.folder === row.cwd);
   return space ? ["tab.new", { space: space.id, name: title, folder: row.cwd, argv }] : ["space.new", { folder: row.cwd, tab: title, argv }];

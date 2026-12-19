@@ -5,6 +5,7 @@ import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
 import { agents, terminals, exec, hc, readTextFile, shared, setShared, theme, closeOverlay, openOverlay } from "herdr";
 import { createGitReader } from "./git-reader.js";
 import { REVIEW_KEY, MESSAGE_LIMIT, reviewState, saveReview, reviewFileKey, reviewMessage, commentLabel, reviewTargets, validateReviewTarget, validateReviewCoreTarget, reviewSendAcknowledged } from "./review-model.js";
+import { hn } from "./names.js";
 
 export default class Review {
   init(p, cx) {
@@ -136,7 +137,7 @@ export default class Review {
         .when(Boolean(state.messageStale), el => el.child(action("review-keep-edited", "Keep edited message", (_event, cx) => { this.save({ ...this.state(), messageStale: false }); cx.notify(); }, locked || this.busy)))
         .child(action("review-regenerate", "Regenerate", (_event, cx) => this.regenerate(cx), locked || this.busy)))
       .when(Boolean(state.messageStale), el => el.child(div().flex_none().text_color(t.blocked).child("Comments changed. Your edited message is kept; regenerate it or explicitly keep it before sending.")))
-      .child(div().flex_none().truncate().text_color(t.dim).tooltip(this.context.root).child(this.context.root))
+      .child(div().flex_none().truncate().text_color(t.dim).tooltip(hn.path(this.context.root)).child(hn.path(this.context.root)))
       .child(dialogScroll(v_flex().max_h(160), div().id("review-comments").max_h(160).children(comments.map(comment => h_flex().id(`review-note-${comment.id}`).gap(6).py(4).items_center()
         .child(v_flex().flex_1().min_w(0).gap(2).child(div().truncate().child(commentLabel(comment)))
           .child(div().truncate().text_color(t.muted).child(comment.text))

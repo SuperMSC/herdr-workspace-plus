@@ -62,11 +62,11 @@ export default class AgentMenu {
     const t = theme(), current = this.current();
     const marked = Boolean(current && shared(UNREAD_KEY)?.[current.key]);
     const canPreview = this.identity?.id && this.identity.store && Number.isFinite(this.identity.at) && Date.now() - this.identity.at <= LIVE_MAX_AGE;
-    const option = (action, label, enabled, hint) => div().id("agent-option-" + action).h(30).px(8).rounded(4)
+    const option = (action, label, enabled, hint) => div().id("agent-option-" + action).h(31).px(8).rounded(7)
       .flex().items_center().text_color(enabled ? t.foreground : t.dim)
       .when(Boolean(enabled), el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.choose(action)))
       .when(!enabled, el => el.tooltip(hint)).child(label);
-    return v_flex().size_full().p(5).gap(2).bg(t.popover).text_size(TYPE.md).track_focus(this.handle)
+    return v_flex().size_full().p(5).bg(t.popover).text_size(TYPE.md).track_focus(this.handle)
       .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); closeOverlay(this.p.overlay); } })
       .child(option("preview", "Last Answer", canPreview, "Requires a verified local Claude or Codex session."))
       .child(option(marked ? "read" : "unread", marked ? "Mark read" : "Mark unread",

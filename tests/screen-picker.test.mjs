@@ -77,7 +77,7 @@ test("truncated reads expose complete lines only and identity failure prevents t
 async function fixture(t,{screen=source,replace=false}={}) {
   const root=await fs.mkdtemp('/private/tmp/herdr-screen-fixture-');t.after(()=>fs.rm(root,{recursive:true,force:true}));
   const bin=path.join(root,'bin'),mod=path.join(root,'mods/sessions-plus'),config=path.join(root,'fixture.json'),calls=path.join(root,'calls.jsonl');await fs.mkdir(bin);await fs.mkdir(mod,{recursive:true});
-  for(const name of ['screen-picker-model.js','screen-picker-client.js','screen-picker-helper.mjs','package.json'])await fs.copyFile(new URL('../mods/sessions-plus/'+name,import.meta.url),path.join(mod,name));
+  for(const name of ['screen-picker-model.js','screen-picker-client.js','screen-picker-helper.mjs','text-safe.js','package.json'])await fs.copyFile(new URL('../mods/sessions-plus/'+name,import.meta.url),path.join(mod,name));
   await fs.writeFile(config,JSON.stringify({terminal:terminal(),screen,replace,read:false}));
   const script=`#!${process.execPath}\nimport fs from 'node:fs';\nconst args=process.argv.slice(2),file=${JSON.stringify(config)},data=JSON.parse(fs.readFileSync(file,'utf8'));fs.appendFileSync(${JSON.stringify(calls)},JSON.stringify(args)+'\\n');if(args[0]==='get')console.log(JSON.stringify(data.replace&&data.read?{...data.terminal,created_ms:999}:data.terminal));else if(args[0]==='read'){data.read=true;fs.writeFileSync(file,JSON.stringify(data));process.stdout.write(data.screen);}else process.exit(9);\n`;
   await fs.writeFile(path.join(bin,'hc'),script,{mode:0o700});

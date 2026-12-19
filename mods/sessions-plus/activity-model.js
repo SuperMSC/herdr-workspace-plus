@@ -1,9 +1,10 @@
 // UI-safe metadata and captured identities. No transcript reads or image decoding on the UI thread.
 import { UUID, PROVIDERS, sessionKey } from "./model.js";
+import { clip } from "./text-safe.js";
 export const ACTIVITY_LIMITS = { pageBytes: 4 * 1024 * 1024, pages: 20, events: 20, images: 12, imageBytes: 2 * 1024 * 1024, pageImages: 8 * 1024 * 1024, dimension: 4096, pixels: 12000000, cacheBytes: 32 * 1024 * 1024, cacheFiles: 96, age: 86400000 };
 export function activityTarget(row) {
   if (!row || row.remote || !Object.hasOwn(PROVIDERS, row.provider) || typeof row.store !== "string" || !row.store.startsWith("/") || /[\x00-\x1f\x7f]/.test(row.store) || !UUID.test(row.id || "") || row.key !== sessionKey(row)) throw new Error("Choose an identified local history session. Provider, store and session ID must match exactly.");
-  return { provider: row.provider, store: row.store, id: row.id, key: row.key, title: String(row.title || "Session").slice(0, 200) };
+  return { provider: row.provider, store: row.store, id: row.id, key: row.key, title: clip(row.title || "Session", 200) };
 }
 export const activityTime = value => {
   const number = typeof value === "number" ? value : typeof value === "string" ? Date.parse(value) : NaN;
@@ -21,5 +22,5 @@ export function activityPage(value, target, mode) {
   return value;
 }
 export function activityReference(target, event) {
-  return `Recorded session evidence · ${target.provider} ${target.id}\n${event.timestamp ? new Date(event.timestamp).toISOString() : "Timestamp unavailable"}\n${event.title}\nRecorded excerpt (up to 2,400 characters):\n\n${event.text}\n${event.files.length ? "Recorded tool target(s), not proof of a successful edit:\n" + event.files.join("\n") : ""}`.slice(0, 11000);
+  return clip(`Recorded session evidence · ${target.provider} ${target.id}\n${event.timestamp ? new Date(event.timestamp).toISOString() : "Timestamp unavailable"}\n${event.title}\nRecorded excerpt (up to 2,400 characters):\n\n${event.text}\n${event.files.length ? "Recorded tool target(s), not proof of a successful edit:\n" + event.files.join("\n") : ""}`, 11000);
 }

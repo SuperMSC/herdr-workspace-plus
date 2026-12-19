@@ -65,6 +65,12 @@ export function commitFiles(text, stats, commit) {
   return files;
 }
 
+/**
+ * A folder row's fold key. Compare groups that share a section (a stash's tracked and untracked
+ * parts are both "history") carry their group, so folding `src` in one leaves the other open.
+ */
+export const folderKey = (file, path) => `${file?.section || ""}${file?.group != null ? `#${file.group}` : ""}:${path}`;
+
 export function fileTree(files, collapsed = new Set()) {
   const result = [], root = { directories: new Map(), files: [] };
   for (const file of files) {
@@ -78,7 +84,7 @@ export function fileTree(files, collapsed = new Set()) {
   }
   const visit = (node, depth) => {
     for (const directory of [...node.directories.values()].sort((a, b) => a.name.localeCompare(b.name))) {
-      const key = `${files[0]?.section || ""}:${directory.path}`;
+      const key = folderKey(files[0], directory.path);
       result.push({ directory: true, name: directory.name, path: directory.path, key, depth, collapsed: collapsed.has(key) });
       if (!collapsed.has(key)) visit(directory, depth + 1);
     }
@@ -143,14 +149,19 @@ export function lineMarks(before, after) {
   const max = Math.min(before.length, after.length);
   let start = 0;
   while (start < max && before[start] === after[start]) start++;
+  // Never mark half of a surrogate pair: a shared high surrogate belongs to the changed character.
+  if (start > 0 && highSurrogate(before, start - 1)) start--;
   let end = 0;
   while (end < max - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+  if (end > 0 && lowSurrogate(before, before.length - end)) end--;
   // Whitespace alone in common says nothing; marking the whole line would say nothing either.
   if (!before.slice(0, start).trim() && !before.slice(before.length - end).trim()) return null;
   return [[start, before.length - end], [start, after.length - end]];
 }
 
 const indentOf = text => text.length - text.trimStart().length;
+const highSurrogate = (text, index) => (text.charCodeAt(index) & 0xfc00) === 0xd800;
+const lowSurrogate = (text, index) => (text.charCodeAt(index) & 0xfc00) === 0xdc00;
 
 /**
  * Split rows ready to draw: tabs expanded, each hunk's common indentation removed

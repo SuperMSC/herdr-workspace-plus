@@ -1,16 +1,18 @@
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Popover } from "gpui-base";
-import { appHome, home, checking, exec, shared, setShared, focused, spaces, agents, terminals, panes, machines, theme, run, window, keys, nextCommand, openOverlay, layout } from "herdr";
+import { appHome, home, checking, exec, notify, shared, setShared, focused, spaces, agents, terminals, panes, machines, theme, run, window, keys, nextCommand, openOverlay, layout } from "herdr";
 import { VisitHistory, UNREAD_KEY, reconcileUnread, markedAgents } from "./workspace-model.js";
+import { INBOX_SETTLED, settledAgent } from "./inbox-model.js";
 import { requestClose } from "./close-guard.js";
 import StatusBar from "./statusbar.js";
 import Resources from "./resources.js";
 import Ports from "./ports.js";
 import { argvIdentity, liveKey, NAMES } from "./model.js";
 import { privacyEnabled } from "./privacy.js";
+import { hn, namesHidden, namesToggle } from "./names.js";
 import { LIVE_KEY, LIVE_LIMITS, updateLive } from "./live-model.js";
-import { trackClosed, RECENT_KEY, TERMINAL_SESSIONS_KEY, AUTO_TITLES_KEY, AUTO_TITLES_ENABLED, AUTO_TITLE_INTERVAL, workspaceTerminals, localLayoutReady, updateTerminalSessions, planAutoTitles } from "./live-model.js";
+import { trackClosed, RECENT_KEY, TERMINAL_SESSIONS_KEY, AUTO_TITLES_KEY, AUTO_TITLES_ENABLED, AUTO_TITLE_INTERVAL, workspaceTerminals, localLayoutReady, updateTerminalSessions, planAutoTitles, writtenAlias, interruptedSessions, AUTO_RESUME_ENABLED, AUTO_RESUME_KEY, autoResumeState, autoResumeCandidates, markTried } from "./live-model.js";
 import { reconcileZen, ZEN_INTERVAL } from "./zen-model.js";
 
 function liveCandidates(items, stores) {
@@ -122,14 +124,16 @@ export default class Footer {
           if ([...this.tracked.keys()].some(key => !ids.has(key))) this.live.tick(cx);
         }
         this.wasActive = active;
+        this.autoResume(cx);
         reconcileZen({ checking, layout, shared, setShared, run });
         const marks = shared(UNREAD_KEY);
         if (marks && Object.keys(marks).length) {
           const next = reconcileUnread(marks, agents(), terminals(), machines());
           if (JSON.stringify(marks) !== JSON.stringify(next)) setShared(UNREAD_KEY, next);
         }
-        const titles = shared(AUTO_TITLES_KEY), screenshot = privacyEnabled();
-        if (titles && Object.values(titles).some(entry => entry && (screenshot ? !entry.user : entry.hidden)) && localLayoutReady(machines())) {
+        const titles = shared(AUTO_TITLES_KEY), screenshot = privacyEnabled(), hiding = namesHidden();
+        // Screenshot mode clears owned titles; Hide names swaps them for aliases. Both restore on their own.
+        if (titles && Object.values(titles).some(entry => entry && (screenshot ? !entry.user : entry.hidden || !entry.user && Boolean(entry.alias) !== hiding)) && localLayoutReady(machines())) {
           this.updateTitles(titles, spaces(), [], screenshot);
         }
       });
@@ -139,6 +143,8 @@ export default class Footer {
         const command = await nextCommand();
         if (this.disposed) return;
         if (command === "launcher") this.launcher();
+        if (command === "open-with") this.openWith();
+        if (command === "hide-names") namesToggle();
         if (["close-tab", "close-pane", "quit"].includes(command)) requestClose(command);
         if (command === "back" || command === "forward") {
           this.navigate(this.visits?.entries[this.visits.index + (command === "back" ? -1 : 1)]);
@@ -147,7 +153,37 @@ export default class Footer {
     });
   }
 
+  /** Opt-in: once per interruption, type the resume command into each eligible replacement shell. */
+  autoResume(cx) {
+    // Only the footer copy wired by main.js resumes; check it first so other hosts never touch the shared settings.
+    if (!this.resumeHere || this.autoBusy || shared(AUTO_RESUME_ENABLED) !== true || !localLayoutReady(machines())) return;
+    const entries = interruptedSessions(shared(TERMINAL_SESSIONS_KEY)), seen = this.autoSeen ??= new Map();
+    if (!entries.length) { seen.clear(); return; }
+    const now = Date.now(), state = autoResumeState(shared(AUTO_RESUME_KEY), now);
+    const { ready } = autoResumeCandidates(entries, state, { terminals: terminals(), agents: agents(), seen, now });
+    if (!ready.length) return;
+    // Record the attempt first: a failure stays in Interrupted for a manual resume and is never retried here.
+    setShared(AUTO_RESUME_KEY, markTried(state, ready, now));
+    this.autoBusy = true;
+    this.resumeHere(ready, cx, (_all, error, _cx, opened = 0, notice = "") => {
+      this.autoBusy = false;
+      const failed = ready.length - opened, plural = count => count === 1 ? "session" : "sessions";
+      notify({
+        title: opened ? `Auto-resumed ${opened} interrupted ${plural(opened)}` : `Auto-resume could not resume ${failed} ${plural(failed)}`,
+        body: [opened ? "Typed into the shells that replaced them in their own panes." : "", failed ? `${failed} remain under Sessions → Interrupted. ${error}` : "", privacyEnabled() ? "" : notice].filter(Boolean).join(" "),
+        level: failed ? "warning" : "success", timeout: 10000,
+      });
+    });
+  }
+
   launcher() { openOverlay({ mod: "sessions-plus", kind: "dialog", width: 760, height: 620, props: { role: "launcher", node: this.p.node } }); }
+  /** Open with (Files Plus) for the focused pane's folder, else the shown space's folder. */
+  openWith() {
+    const focus = focused(), space = spaces().find(item => item.id === focus?.space) ?? spaces().find(item => item.active);
+    const folder = focus?.cwd || space?.folder;
+    if (!folder) return;
+    openOverlay({ mod: "files-plus", kind: "dialog", width: 380, height: 460, props: { role: "open-with", folder, on: space?.machine ?? null, space: space?.id ?? null } });
+  }
   close() { this.disposed = true; this.live.close(); this.resources?.close?.(); this.ports?.close?.(); }
 
   updateWorkspaces(items, probed, uncertain) {
@@ -184,7 +220,7 @@ export default class Footer {
     this.titleTimes ??= new Map(Object.keys(titles).map(id => [id, now]));
     for (const [id, at] of this.titleTimes) if (now - at >= AUTO_TITLE_INTERVAL) this.titleTimes.delete(id);
     const plan = planAutoTitles(titles, { terminals, spaces: visibleSpaces, names: shared(NAMES), ready: true,
-      screenshot, enabled: shared(AUTO_TITLES_ENABLED) !== false, renamedAt: this.titleTimes, now });
+      screenshot, enabled: shared(AUTO_TITLES_ENABLED) !== false, renamedAt: this.titleTimes, now, alias: namesHidden() ? hn.title : null });
     for (const action of plan.actions) {
       try { run("tab.rename", action); this.titleTimes.set(action.id, now); }
       catch {
@@ -221,9 +257,11 @@ export default class Footer {
     const history = this.visits ??= new VisitHistory();
     const workspace = spaces(), allPanes = panes();
     history.observe(focused(), allPanes, workspace);
-    const labels = new Map();
-    for (const space of workspace) for (const tab of space.tabs || []) labels.set(tab.id, space.name + " / " + tab.name);
-    const names = new Map(allPanes.map(p => [p.pane, p.name || p.title || p.pane]));
+    const labels = new Map(), owned = hn.on() ? shared(AUTO_TITLES_KEY) : null;
+    // An alias auto titles wrote into the tab is already what Hide names shows.
+    const label = (text, tab, ...plain) => owned && writtenAlias(owned, tab) === text ? text : hn.label(text, ...plain);
+    for (const space of workspace) for (const tab of space.tabs || []) labels.set(tab.id, hn.name(space.name) + " / " + label(tab.name, tab.id));
+    const names = new Map(allPanes.map(p => [p.pane, label(p.name || p.title || p.pane, p.tab, p.program?.name)]));
     const title = entry => labels.get(entry.tab) + " · " + names.get(entry.pane);
     const arrow = (id, text, entry) => div().id("visit-" + id).w(20).h(24).text_size(TYPE.lg)
       .flex().items_center().justify_center().rounded(4).text_color(entry ? t.foreground : t.dim)
@@ -234,15 +272,16 @@ export default class Footer {
     const trigger = h_flex().items_center()
       .child(arrow("Back", "‹", history.entries[history.index - 1]))
       .child(arrow("Forward", "›", history.entries[history.index + 1]));
-    const menu = v_flex().w(320).max_h(360).min_h(0).p(6).rounded(7).bg(t.popover).border_1().border_color(t.border)
-      .text_size(TYPE.md).text_color(t.foreground).overflow_y_scrollbar().pr(14);
+    const count = this.recentOpen ? new Set(history.entries.map(entry => entry.pane)).size : 0;
+    const menu = v_flex().w(320).max_h(360).min_h(0).p(5).rounded(8).bg(t.popover).border_1().border_color(t.border)
+      .text_size(TYPE.md).text_color(t.foreground).overflow_y_scrollbar().when(12 + count * 31 > 360, el => el.pr(16));
     if (this.recentOpen) {
       const seen = new Set();
       for (let i = history.entries.length - 1; i >= 0; i--) {
         const entry = history.entries[i];
         if (seen.has(entry.pane) || entry.pane === history.entries[history.index]?.pane) continue;
         seen.add(entry.pane);
-        menu.child(div().id("visit-entry-" + i).h(30).flex_none().px(8).py(6).rounded(5).truncate()
+        menu.child(div().id("visit-entry-" + i).h(31).flex_none().px(8).flex().items_center().rounded(7).truncate()
           .tooltip(title(entry)).cursor_pointer().hover(el => el.bg(t.hover))
           .on_click((_e, cx) => { this.navigate(entry); cx.notify(); }).child(title(entry)));
       }
@@ -257,7 +296,8 @@ export default class Footer {
     const t = theme(), space = spaces().find(item => item.active), list = agents();
     const all = terminals(), live = new Map(all.map(item => [item.address, item]));
     const seen = new Set();
-    let blocked = 0, done = 0;
+    let blocked = 0, done = 0, settled = 0;
+    const marks = shared(INBOX_SETTLED);
     for (const item of markedAgents(list, all, shared(UNREAD_KEY))) {
       if (!item.address || seen.has(item.address)) continue;
       const state = live.get(item.address)?.state;
@@ -265,6 +305,7 @@ export default class Footer {
       seen.add(item.address);
       if (item.status === "blocked" || item.status === "error") blocked++;
       if (item.status === "done") done++;
+      if (marks && settledAgent(marks, item, live.get(item.address)?.created_ms)) settled++;
     }
     const label = (id, icon, text) => h_flex().id(id).h(24).line_height("16px").gap(6).items_center().flex_none()
       .child(svg(`mods/workspace-chrome/${icon}.svg`).size(13))
@@ -286,16 +327,16 @@ export default class Footer {
       ? Popover.new("workspace-agents-popover").open(Boolean(this.agentsMenuOpen)).anchor("bottom_left")
           .on_open_change((open, cx) => { this.agentsMenuOpen = open; cx?.notify?.(); })
           .trigger(agentsTrigger)
-          .content(v_flex().id("workspace-agents-menu").w(196).p(5).gap(2).rounded(8).border_1().border_color(t.border).bg(t.popover || t.surface).text_size(TYPE.md).text_color(t.foreground)
-            .child(h_flex().id("workspace-agents-menu-inbox").h(30).px(8).gap(8).items_center().rounded(5).cursor_pointer().hover(el => el.bg(t.hover))
+          .content(v_flex().id("workspace-agents-menu").w(196).p(5).rounded(8).border_1().border_color(t.border).bg(t.popover || t.surface).text_size(TYPE.md).text_color(t.foreground)
+            .child(h_flex().id("workspace-agents-menu-inbox").h(31).px(8).gap(8).items_center().rounded(7).cursor_pointer().hover(el => el.bg(t.hover))
               .on_click((_e, cx) => { this.agentsMenuOpen = false; cx?.notify?.(); this.showRecap(true); })
               .child(div().flex_1().child("Agent inbox"))
-              .child(div().text_size(TYPE.xs).text_color(blocked ? t.blocked : t.dim).child(String(blocked + done))))
-            .child(h_flex().id("workspace-agents-menu-recap").h(30).px(8).gap(8).items_center().rounded(5).cursor_pointer().hover(el => el.bg(t.hover))
+              .child(div().text_size(TYPE.xs).text_color(blocked ? t.blocked : t.dim).tooltip(settled ? `${settled} settled not counted` : "Waiting, errored and completed agents").child(String(blocked + done - settled))))
+            .child(h_flex().id("workspace-agents-menu-recap").h(31).px(8).gap(8).items_center().rounded(7).cursor_pointer().hover(el => el.bg(t.hover))
               .on_click((_e, cx) => { this.agentsMenuOpen = false; cx?.notify?.(); this.showRecap(); })
               .child(div().flex_1().child("Recap"))
               .when(blocked > 0, el => el.child(div().text_size(TYPE.xs).text_color(t.blocked).child(`${blocked} needs you`))))
-            .child(h_flex().id("workspace-agents-menu-agents").h(30).px(8).gap(8).items_center().rounded(5).cursor_pointer().hover(el => el.bg(t.hover))
+            .child(h_flex().id("workspace-agents-menu-agents").h(31).px(8).gap(8).items_center().rounded(7).cursor_pointer().hover(el => el.bg(t.hover))
               .on_click((_e, cx) => { this.agentsMenuOpen = false; cx?.notify?.(); this.showAgents(); })
               .child(div().flex_1().child("Agents"))
               .child(div().text_size(TYPE.xs).text_color(t.dim).child(String(list.length)))))
@@ -307,8 +348,8 @@ export default class Footer {
       .bg(t.chrome).when(!sheet, el => el.border_t(1).border_color(t.border)).text_size(TYPE.sm).line_height("16px").text_color(t.muted)
       .child(h_flex().id("workspace-status-context").h(24).line_height("16px").gap(16).items_center().flex_none()
         .when(hasPopover && Boolean(space?.tabs?.length), el => el.child(this.navigation(t)))
-        .when(!sheet, el => el.child(label("workspace-device", space?.machine ? "server" : "monitor", space?.machine ?? "This computer")))
-        .when(Boolean(space?.branch), el => el.child(label("workspace-branch", "branch", space.branch)))
+        .when(!sheet, el => el.child(label("workspace-device", space?.machine ? "server" : "monitor", space?.machine ? hn.machine(space.machine) : "This computer")))
+        .when(Boolean(space?.branch), el => el.child(label("workspace-branch", "branch", hn.branch(space.branch))))
         .child(agentsControl))
       .child(div().id("workspace-quota-inline").flex_1().min_w(0).h_full().flex().items_center().child(this.status.render()))
       .when(Boolean(this.ports), el => el.child(div().id("workspace-ports").h(24).line_height("16px").flex_none().flex().items_center().child(this.ports.render())))

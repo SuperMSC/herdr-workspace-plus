@@ -1,4 +1,5 @@
 // Bounded GitHub snapshots and validated PR write actions. This module never starts a program or changes a repository.
+import { clip } from "./text-safe.js";
 export const GITHUB_LIMITS = { prs: 40, checks: 150, threads: 50, json: 1200000, body: 12000, log: 64000 };
 export const GITHUB_CONFIRM_MS = 3000;
 export const GITHUB_CONFIRM_MIN_MS = 400;
@@ -95,12 +96,12 @@ export function githubSummary(repo, detail, stale = false) {
   const { pr, counts, threads } = detail;
   const lines = [`PR ${repo.nameWithOwner}#${pr.number}: ${pr.title}`, pr.url, `Head: ${pr.headRefOid}`, `${pr.headRefName} → ${pr.baseRefName} · ${pr.isDraft ? "Draft" : pr.state} · ${pr.reviewDecision || "No review decision"}`,
     `Checks: ${counts.passed} passed, ${counts.failed} failed, ${counts.pending} pending, ${counts.skipped} skipped, ${counts.cancelled} cancelled, ${counts.unknown} unknown.`, ...(stale ? ["This is a retained stale snapshot; verify current GitHub state before acting."] : []), ""];
-  if (pr.body) lines.push("Description excerpt:", pr.body.slice(0, 1600), "");
+  if (pr.body) lines.push("Description excerpt:", clip(pr.body, 1600), "");
   const failures = detail.checks.filter(check => check.status === "failed").slice(0, 20);
-  if (failures.length) lines.push("Failed checks:", ...failures.map(check => `- ${check.name.slice(0, 150)}: ${check.state}${check.url ? ` · ${check.url}` : ""}`), "");
-  if (threads.length) lines.push("Unresolved thread excerpts:", ...threads.slice(0, 8).map(thread => `- ${thread.path.slice(0, 150)}${thread.line ? `:${thread.line}` : ""}: ${thread.body.slice(0, 250)}`));
+  if (failures.length) lines.push("Failed checks:", ...failures.map(check => `- ${clip(check.name, 150)}: ${check.state}${check.url ? ` · ${check.url}` : ""}`), "");
+  if (threads.length) lines.push("Unresolved thread excerpts:", ...threads.slice(0, 8).map(thread => `- ${clip(thread.path, 150)}${thread.line ? `:${thread.line}` : ""}: ${clip(thread.body, 250)}`));
   if (detail.threadsLimited || detail.checksLimited) lines.push("The snapshot is bounded; more checks or review threads may exist.");
-  return lines.join("\n").slice(0, 11000);
+  return clip(lines.join("\n"), 11000);
 }
 export function githubSetupState(error, { program = "gh", on = null } = {}) {
   const message = String(error?.message || error || "");
@@ -146,7 +147,7 @@ export function githubError(error, program = "gh", on = null) {
   if (setup) return `${setup.title}. ${setup.hint}`;
   const message = String(error?.message || error || "GitHub read failed.");
   if (/timed? out|timeout/i.test(message)) return "GitHub read timed out. Previous data was retained; use Refresh to try again.";
-  return message.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ").slice(0, 500);
+  return clip(message.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " "), 500);
 }
 export function parseCommentId(value, url = null) {
   if (typeof value === "string" && /^[1-9]\d{0,29}$/.test(value)) return value;
@@ -162,7 +163,7 @@ export function githubActionError(error, program = "gh", timeoutMessage = null, 
   if (setup) return `${setup.title}. ${setup.hint}`;
   const message = String(error?.message || error || "");
   if (/timed? out|timeout/i.test(message)) return timeoutMessage || (program === "git" ? "Timed out running the local Git operation." : GITHUB_UNKNOWN_OUTCOME);
-  return message.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ").trim().slice(0, 1000) || (timeoutMessage || (program === "git" ? "Local Git operation failed." : GITHUB_UNKNOWN_OUTCOME));
+  return clip(message.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ").trim(), 1000) || (timeoutMessage || (program === "git" ? "Local Git operation failed." : GITHUB_UNKNOWN_OUTCOME));
 }
 export function githubSha(value, label = "PR head SHA") {
   if (!sha(value)) throw new Error(`A valid ${label} is required.`);

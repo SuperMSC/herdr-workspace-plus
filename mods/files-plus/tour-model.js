@@ -1,5 +1,6 @@
 // Pure model, validation, diff parsing, prompt builders, and LRU cache logic for Tourist.
 // Zero Node.js dependencies so both GPUI views and the Node helper can share it.
+import { clip } from "./text-safe.js";
 
 export const TOUR_LIMITS = {
   diffBytes: 200 * 1024,
@@ -60,7 +61,7 @@ export function normalizeScope(scope = {}) {
   if (!isPlainObject(scope)) throw new Error("Invalid tour scope.");
   const kind = scope.kind || "branch";
   if (!TOUR_SCOPES.includes(kind)) throw new Error(`Unsupported tour scope "${kind}".`);
-  const cleanText = (value, max = 300) => typeof value === "string" && !/[\x00-\x1f\x7f]/.test(value) ? value.slice(0, max) : "";
+  const cleanText = (value, max = 300) => typeof value === "string" && !/[\x00-\x1f\x7f]/.test(value) ? clip(value, max) : "";
   const out = { kind };
   if (scope.baseRef) out.baseRef = cleanText(scope.baseRef, 200);
   if (scope.commitSha) {
@@ -252,7 +253,7 @@ export function extractJsonPayload(raw) {
       return JSON.parse(trimmed.slice(firstBrace, lastBrace + 1));
     } catch { /* fall through */ }
   }
-  const head = trimmed.slice(0, 160).replace(/\s+/g, " ");
+  const head = clip(trimmed, 160).replace(/\s+/g, " ");
   throw new Error(`AI CLI did not return valid JSON for the tour plan. Output began: ${head}${trimmed.length > 160 ? "…" : ""}`);
 }
 
@@ -284,7 +285,7 @@ export function unwrapClaudeEnvelope(stdout) {
   let envelope;
   try { envelope = JSON.parse(String(stdout ?? "").trim()); } catch { return stdout; }
   if (!isPlainObject(envelope) || envelope.type !== "result") return stdout;
-  if (envelope.is_error) throw new Error(`claude reported an error: ${String(envelope.result || envelope.subtype || "unknown").slice(0, 300)}`);
+  if (envelope.is_error) throw new Error(`claude reported an error: ${clip(envelope.result || envelope.subtype || "unknown", 300)}`);
   if (isPlainObject(envelope.structured_output)) return JSON.stringify(envelope.structured_output);
   return typeof envelope.result === "string" ? envelope.result : stdout;
 }
@@ -427,7 +428,7 @@ export function buildAskPrompt({ tourTitle = "", stop, diffSnippet = [], questio
   if (!isPlainObject(stop) || typeof question !== "string" || !question.trim()) {
     throw new Error("A selected stop and a non-empty question are required.");
   }
-  const cleanQuestion = question.trim().slice(0, TOUR_LIMITS.questionChars);
+  const cleanQuestion = clip(question.trim(), TOUR_LIMITS.questionChars);
   return [
     "You are answering a focused follow-up question about one stop in a guided code tour.",
     `Tour: ${tourTitle || "Code Tour"}`,
@@ -445,5 +446,5 @@ export function buildAskPrompt({ tourTitle = "", stop, diffSnippet = [], questio
 export function tourError(error) {
   const message = String(error?.message || error || "Code Tour failed.");
   if (error?.code === "ENOENT") return "Required CLI was not found on this machine.";
-  return message.replace(/\r?\n/g, " ").trim().slice(0, 600);
+  return clip(message.replace(/\r?\n/g, " ").trim(), 600);
 }

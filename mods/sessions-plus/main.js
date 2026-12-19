@@ -1,10 +1,11 @@
 import { TYPE } from "./type-scale.js";
 import { privacyGuard } from "./privacy.js";
+import { hn } from "./names.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
-import { closeOverlay, appHome, checking, exec, spaces, panes, terminals, agents, machines, focused, theme, run, props, window, settings, shared, setShared, openOverlay, layout } from "herdr";
-import { NAMES, PENDING, OPERATIONS, CHANGE_KEY, OPERATION_TTL, LIVE_KEY, FORK_REQUEST, TERMINAL_SESSIONS_KEY, interruptedSessions, canFork, operationPending, PROVIDERS, ORIGINS, historyGroup, historyTime, sessionRows, filterRows, launchCommand, liveIdentity, sessionKey, actionsHeight } from "./model.js";
-import { RECENT_KEY, recentEntries, currentInterruption, interruptionTitle, localLayoutReady, sameSession } from "./live-model.js";
+import { closeOverlay, appHome, checking, exec, hc, spaces, panes, terminals, agents, machines, focused, theme, run, props, window, settings, shared, setShared, openOverlay, layout } from "herdr";
+import { NAMES, PENDING, OPERATIONS, CHANGE_KEY, OPERATION_TTL, LIVE_KEY, FORK_REQUEST, TERMINAL_SESSIONS_KEY, interruptedSessions, canFork, operationPending, PROVIDERS, ORIGINS, historyGroup, historyTime, sessionRows, filterRows, launchCommand, resumeArgv, liveIdentity, sessionKey, actionsHeight } from "./model.js";
+import { RECENT_KEY, recentEntries, currentInterruption, interruptionTitle, localLayoutReady, sameSession, hereTarget, resumeFlags, shellLine, promptState } from "./live-model.js";
 import Rename from "./rename.js";
 import Quota from "./quota.js";
 import Toolbar from "./toolbar.js";
@@ -57,6 +58,8 @@ export default class SessionsPlus extends View {
         this.role.resumeInterrupted = (entry, cx, finished) => this.resumeInterrupted([entry], cx, { finished });
         this.role.zenLayout = () => zenFooter(layout()) ? shared("layout") : null;
       }
+      // The footer runs the opt-in auto-resume: in place only, in the background, never a new tab.
+      if (this.p.role === "footer") this.role.resumeHere = (entries, cx, finished) => this.resumeInterrupted(entries, cx, { here: true, auto: true, background: true, finished });
       this.role.init(this.p, cx); return;
     }
     this.history = []; this.warnings = []; this.error = ""; this.query = ""; this.provider = "all"; this.source = "all";
@@ -157,7 +160,7 @@ export default class SessionsPlus extends View {
     } });
   }
 
-  prepareLaunch(row, cx, { fork = false, recovery = null, background = false } = {}) {
+  prepareLaunch(row, cx, { fork = false, recovery = null, background = false, here = false, auto = false } = {}) {
     if (recovery) {
       if (!this.currentRecovery(recovery) || !localLayoutReady(machines())) {
         this.error = "The interrupted session or local layout is unavailable."; cx.notify(); return;
@@ -178,10 +181,31 @@ export default class SessionsPlus extends View {
     const stamp = `${now}-${Math.random()}`;
     setShared(OPERATIONS, { ...(shared(OPERATIONS) ?? {}), [row.key]: { stamp, expires: now + OPERATION_TTL, action: fork ? "fork" : "resume" } });
     this.busy.add(row.key); setShared(PENDING, { ...pending, [row.key]: now }); this.error = ""; cx.notify();
-    return { row, fork, recovery, background, now, stamp };
+    return { row, fork, recovery, background, here: Boolean(recovery && here), auto, now, stamp };
   }
 
-  async launchSession({ row, fork, recovery, background, now, stamp }, cx) {
+  // Types the resume command into the replacement shell of the interrupted record's own pane.
+  // `hc send` holds while someone is typing there; unattended, the screen must also show an empty
+  // prompt right before sending, so the command never lands after a half-typed line.
+  async typeHere(spot, target, executable, recovery, auto) {
+    const { flags, dropped } = resumeFlags(target.provider, recovery.flags, { auto });
+    const line = shellLine(resumeArgv(target, executable, { flags }), spot.shell);
+    if (auto) {
+      const screen = await hc(["read", "--json", "--lines", "0", spot.terminal.address]);
+      let body = null;
+      try { body = screen?.code === 0 && screen.stdout?.trim() ? JSON.parse(screen.stdout) : null; } catch { body = null; }
+      if (promptState(body?.text) !== "empty") throw new Error("Its original pane does not show an empty shell prompt, so nothing was typed.");
+    }
+    const again = hereTarget(recovery, { terminals: terminals(), agents: agents() });
+    if (again.pid !== spot.pid || again.shell !== spot.shell) throw new Error(again.reason || "Its original pane changed.");
+    const reply = await hc(["send", "--json", spot.terminal.address, line]);
+    let body = null;
+    try { body = reply?.stdout?.trim() ? JSON.parse(reply.stdout) : null; } catch { body = null; }
+    if (!reply || reply.code !== 0 || body?.error || body?.ok === false) throw new Error(String(body?.error || "Typing the resume command was not confirmed. Check the pane before retrying."));
+    return dropped;
+  }
+
+  async launchSession({ row, fork, recovery, background, here, auto, now, stamp }, cx) {
     let launched = false;
     try {
       const stores = fork || recovery ? { ...this.p.stores, [row.provider]: row.store } : undefined;
@@ -196,10 +220,19 @@ export default class SessionsPlus extends View {
         if (running) throw new Error("This session is already running.");
       }
       const active = !fork && !recovery && this.rows().find(r => r.key === row.key && r.live);
+      const target = { ...result.row, title: shared(NAMES)?.[row.key] || (recovery ? result.row.title : row.title) };
+      const spot = here ? hereTarget(recovery, { terminals: terminals(), agents: agents() }) : null;
       if (active) run("agent.focus", { terminal: active.address });
+      else if (spot?.terminal) {
+        const dropped = await this.typeHere(spot, target, result.command, recovery, auto);
+        if (dropped.length) (this.notices ??= []).push(`${hn.title(target.title) || PROVIDERS[target.provider]}: resumed without ${dropped.filter(flag => flag.startsWith("-")).join(", ")}. Use Here to keep them.`);
+        if (!background) run("pane.focus", { terminal: spot.terminal.address });
+        launched = true;
+      } else if (auto) throw new Error(spot?.reason || "Its original pane is unavailable.");
       else {
-        const target = { ...result.row, title: shared(NAMES)?.[row.key] || (recovery ? result.row.title : row.title) }, localSpaces = spaces();
-        let [command, args] = launchCommand(target, result.command, localSpaces, { fork });
+        if (spot) (this.notices ??= []).push(`${hn.title(target.title) || PROVIDERS[target.provider]}: ${spot.reason} Opened a new tab instead.`);
+        const localSpaces = spaces(), flags = recovery ? resumeFlags(target.provider, recovery.flags).flags : [];
+        let [command, args] = launchCommand(target, result.command, localSpaces, { fork, flags });
         const preferred = recovery && localSpaces.find(space => space.machine == null && !space.id.includes("/") && space.id === recovery.space);
         if (preferred) {
           command = "tab.new";
@@ -220,10 +253,10 @@ export default class SessionsPlus extends View {
     return launched;
   }
 
-  resumeInterrupted(entries, cx, { background = false, finished } = {}) {
+  resumeInterrupted(entries, cx, { background = false, here = false, auto = false, finished } = {}) {
     if (this.restoring || !entries.length) return;
     this.busy ??= new Set();
-    this.restoring = true; cx.notify();
+    this.restoring = true; this.notices = []; cx.notify();
     const captured = entries.map(entry => ({ ...entry })), errors = [];
     cx.spawn(async cx => {
       let opened = 0;
@@ -231,7 +264,7 @@ export default class SessionsPlus extends View {
         for (const recovery of captured) {
           if (this.closed) break;
           const row = { ...recovery, key: sessionKey(recovery) };
-          const launch = this.prepareLaunch(row, cx, { recovery, background });
+          const launch = this.prepareLaunch(row, cx, { recovery, background, here, auto });
           if (launch && await this.launchSession(launch, cx)) opened++;
           else errors.push(this.error);
         }
@@ -239,7 +272,8 @@ export default class SessionsPlus extends View {
         this.restoring = false;
         if (!this.closed) {
           this.error = errors.length ? opened ? `${opened} resume requests sent. ${errors[0]}` : errors[0] : "";
-          finished?.(opened === captured.length, this.error, cx);
+          this.notice = this.notices.join(" ");
+          finished?.(opened === captured.length, this.error, cx, opened, this.notice);
           if (!this.closed) cx.notify();
         }
       }
@@ -400,7 +434,7 @@ export default class SessionsPlus extends View {
       .when(Boolean(current.provider), el => el.child(providerIcon(current.provider, 15)))
       .tooltip(current.label).accessibility_label(current.label)
       .child(div().flex_1().min_w(0).truncate().child(current.label)).child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child("▾"));
-    const content = v_flex().id(`${id}-menu`).w(190).p(5).gap(2).rounded(8).border_1().border_color(t.border).bg(t.surface)
+    const content = v_flex().id(`${id}-menu`).w(190).p(5).rounded(8).border_1().border_color(t.border).bg(t.popover || t.surface)
       .text_size(TYPE.md).text_color(t.foreground)
       .on_key_down((event, cx) => {
         const key = String(event.key ?? "").toLowerCase();
@@ -410,8 +444,8 @@ export default class SessionsPlus extends View {
           cx.notify();
         } else if (key === "enter") select(options[this.filterIndex] ?? current, cx);
       })
-      .children(options.map((option, index) => h_flex().id(`${id}-option-${option.value}`).h(31).px(8).gap(7).items_center().rounded(5)
-        .bg(open && this.filterIndex === index ? t.selected : t.surface).cursor_pointer().hover(el => el.bg(t.hover))
+      .children(options.map((option, index) => h_flex().id(`${id}-option-${option.value}`).h(31).px(8).gap(7).items_center().rounded(7)
+        .when(open && this.filterIndex === index, el => el.bg(t.selected)).cursor_pointer().hover(el => el.bg(t.hover))
         .on_click((_event, cx) => select(option, cx))
         .child(div().w(14).text_color(t.accent).child(option.value === value ? "✓" : ""))
         .when(Boolean(option.provider), el => el.child(providerIcon(option.provider, 16)))
@@ -451,10 +485,11 @@ export default class SessionsPlus extends View {
       if (current.cwd !== menuContext.cwd || (current.on ?? null) !== (menuContext.on ?? null)) { this.error = "The project changed. Reopen Workspace tools for its current folder."; cx.notify(); return; }
       item.action(cx); cx.notify();
     };
-    const rowHeight = 28, gap = 2, padding = 5, border = 1;
+    // Herdr's menu metrics: 31px rows, padding 5, no gap between rows.
+    const rowHeight = 31, padding = 5, border = 1;
     const viewport = globalThis.window?.viewport_size?.()?.height ?? Infinity, zoom = Number(settings().zoom) || 1;
-    const menuHeight = Math.min(340, viewport / zoom * 0.85, 2 * (padding + border) + items.length * rowHeight + (items.length - 1) * gap);
-    return v_flex().id("sessions-tools-menu").w(220).h(menuHeight).min_h(0).overflow_y_scrollbar().p(padding).gap(gap).rounded(6).border_1().border_color(t.border).bg(t.popover || t.surface).text_color(t.foreground).text_size(TYPE.md).pr(16)
+    const natural = 2 * (padding + border) + items.length * rowHeight, menuHeight = Math.min(340, viewport / zoom * 0.85, natural);
+    return v_flex().id("sessions-tools-menu").w(220).h(menuHeight).min_h(0).overflow_y_scrollbar().p(padding).rounded(8).border_1().border_color(t.border).bg(t.popover || t.surface).text_color(t.foreground).text_size(TYPE.md).when(natural > menuHeight, el => el.pr(16))
       .on_key_down((event, cx) => {
         const key = String(event.key || "").toLowerCase();
         if (["down", "arrowdown", "up", "arrowup"].includes(key)) {
@@ -463,7 +498,7 @@ export default class SessionsPlus extends View {
         else return;
         cx.stop_propagation(); cx.notify();
       })
-      .children(items.map((item, index) => h_flex().id(item.id).h(rowHeight).flex_none().px(7).gap(8).items_center().rounded(4).cursor_pointer()
+      .children(items.map((item, index) => h_flex().id(item.id).h(rowHeight).flex_none().px(8).gap(8).items_center().rounded(7).cursor_pointer()
         .when(this.panelMenu === "sessions-more-actions" && this.toolIndex === index, el => el.bg(t.selected))
         .hover(el => el.bg(t.hover)).tooltip(item.title).accessibility_label(item.title)
         .on_click((_event, cx) => { cx.stop_propagation(); choose(item, cx); })
@@ -473,19 +508,22 @@ export default class SessionsPlus extends View {
   interruptedStrip(entries, t) {
     const rowHeight = 25, gap = 3;
     const listHeight = Math.min(136, entries.length * rowHeight + Math.max(0, entries.length - 1) * gap);
-    const button = (id, label, action) => div().id(id).px(6).py(3).flex_none().rounded(4).text_size(TYPE.xs)
-      .text_color(this.restoring ? t.dim : t.foreground)
+    const button = (id, label, action, hint) => div().id(id).px(6).py(3).flex_none().rounded(4).text_size(TYPE.xs)
+      .text_color(this.restoring ? t.dim : t.foreground).when(Boolean(hint), el => el.tooltip(hint))
       .when(!this.restoring, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click((_event, cx) => action(cx))).child(label);
     const names = shared(NAMES);
+    const hereHint = "Resume here · Type the resume command, with the original launch flags, into the shell that replaced the agent in its own pane. Opens a new tab if that pane is not an idle shell in the recorded folder.";
     return v_flex().id("sessions-interrupted").flex_none().mx(8).mb(6).p(6).gap(4).rounded(6).bg(t.raised)
       .child(h_flex().min_w(0).gap(4).items_center()
         .child(div().flex_1().truncate().font_medium().text_size(TYPE.sm).child(`Interrupted · ${entries.length}`))
-        .child(button("sessions-interrupted-resume-all", "Resume all", cx => this.resumeInterrupted(entries, cx, { background: true })))
+        .child(button("sessions-interrupted-here-all", "All here", cx => this.resumeInterrupted(entries, cx, { background: true, here: true }), "Resume all in their original panes; others open new tabs."))
+        .child(button("sessions-interrupted-resume-all", "Resume all", cx => this.resumeInterrupted(entries, cx, { background: true }), "Resume all in new tabs."))
         .child(button("sessions-interrupted-dismiss", "Dismiss", cx => this.dismissInterrupted(entries, cx))))
       .child(v_flex().id("sessions-interrupted-list").h(listHeight).flex_none().gap(gap).overflow_y_scrollbar()
         .children(entries.map(entry => h_flex().id("sessions-interrupted-" + entry.key).h(rowHeight).flex_none().min_w(0).gap(5).items_center()
-          .child(div().flex_1().truncate().text_size(TYPE.sm).text_color(t.muted).tooltip(entry.cwd).child(interruptionTitle(entry, names)))
-          .child(button("sessions-interrupted-resume-" + entry.key, "Resume", cx => this.resumeInterrupted([entry], cx))))));
+          .child(div().flex_1().truncate().text_size(TYPE.sm).text_color(t.muted).tooltip(hn.path(entry.cwd)).child(hn.title(interruptionTitle(entry, names))))
+          .child(button("sessions-interrupted-here-" + entry.key, "Here", cx => this.resumeInterrupted([entry], cx, { here: true }), hereHint))
+          .child(button("sessions-interrupted-resume-" + entry.key, "Resume", cx => this.resumeInterrupted([entry], cx), "Resume in a new tab.")))));
   }
 
   renderSessions(cx) {
@@ -498,7 +536,7 @@ export default class SessionsPlus extends View {
     const matching = transcript?.hits.size ? new Set(textMatches) : null;
     const rows = matching ? inScope.flatMap(row => matching.has(row) ? [row] : transcript.hits.has(row.key) ? [{ ...row, inTranscript: true }] : []) : textMatches;
     const smallButton = (id, label, callback) => div().id(id).px(6).py(3).rounded(4).cursor_pointer().text_color(t.muted).hover(el => el.bg(t.hover)).on_click(callback).child(label);
-    const folder = context.cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || context.cwd || "No folder";
+    const folder = hn.name(context.cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop()) || context.cwd || "No folder", contextPath = hn.path(context.cwd);
     const filters = v_flex().id("sessions-filter-content").w(220).p(8).gap(6).rounded(6).border_1().border_color(t.border).bg(t.popover || t.surface).text_color(t.foreground).text_size(TYPE.md)
       .child(div().px(1).text_size(TYPE.sm).text_color(t.muted).child("Agent"))
       .child(this.filterDropdown("sessions-provider", this.provider, [
@@ -521,14 +559,15 @@ export default class SessionsPlus extends View {
       const trailing = pending ? "Opening…" : row.live ? status : time;
       const usage = row.context;
       const subtitle = (PROVIDERS[row.provider] ?? "Agent") + " · " + (row.live ? "Live session" : ORIGINS[row.origin || "unknown"]) + (row.remote ? " · Remote" : "");
-      const full = [row.title, subtitle, history, row.cwd, row.live ? "Switch to running session" : "Resume session"].filter(Boolean).join("\n");
+      const title = hn.title(row.title), cwd = hn.path(row.cwd);
+      const full = [title, subtitle, history, cwd, row.live ? "Switch to running session" : "Resume session"].filter(Boolean).join("\n");
       return v_flex().id("session-" + row.key).px(7).py(detailed ? 5 : 3).gap(2).min_w(0).rounded(4)
         .when(!detailed, el => el.h(30)).bg(row.focused ? t.selected : "#00000000").tooltip(full)
         .hover(el => el.bg(t.hover)).cursor_pointer().on_click((_e, cx) => this.open(row, cx))
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.actionsRow(row); })
         .child(h_flex().h(20).gap(6).items_center().min_w(0)
           .child(providerIcon(row.provider, 15))
-          .child(div().id("session-title-" + row.key).flex_1().min_w(0).truncate().text_size(TYPE.md).child(row.title))
+          .child(div().id("session-title-" + row.key).flex_1().min_w(0).truncate().text_size(TYPE.md).child(title))
           .when(Boolean(row.inTranscript), el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.muted).child("in transcript")))
           .when(Boolean(usage), el => el.child(div().id("session-context-" + row.key).flex_none().text_size(TYPE.xs)
             .text_color(usage.level === "strong" ? t.blocked : usage.level === "warn" ? t.ansi3 : t.muted).tooltip(usage.tooltip).child(usage.label)))
@@ -539,15 +578,15 @@ export default class SessionsPlus extends View {
               .on_click((_event, cx) => { cx.stop_propagation(); this.actionsRow(row); })
               .child(svg("mods/sessions-plus/more.svg").size(14)))))
         .when(detailed, el => el.child(div().id("session-detail-" + row.key).pl(21).pr(30).min_w(0).truncate().text_size(TYPE.xs).text_color(t.muted).child(subtitle)))
-        .when(detailed && this.all && Boolean(row.cwd), el => el.child(div().pl(21).pr(30).min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(row.cwd)));
+        .when(detailed && this.all && Boolean(row.cwd), el => el.child(div().pl(21).pr(30).min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(cwd)));
     };
     return v_flex().id("sessions-plus").size_full().min_h(0).min_w(0).bg(this.p?.bare === true ? t.background : t.chrome || t.surface).text_color(t.foreground).text_size(TYPE.md)
       .when(!this.all, el => el.child(v_flex().id("sessions-context").px(10).pt(6).pb(4).gap(1).flex_none()
         .child(h_flex().h(18).line_height("18px").gap(6).items_center().min_w(0)
           .child(svg("mods/workspace-chrome/folder.svg").size(14).flex_none().text_color(t.muted))
-          .child(div().flex_1().min_w(0).truncate().font_medium().tooltip(context.cwd).child(folder))
-          .when(Boolean(context.on), el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child("@" + context.on))))
-        .when(detailed && Boolean(context.cwd), el => el.child(div().pl(20).min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(context.cwd).child(context.cwd)))))
+          .child(div().flex_1().min_w(0).truncate().font_medium().tooltip(contextPath).child(folder))
+          .when(Boolean(context.on), el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child("@" + hn.machine(context.on)))))
+        .when(detailed && Boolean(context.cwd), el => el.child(div().pl(20).min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(contextPath).child(contextPath)))))
       .child(h_flex().id("sessions-toolbar").h(32).px(8).gap(4).items_center().min_w(0).flex_none()
         .child(this.filterDropdown("sessions-scope", this.all ? "all" : "current", [
           { value: "current", label: "This folder" }, { value: "all", label: "All folders" },
@@ -574,6 +613,8 @@ export default class SessionsPlus extends View {
         .when(!rows.length, el => el.child(div().p(12).text_color(t.muted).child(this.loading ? "Reading local session history…" : context.remote && !this.all ? "Choose All folders for local history and remote live sessions." : "No sessions here. Try All folders or another search.")))
         .when(rows.length > this.visible, el => el.child(smallButton("sessions-more", "Show more", (_e, cx) => { this.visible += 60; cx.notify(); }))))
       .when(Boolean(this.error), el => el.child(div().p(9).max_h(70).overflow_y_scrollbar().text_size(TYPE.sm).text_color(t.ansi1).pr(16).child(this.error)))
+      .when(Boolean(this.notice), el => el.child(div().id("sessions-resume-notice").p(9).max_h(70).overflow_y_scrollbar().text_size(TYPE.sm).text_color(t.muted).pr(16)
+        .cursor_pointer().tooltip("Click to dismiss").on_click((_event, cx) => { this.notice = ""; cx.notify(); }).child(this.notice)))
       .when(Boolean(transcript?.partial), el => el.child(div().px(9).text_size(TYPE.xs).text_color(t.muted).child("Transcript search was partial.")))
       .when(this.warnings.length > 0 || this.limited, el => el.child(div().p(9).max_h(55).overflow_y_scrollbar().text_size(TYPE.xs).text_color(t.muted).pr(16).child([...this.warnings, ...(this.limited ? ["Showing recent history; scan limit reached."] : [])].join(" "))))
       .when(!rows.length, el => el.child(div().id("sessions-empty-hint").px(9).py(5).flex_none().text_size(TYPE.xs).text_color(t.dim).child(window()?.platform === "macos" ? "Local history · Right-click for session actions" : "Live sessions · Local history requires macOS")));
@@ -591,7 +632,7 @@ export default class SessionsPlus extends View {
           .tooltip(this.trashLoading ? "Refreshing Trash…" : this.trashError ? "Retry refreshing Trash" : "Refresh Trash").accessibility_label("Refresh Trash")))
       .child(v_flex().id("sessions-trash-list").flex_1().min_h(0).px(8).gap(5).overflow_y_scrollbar().pr(16)
         .children(this.trashEntries.map(row => v_flex().id(`session-trash-${row.token}`).px(9).py(8).gap(5).rounded(7).bg(t.raised)
-          .child(div().truncate().child(shared(NAMES)?.[row.key] || row.title || row.id))
+          .child(div().truncate().child(shared(NAMES)?.[row.key] || row.title ? hn.title(shared(NAMES)?.[row.key] || row.title) : row.id))
           .child(h_flex().gap(5).items_center()
             .child(providerIcon(row.provider, 17))
             .child(div().flex_1().text_size(TYPE.sm).text_color(t.muted).child(`${PROVIDERS[row.provider] ?? row.provider} · ${new Date(row.trashedAt).toLocaleString()}`))
