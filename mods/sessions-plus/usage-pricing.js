@@ -39,12 +39,12 @@ export const PRICES = {
     // https://developers.openai.com/api/docs/models/gpt-6.3-astra
     "gpt-6.3-astra": openai(8, 0.4, 40, 10, { threshold: 272000, input: 16, cacheRead: 0.8, output: 60, write5m: 20, write1h: 40 }, 20),
     "gpt-6.2-astra": openai(8, 0.4, 40, 10, { threshold: 272000, input: 16, cacheRead: 0.8, output: 60, write5m: 20, write1h: 20 }),
-    "gpt-6.2-sol": openai(2, 0.1, 10, 2.5, { threshold: 272000, input: 4, cacheRead: 0.2, output: 15, write5m: 5, write1h: 5 }, 5),
+    "gpt-6.2-sol": openai(2, 0.1, 10, 2.5, { threshold: 272000, input: 4, cacheRead: 0.2, output: 15, write5m: 5, write1h: 10 }, 5),
     "gpt-6.1-sol": openai(2, 0.1, 10, 2.5, { threshold: 272000, input: 4, cacheRead: 0.2, output: 15, write5m: 5, write1h: 5 }),
-    "gpt-6.1-terra": openai(1, 0.05, 5, 1.25, null, 2.5),
+    "gpt-6.1-terra": openai(1, 0.05, 5, 1.25, { threshold: 272000, input: 2, cacheRead: 0.1, output: 7.5, write5m: 2.5, write1h: 5 }, 2.5),
     "gpt-6-astra": openai(10, 1, 50, 12.5, { threshold: 272000, input: 20, cacheRead: 2, output: 75, write5m: 25, write1h: 25 }),
     "gpt-6-sol": openai(2, 0.2, 10, 2.5, { threshold: 272000, input: 4, cacheRead: 0.4, output: 15, write5m: 5, write1h: 5 }),
-    "gpt-6-luna": openai(0.1, 0.01, 0.5, 0.125, { threshold: 272000, input: 0.2, cacheRead: 0.02, output: 0.75, write5m: 0.25, write1h: 0.25 }, 0.25),
+    "gpt-6-luna": openai(0.1, 0.01, 0.5, 0.125, { threshold: 272000, input: 0.2, cacheRead: 0.02, output: 0.75, write5m: 0.25, write1h: 0.5 }, 0.25),
     "gpt-5.3-codex": openai(1.75, 0.175, 14, 2.1875),
   },
 };

@@ -55,12 +55,19 @@ test("prices match the longest model prefix and price cache writes, fast mode an
   assert.equal(eventCost("codex", { ...astra, r: 172001 }), (100000 * 16 + 172001 * 0.8 + 10000 * 60) / 1e6);
   assert.equal(eventCost("codex", { ...astra, f: 1 }), eventCost("codex", astra) * 2);
   assert.equal(priceFor("codex", "codex-auto-review"), null);
-  // Short-context rates from OpenAI's prompt-caching table: input, output, cached input, 30-minute and 12-hour writes.
-  for (const [model, input, output, cacheRead, write5m, write1h] of [["gpt-6.3-astra", 8, 40, 0.4, 10, 20],
-    ["gpt-6.2-sol", 2, 10, 0.1, 2.5, 5], ["gpt-6.1-terra", 1, 5, 0.05, 1.25, 2.5], ["gpt-6-luna", 0.1, 0.5, 0.01, 0.125, 0.25]]) {
-    const { key, long, ...rate } = priceFor("codex", model);
-    assert.deepEqual(rate, { input, output, cacheRead, write5m, write1h }, model);
+  // OpenAI's prompt-caching table, short then long context: input, output, cached input, 30-minute and 12-hour writes.
+  const card = (input, output, cacheRead, write5m, write1h) => ({ input, output, cacheRead, write5m, write1h });
+  for (const [model, short, long] of [
+    ["gpt-6.3-astra", card(8, 40, 0.4, 10, 20), card(16, 60, 0.8, 20, 40)],
+    ["gpt-6.2-sol", card(2, 10, 0.1, 2.5, 5), card(4, 15, 0.2, 5, 10)],
+    ["gpt-6.1-terra", card(1, 5, 0.05, 1.25, 2.5), card(2, 7.5, 0.1, 2.5, 5)],
+    ["gpt-6-luna", card(0.1, 0.5, 0.01, 0.125, 0.25), card(0.2, 0.75, 0.02, 0.25, 0.5)]]) {
+    const { key, long: longRate, ...rate } = priceFor("codex", model);
+    assert.deepEqual(rate, short, model);
+    assert.deepEqual(longRate, { threshold: 272000, ...long }, model + " long");
   }
+  // A gpt-6.1-terra prompt over 272K tokens is billed at the long rates for the whole request.
+  assert.equal(eventCost("codex", { m: "gpt-6.1-terra", i: 300000, o: 10000 }), (300000 * 2 + 10000 * 7.5) / 1e6);
   assert.equal(normalizeModel("anthropic.claude-haiku-4-5@20251001"), "claude-haiku-4-5");
   // Opus 5.5: 1M uncached in, 1M out, 1M cache read, 1M 5-minute and 1M 1-hour writes.
   assert.equal(eventCost("claude", { m: "claude-opus-5-5", i: 1e6, o: 1e6, r: 1e6, w5: 1e6, w1: 1e6 }), 4 + 20 + 0.2 + 5 + 8);
