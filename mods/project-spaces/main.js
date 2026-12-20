@@ -643,12 +643,17 @@ export default class ProjectSpaces extends View {
     const radius = find(layout(), "workspace-sidebar-surface")?.radius;
     if (this.unifiedView) {
       this.ci = shared("files-plus.sidebar-ci.v1");
-      const gap = Number(layoutOptions().pane_gaps) || 0;
+      // Follow the layout's selected Pane gaps set, so the frame matches the panes beside it
+      // whatever the choice is called and whatever corners the layout gives its panels.
+      const chosen = layout()?.options?.pane_gaps?.set?.[layoutOptions().pane_gaps];
+      const size = value => Number.isFinite(value) && value >= 0 ? value : null;
+      const gap = size(chosen?.sheet?.gap) ?? size(chosen?.main?.content?.pane?.gap) ?? 0;
+      const corner = size(chosen?.panel?.corners?.radii?.[0]) ?? size(chosen?.main?.content?.pane?.corners?.radii?.[0]) ?? 12;
       const content = this.unifiedView.render({ framed: gap > 0, groups, fullGroups: groups, state: st, density, query: this.queryText, filter: this.projectFilter, collapsed, snapshots, home: this.home, popupTooltipState: this.tooltipState() }, this, cx);
       // Inset only the list, leaving the traffic lights and footer in place.
       if (gap) return v_flex().id("workspace-project-frame").size_full().min_w(0).min_h(0).bg(t.chrome)
         .px(collapsed ? Math.min(4, gap) : gap)
-        .child(content.bg(t.background).rounded(12).border_1().border_color(t.border).overflow_hidden());
+        .child(content.bg(t.background).rounded(corner).border_1().border_color(t.border).overflow_hidden());
       return Number.isFinite(radius) ? content.rounded_t(radius).overflow_hidden() : content;
     }
     const filteredGroups = filterProjectGroups(groups, { query: this.queryText, filter: this.projectFilter });

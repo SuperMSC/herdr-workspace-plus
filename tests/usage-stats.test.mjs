@@ -55,6 +55,12 @@ test("prices match the longest model prefix and price cache writes, fast mode an
   assert.equal(eventCost("codex", { ...astra, r: 172001 }), (100000 * 16 + 172001 * 0.8 + 10000 * 60) / 1e6);
   assert.equal(eventCost("codex", { ...astra, f: 1 }), eventCost("codex", astra) * 2);
   assert.equal(priceFor("codex", "codex-auto-review"), null);
+  // Short-context rates from OpenAI's prompt-caching table: input, output, cached input, 30-minute and 12-hour writes.
+  for (const [model, input, output, cacheRead, write5m, write1h] of [["gpt-6.3-astra", 8, 40, 0.4, 10, 20],
+    ["gpt-6.2-sol", 2, 10, 0.1, 2.5, 5], ["gpt-6.1-terra", 1, 5, 0.05, 1.25, 2.5], ["gpt-6-luna", 0.1, 0.5, 0.01, 0.125, 0.25]]) {
+    const { key, long, ...rate } = priceFor("codex", model);
+    assert.deepEqual(rate, { input, output, cacheRead, write5m, write1h }, model);
+  }
   assert.equal(normalizeModel("anthropic.claude-haiku-4-5@20251001"), "claude-haiku-4-5");
   // Opus 5.5: 1M uncached in, 1M out, 1M cache read, 1M 5-minute and 1M 1-hour writes.
   assert.equal(eventCost("claude", { m: "claude-opus-5-5", i: 1e6, o: 1e6, r: 1e6, w5: 1e6, w1: 1e6 }), 4 + 20 + 0.2 + 5 + 8);
@@ -497,8 +503,12 @@ test("Codex estimates one account total at a blended sample rate without assigni
   assert.equal(week.account.tokens, 8100000);
   assert.equal(week.tokens.total, 200000);
   assert.equal(week.unpricedTokens, 100000);
-  assert(Math.abs(week.cost - 8.1 * 4.2) < 1e-9);
+  // 150K priced tokens cannot stand for 8.1M account tokens, so the week uses the 30-day rate.
+  assert.equal(week.account.rateRange, "30d");
+  assert.equal(week.account.rateSample, 200000);
+  assert(Math.abs(week.cost - 8.1 * 3.1) < 1e-9);
   assert(Math.abs(month.cost - 18.2 * 3.1) < 1e-9);
+  assert.equal(month.account.rateRange, "30d");
   assert.deepEqual(week.models, local.ranges["7d"].providers.codex.models);
   const earlier = summarize([{ provider: "codex", store: "/store/codex", events: codex.events.slice(-1), meta: codex }], { now: NOW });
   const fallback = withAccountUsage(earlier, accountDays).ranges["7d"].providers.codex;
@@ -510,8 +520,9 @@ test("Codex estimates one account total at a blended sample rate without assigni
   f.state[usageModel.PLAN_PRICE_KEY] = { codex: 100 };
   stats.init({ compact: true }, f.cx); await f.settle();
   const tree = stats.render(f.cx);
-  assert.equal(text(find(tree, "usage-cost-codex")), "≈ $34.02");
-  assert.match(text(find(tree, "usage-account-rate")), /4\.200/);
+  assert.equal(text(find(tree, "usage-cost-codex")), "≈ $25.11");
+  assert.match(text(find(tree, "usage-account-rate")), /3\.100 \/ 1M tokens · 30d/);
+  assert.match(find(tree, "usage-cost-codex").attributes.tooltip, /last 30 days .*from 200K priced local tokens/);
   assert.doesNotMatch(text(find(tree, "usage-card-codex")), /Top model/);
   assert.match(text(find(tree, "usage-plan-multiple-codex")), /≈/);
 });
@@ -524,4 +535,31 @@ test("missing prices leave Codex account totals visible without showing a zero p
   assert.equal(text(find(tree, "usage-cost-codex")), "Unpriced");
   assert(find(tree, "usage-account-codex"));
   assert.equal(find(tree, "usage-plan-multiple-codex"), undefined);
+});
+
+test("a week keeps its own Codex rate only when its priced sample is large enough", () => {
+  const codex = freshState();
+  codexRecord({ type: "session_meta", payload: { id: codexId, cwd: "/work/api", source: "cli" } }, codex);
+  function add(turn, model, day, input, cached) {
+    codexRecord({ type: "turn_context", payload: { turn_id: turn, model } }, codex);
+    codexRecord(usageRecord("resp_" + turn, turn, { input_tokens: input, cached_input_tokens: cached, output_tokens: 0 }, day), codex);
+  }
+  add("t1", "gpt-6.2-sol", 10, 1000000, 0);
+  add("t2", "gpt-6.3-astra", 21, 250000, 200000);
+  const draw = () => withAccountUsage(summarize([{ provider: "codex", store: "/store/codex", events: codex.events, meta: codex }], { now: NOW }), accountDays);
+  // 250K priced tokens this week: under both 1M and 20% of the 8.1M account total.
+  let week = draw().ranges["7d"].providers.codex;
+  assert.equal(week.account.rateRange, "30d");
+  // The 22nd's 2M local tokens beat the account's 100K, so the week totals 10M; 2.25M priced tokens
+  // clear both 1M and 20% of it, and the week sets its own rate.
+  add("t3", "gpt-6.3-astra", 22, 2000000, 2000000);
+  const result = draw(), local = result.ranges["7d"].providers.codex;
+  week = local;
+  assert.equal(week.account.rateRange, "7d");
+  assert.equal(week.account.tokens, 10000000);
+  assert.equal(week.account.rateSample, 2250000);
+  assert(Math.abs(week.account.rate - week.account.localCost / 2250000) < 1e-15);
+  assert(Math.abs(week.cost - week.account.tokens * week.account.rate) < 1e-9);
+  assert.notEqual(week.account.rate, result.ranges["30d"].providers.codex.account.rate);
+  assert.deepEqual(usageModel.RATE_SAMPLE, { minTokens: 1000000, minShare: 0.2 });
 });

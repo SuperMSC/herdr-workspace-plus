@@ -183,10 +183,14 @@ export function summarize(files, { now = Date.now(), limited = false, warnings =
 
 // Account buckets contain totals only. Use a single blended API rate for the whole range.
 // Unpriced local tokens must not dilute the sample or turn a missing price into a zero rate.
+const pricedTokens = totals => totals.tokens.total - totals.unpricedTokens;
 function localRate(totals) {
-  const priced = totals.tokens.total - totals.unpricedTokens;
+  const priced = pricedTokens(totals);
   return priced > 0 && totals.cost > 0 ? totals.cost / priced : null;
 }
+// A shorter range keeps its own rate only when its priced sample can stand for the account total:
+// one short or fast session must not set the price of millions of account tokens.
+export const RATE_SAMPLE = { minTokens: 1000000, minShare: 0.2 };
 
 export function withAccountUsage(result, accountDays, { now = result.generatedAt ?? Date.now() } = {}) {
   const local = result.byDay?.codex ?? {}, server = new Map((accountDays ?? []).map(day => [day.date, day.tokens]));
@@ -200,15 +204,19 @@ export function withAccountUsage(result, accountDays, { now = result.generatedAt
   const ranges = {};
   for (const [range, view] of Object.entries(result.ranges)) {
     const codex = view.providers.codex;
-    const sampleRate = localRate(codex), rate = sampleRate ?? monthRate;
     let tokens = 0, accountDaysUsed = 0;
     for (const day = new Date(view.from); +day <= now; day.setDate(day.getDate() + 1)) {
       const value = dayValue(localDay(+day));
       tokens += value.tokens;
       if (value.account) accountDaysUsed++;
     }
-    const account = { tokens, localTokens: codex.tokens.total, localCost: codex.cost, rate,
-      rateRange: sampleRate !== null ? range : monthRate !== null ? "30d" : null, through, accountDays: accountDaysUsed };
+    const sample = pricedTokens(codex), sampleRate = localRate(codex);
+    const own = sampleRate !== null && (range === "30d" ||
+      sample >= Math.max(RATE_SAMPLE.minTokens, RATE_SAMPLE.minShare * tokens));
+    const rate = own ? sampleRate : monthRate;
+    const rateRange = own ? range : monthRate !== null ? "30d" : null;
+    const rateSample = rateRange === null ? 0 : rateRange === range ? sample : pricedTokens(result.ranges["30d"].providers.codex);
+    const account = { tokens, localTokens: codex.tokens.total, localCost: codex.cost, rate, rateRange, rateSample, through, accountDays: accountDaysUsed };
     const providers = { ...view.providers, codex: { ...codex, cost: rate === null ? codex.cost : tokens * rate, account } };
     ranges[range] = { ...view, providers, cost: TOKEN_PROVIDERS.reduce((sum, provider) => sum + providers[provider].cost, 0) };
   }

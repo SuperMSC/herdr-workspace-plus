@@ -4,7 +4,9 @@
 export const PRICING_DATE = "2026-12-20";
 
 const claude = (input, output, cacheRead, write5m = input * 1.25, write1h = input * 2, extra = {}) => ({ input, output, cacheRead, write5m, write1h, ...extra });
-const openai = (input, cacheRead, output, write, long = null) => ({ input, output, cacheRead, write5m: write, write1h: write, ...(long ? { long } : {}) });
+// OpenAI lists 30-minute and 12-hour cache writes; they fill write5m and write1h. Codex logs report one
+// cache-write count, priced at the 30-minute rate, so the 12-hour price is kept only to match the table.
+const openai = (input, cacheRead, output, write, long = null, write12h = write) => ({ input, output, cacheRead, write5m: write, write1h: write12h, ...(long ? { long } : {}) });
 
 // Longest prefix wins, so "claude-opus-5-5" is matched before "claude-opus-5".
 export const PRICES = {
@@ -35,14 +37,14 @@ export const PRICES = {
   codex: {
     // Requests over 272K input tokens are billed at the long-context rates for the whole request.
     // https://developers.openai.com/api/docs/models/gpt-6.3-astra
-    "gpt-6.3-astra": { ...openai(8, 0.4, 40, 10, { threshold: 272000, input: 16, cacheRead: 0.8, output: 60, write5m: 20, write1h: 40 }), write1h: 20 },
+    "gpt-6.3-astra": openai(8, 0.4, 40, 10, { threshold: 272000, input: 16, cacheRead: 0.8, output: 60, write5m: 20, write1h: 40 }, 20),
     "gpt-6.2-astra": openai(8, 0.4, 40, 10, { threshold: 272000, input: 16, cacheRead: 0.8, output: 60, write5m: 20, write1h: 20 }),
-    "gpt-6.2-sol": openai(2, 0.1, 10, 2.5, { threshold: 272000, input: 4, cacheRead: 0.2, output: 15, write5m: 5, write1h: 5 }),
+    "gpt-6.2-sol": openai(2, 0.1, 10, 2.5, { threshold: 272000, input: 4, cacheRead: 0.2, output: 15, write5m: 5, write1h: 5 }, 5),
     "gpt-6.1-sol": openai(2, 0.1, 10, 2.5, { threshold: 272000, input: 4, cacheRead: 0.2, output: 15, write5m: 5, write1h: 5 }),
-    "gpt-6.1-terra": openai(1, 0.05, 5, 1.25),
+    "gpt-6.1-terra": openai(1, 0.05, 5, 1.25, null, 2.5),
     "gpt-6-astra": openai(10, 1, 50, 12.5, { threshold: 272000, input: 20, cacheRead: 2, output: 75, write5m: 25, write1h: 25 }),
     "gpt-6-sol": openai(2, 0.2, 10, 2.5, { threshold: 272000, input: 4, cacheRead: 0.4, output: 15, write5m: 5, write1h: 5 }),
-    "gpt-6-luna": openai(0.1, 0.01, 0.5, 0.125, { threshold: 272000, input: 0.2, cacheRead: 0.02, output: 0.75, write5m: 0.25, write1h: 0.25 }),
+    "gpt-6-luna": openai(0.1, 0.01, 0.5, 0.125, { threshold: 272000, input: 0.2, cacheRead: 0.02, output: 0.75, write5m: 0.25, write1h: 0.25 }, 0.25),
     "gpt-5.3-codex": openai(1.75, 0.175, 14, 2.1875),
   },
 };

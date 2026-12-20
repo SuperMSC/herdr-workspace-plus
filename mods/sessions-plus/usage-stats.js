@@ -164,7 +164,8 @@ export default class UsageStats {
     const account = totals.account;
     if (!account) return "Estimated at API list prices; not what a subscription bills";
     if (account.rate == null) return "Account token totals are available. No priced local sample is available for a cost estimate.";
-    return `Codex account tokens × blended local API rate, last ${account.rateRange === "7d" ? 7 : 30} days ($${(account.rate * 1e6).toFixed(3)} per 1M tokens).\n` +
+    return `Codex account tokens × blended local API rate, last ${account.rateRange === "7d" ? 7 : 30} days ($${(account.rate * 1e6).toFixed(3)} per 1M tokens, ` +
+      `from ${formatTokens(account.rateSample ?? 0)} priced local tokens).\n` +
       `Local logs alone: ${formatUsd(account.localCost)}. Not what a subscription bills.`;
   }
 

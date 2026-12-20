@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as model from '../mods/project-spaces/model.js';
 
-function fixture(props = { unified: true }, mode = 'project') {
+function fixture(props = { unified: true }, mode = 'project', overrides = {}) {
   const calls = [], shared = new Map([[model.STATE_KEY, { mode, groups: {}, assign: {}, folded: [] }]]);
   const spaces = [{ id: 's', name: 'Demo', folder: '/demo/repo', machine: null, active: true, status: 'working', tabs: [{ id: 'tab', name: 'Task', named: true }] }];
   const agents = [{ address: 't1', space: 's', tab: 'tab', pane: 'p', status: 'working' }], terminals = [{ address: 't1', state: 'live', created_ms: 1, argv: ['claude'], cwd: '/demo/repo' }], panes = [{ pane: 'p', terminal: 't1', tab: 'tab', cwd: '/demo/repo' }], focus = { space: 's', tab: 'tab', pane: 'p', terminal: 't1' };
@@ -14,6 +14,7 @@ function fixture(props = { unified: true }, mode = 'project') {
     InputState: { new: () => input }, UnifiedSidebar: class { init(p) { calls.push(['init', p]); } render(frame, owner, cx) { calls.push(['render', frame, owner, cx]); return 'UNIFIED'; } close() { calls.push('close'); } },
     Menu: class { init(p) { calls.push(['menu', p]); } render() { return 'MENU'; } }, Prompt: class {}, run: (...args) => calls.push(['run', ...args]), exec: () => { throw Error('No automatic execution'); }, openMenu: (...args) => calls.push(['open-menu', ...args]), menuRows: () => 1,
   };
+  Object.assign(dependencies, overrides);
   const tooltipSource = readFileSync(new URL('../mods/project-spaces/menu-tooltip.js', import.meta.url), 'utf8').replace(/^import[\s\S]*?;\n/gm, '').replaceAll('export ', '');
   Object.assign(dependencies, uiFunction('shared', 'setShared', tooltipSource + '\nreturn { menuTooltipState, menuTooltipKey, endMenuTooltip };')(dependencies.shared, dependencies.setShared));
   const source = readFileSync(new URL('../mods/project-spaces/main.js', import.meta.url), 'utf8').replace(/^import[\s\S]*?;\n/gm, '').replace('export default class', 'return class');
@@ -62,4 +63,40 @@ test('unified group folding uses its tree callback while legacy groups retain pe
  const f=fixture();f.sidebar.render(f.cx);const group=f.sidebar.lastGroups[0],before=JSON.stringify(f.shared.get(model.STATE_KEY));let folded=0;
  f.sidebar.drag={kind:'group',id:group.key};f.sidebar.dropOnGroup({...group,onFold:cx=>{assert.equal(cx,f.cx);folded++;}},f.cx);assert.equal(folded,1);assert.equal(JSON.stringify(f.shared.get(model.STATE_KEY)),before);assert.equal(f.sidebar.drag,null);
  f.sidebar.drag={kind:'group',id:group.key};f.sidebar.dropOnGroup(group,f.cx);assert(f.sidebar.state().folded.includes(group.key));
+});
+
+test('the framed unified sidebar takes its gap and corners from the selected Pane gaps set', () => {
+  const element = () => {
+    const node = { attrs: {}, children: [] };
+    const proxy = new Proxy(node, { get(target, name) {
+      if (name === 'child') return child => { target.children.push(child); return proxy; };
+      if (name in target) return target[name];
+      return value => { target.attrs[name] = value; return proxy; };
+    } });
+    return proxy;
+  };
+  const corners = radius => ({ radii: [radius, radius, radius, radius], outside: 'chrome' });
+  const options = { pane_gaps: { set: {
+    roomy: { sheet: { gap: 6 }, main: { content: { pane: { gap: 6, corners: corners(9) } } }, panel: { corners: corners(11) } },
+    bare: { main: { content: { pane: { gap: 5, corners: corners(7) } } } },
+  } } };
+  const draw = choice => {
+    const frames = [], f = fixture(undefined, 'project', {
+      v_flex: element, layoutOptions: () => ({ pane_gaps: choice }),
+      UnifiedSidebar: class { init() {} render(frame) { frames.push(frame); return element(); } close() {} },
+    });
+    Object.assign(f.layout, { options });
+    return { tree: f.sidebar.render(f.cx), frame: frames.at(-1) };
+  };
+  // A named choice still frames the list, with the panel's corner radius rather than a fixed 12.
+  let { tree, frame } = draw('roomy');
+  assert.equal(frame.framed, true); assert.equal(tree.attrs.px, 6); assert.equal(tree.children[0].attrs.rounded, 11);
+  // Without a sheet or panel entry the pane's own gap and corners apply.
+  ({ tree, frame } = draw('bare'));
+  assert.equal(tree.attrs.px, 5); assert.equal(tree.children[0].attrs.rounded, 7);
+  // Off, or a choice the layout does not declare, leaves the list unframed.
+  for (const choice of ['off', 'missing']) {
+    ({ tree, frame } = draw(choice));
+    assert.equal(frame.framed, false); assert.equal(tree.attrs.id, undefined);
+  }
 });
