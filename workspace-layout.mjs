@@ -345,7 +345,8 @@ export function useSheetWorkspace(source) {
   if (existing) {
     if (existing.parent !== work.node) return unchanged();
     existing.node.content.props = { ...existing.node.content.props, sheet: true };
-    existing.node.size = footer.size;
+    const inset = existing.node.content.props.topInset;
+    existing.node.size = { px: SHEET_FOOTER_HEIGHT + (Number.isFinite(inset) ? inset : 0) };
   } else {
     const bottom = work.node.children.findIndex(child => child?.id === "work-bottom" && child.type === "row" && !(child.children?.length));
     const block = { id: ids.has("status") ? unique("workspace-plus-footer") : unique("status"), ...footer };

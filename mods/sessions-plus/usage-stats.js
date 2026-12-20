@@ -85,7 +85,8 @@ export default class UsageStats {
     const label = "Plan price (USD / month)", editor = this.priceEditor?.provider === provider ? this.priceEditor : null;
     const monthlyPrice = planPrice(shared(PLAN_PRICE_KEY)?.[provider]);
     const partial = this.data?.limited || this.data?.warnings?.some(warning => /some log folders|a log changed while/.test(warning));
-    const multiple = planMultiple({ cost: totals.cost, monthlyPrice, range, partial, unpricedTokens: totals.unpricedTokens });
+    const multiple = totals.account?.rate === null ? null : planMultiple({ cost: totals.cost, monthlyPrice, range,
+      partial: !totals.account && partial, unpricedTokens: totals.account ? 0 : totals.unpricedTokens });
     const field = div().id(`usage-plan-price-${provider}`).w(84).h(23).px(5).flex_none().flex().items_center().rounded(4).border_1()
       .border_color(editor?.error ? t.ansi3 : t.input || t.border).accessibility_label(label);
     if (editor) field.child(Input.new(editor.input).w_full());
@@ -162,18 +163,29 @@ export default class UsageStats {
   costTooltip(totals) {
     const account = totals.account;
     if (!account) return "Estimated at API list prices; not what a subscription bills";
-    if (account.rate === null) return "No local Codex logs to estimate a price from: the cost covers local logs only.";
-    return `Estimated: Codex account tokens × the average API list price per token of local Codex logs ($${(account.rate * 1e6).toFixed(3)} per 1M tokens).\n` +
+    if (account.rate == null) return "Account token totals are available. No priced local sample is available for a cost estimate.";
+    return `Codex account tokens × blended local API rate, last ${account.rateRange === "7d" ? 7 : 30} days ($${(account.rate * 1e6).toFixed(3)} per 1M tokens).\n` +
       `Local logs alone: ${formatUsd(account.localCost)}. Not what a subscription bills.`;
   }
 
   card(t, provider, totals, days, from, range) {
     const name = provider === "claude" ? "Claude Code" : PROVIDERS[provider];
-    const top = totals.models[0], tokens = totals.tokens;
+    const top = totals.models[0], tokens = totals.tokens, account = totals.account;
+    const missing = account ? account.tokens > 0 && account.rate === null : tokens.total > 0 && totals.unpricedTokens === tokens.total;
+    const amount = missing ? "Unpriced" : (account?.rate != null ? "≈ " : "") + formatUsd(totals.cost);
+    let priceNote = totals.unpricedTokens > 0 ? `${formatTokens(totals.unpricedTokens)} tokens from models without a listed price` : "All models priced";
+    if (account) priceNote = missing ? "Token total only" : totals.unpricedTokens > 0 ? "Rate based on priced local tokens only" : "Account total · estimated at API prices";
+    if (this.compact && account?.rate != null && range !== "30d") {
+      // The detail chart always uses 30 days. Match the small chart to the selected total.
+      days = days.map(day => {
+        const entry = day.providers[provider];
+        return entry ? { ...day, providers: { [provider]: { ...entry, cost: entry.tokens * account.rate } } } : day;
+      });
+    }
     return v_flex().id(`usage-card-${provider}`).when(this.compact, el => el.flex_none()).when(!this.compact, el => el.flex_1()).min_w(0).p(10).gap(6).rounded(8).border_1().border_color(t.border)
       .child(h_flex().min_w(0).items_center().gap(8).child(providerIcon(provider, 21).flex_none())
         .child(div().flex_1().min_w(0).truncate().font_semibold().child(name))
-        .child(div().id(`usage-cost-${provider}`).flex_none().text_size(TYPE.lg).font_semibold().tooltip(this.costTooltip(totals)).child(`${totals.account && totals.account.rate !== null ? "≈ " : ""}${formatUsd(totals.cost)}`)))
+        .child(div().id(`usage-cost-${provider}`).flex_none().text_size(TYPE.lg).font_semibold().tooltip(this.costTooltip(totals)).child(amount)))
       .when(Boolean(totals.account), el => el.children(this.accountRows(t, provider, totals)))
       .when(!totals.account, el => el.child(div().text_size(TYPE.sm).text_color(t.muted).child(`${formatTokens(tokens.total)} tokens · ${formatCount(totals.requests)} requests · ${formatCount(totals.sessions)} sessions`))
       .child(div().id(`usage-fresh-${provider}`).text_size(TYPE.sm).text_color(t.muted).truncate()
@@ -182,10 +194,13 @@ export default class UsageStats {
       .child(div().id(`usage-tokens-${provider}`).text_size(TYPE.xs).text_color(t.dim).truncate()
         .tooltip(`Input ${formatCount(tokens.input)}\nOutput ${formatCount(tokens.output)}\nCache read ${formatCount(tokens.cacheRead)}\nCache write ${formatCount(tokens.cacheWrite)}`)
         .child(`In ${formatTokens(tokens.input)} · Out ${formatTokens(tokens.output)} · Cache read ${formatTokens(tokens.cacheRead)} · Cache write ${formatTokens(tokens.cacheWrite)}`)))
-      .when(this.compact && Boolean(top), el => el.child(div().text_size(TYPE.xs).text_color(t.dim).truncate().child(`Top model ${shortModel(top.model)} · ${formatUsd(top.cost)}`)))
+      .when(this.compact && Boolean(account), el => el.child(div().id("usage-account-rate").text_size(TYPE.xs).text_color(t.dim).truncate()
+        .tooltip(this.costTooltip(totals)).child(account.rate == null ? "No priced local sample" :
+          `Blended rate · $${(account.rate * 1e6).toFixed(3)} / 1M tokens · ${account.rateRange}`)))
+      .when(this.compact && !account && Boolean(top), el => el.child(div().text_size(TYPE.xs).text_color(t.dim).truncate().child(`Top model ${shortModel(top.model)} · ${top.priced ? formatUsd(top.cost) : "Unpriced"}`)))
       // Always one price line, so Claude Code and Codex cards keep the same rows.
       .child(div().id(`usage-priced-${provider}`).text_size(TYPE.xs).text_color(totals.unpricedTokens > 0 ? t.ansi3 : t.dim).truncate()
-        .child(totals.unpricedTokens > 0 ? `${formatTokens(totals.unpricedTokens)} tokens from models without a listed price` : "All models priced"))
+        .child(priceNote))
       .child(this.priceLine(t, provider, totals, range))
       .when(this.compact, el => el.child(this.bars(t, days, [provider], 22, "cost", from, `usage-spark-${provider}`)));
   }

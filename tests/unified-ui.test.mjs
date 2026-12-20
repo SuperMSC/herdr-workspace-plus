@@ -238,10 +238,15 @@ test('Idle agents keep a status dot without the word in both densities and the c
 });
 
 test('Pinned and attention sections are compact separated headings rather than workspace cards',()=>{
- const f=harness();f.agent.pinned=true;f.render();const section=f.view.result.rows.find(row=>row.kind==='section'&&row.title==='Pinned');assert(section);
+ const f=harness();f.agent.pinned=true;const root=f.render();const section=f.view.result.rows.find(row=>row.kind==='section'&&row.title==='Pinned');assert(section);
  const tree=f.view.draw(section,0,f.frame(),f.owner,f.cx,{groups:new Set(f.groups.map(group=>group.key)),spaces:new Set(f.owner.lastRows.map(row=>row.w.id))});
  assert.equal(tree.attrs.h,27);assert(!Object.hasOwn(tree.attrs,'border_t'));assert(!Object.hasOwn(tree.attrs,'bg'));assert.equal(tree.attrs.text_size,10.5);
- const later=f.view.draw(section,3,f.frame(),f.owner,f.cx,{groups:new Set(),spaces:new Set()});assert.equal(later.attrs.border_t,1);
+ const later=f.view.draw(section,3,f.frame(),f.owner,f.cx,{groups:new Set(),spaces:new Set()});const id='unified-divider-'+section.id;
+ assert(!nodes(tree).some(n=>n.attrs.id===id));
+ const inset=nodes(root).find(n=>n.attrs.id==='unified-sidebar-rows').attrs.px;
+ const line=nodes(later).find(n=>n.attrs.id===id);
+ assert.equal(line.attrs.h,1);assert.equal(line.attrs.left,-inset);assert.equal(line.attrs.right,-inset);
+ assert.equal(tree.attrs.pl,later.attrs.pl);assert.equal(tree.attrs.pr,later.attrs.pr);
 });
 
 
@@ -539,4 +544,11 @@ test('emoji cut at every title limit leaves no lone UTF-16 surrogate in the rend
   clean(f.render({density:'compact'}),'compact');
   f.open('unified-view-menu');f.click('unified-view-menu-status');clean(f.render(),'status view');
  }
+});
+
+test("a framed project header puts its divider 32pt below the top edge including the border", () => {
+  const tree = harness().render({ framed: true });
+  const controls = nodes(tree).find(node => node.attrs.id === "unified-controls");
+  assert.equal(1 + controls.childNodes[0].attrs.h, 32);
+  assert.equal(controls.childNodes[1].attrs.id, "unified-header-divider");
 });

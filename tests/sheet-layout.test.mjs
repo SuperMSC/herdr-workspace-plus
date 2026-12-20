@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { cloneLayout, install } from "../install.mjs";
 import { alignSheetToolbar, configureToolbar } from "../configure-toolbar.mjs";
+import { roundedLayout, roundedTabs, UnsupportedTabs } from "../workspace-look.mjs";
 import { update } from "../update.mjs";
 import { isSheetLayout, useSheetWorkspace, useProjectSpaces, useAgentsPlus, usePaneHeader, useUnifiedSidebar, hasUnifiedSidebar, SHEET_FOOTER_HEIGHT } from "../workspace-layout.mjs";
 
@@ -279,4 +280,91 @@ test("--rebuild-layout cannot be combined with --integrate-layout", (t) => {
   const f = updateFixture(t, { id: "root", type: "block", content: { mod: "files-plus" } });
   assert.throws(() => update({ ...f.options, rebuildLayout: true, integrateLayout: true }), /--rebuild-layout replaces --integrate-layout/);
   assert.equal(existsSync(join(f.home, "layouts", ".agent-workspace-backups")), false);
+});
+
+test("compatible rounded sheets use the existing pane gaps and keep the original layout intact", () => {
+  const layout = cloneLayout(sheetMain(), { sessions: true, unifiedSidebar: true });
+  find(layout, "tabs").content.mod = "agent-workspace-tabs";
+  assert.equal(roundedLayout(layout), null);
+  const corners = { radii: [11, 11, 11, 11], outside: "chrome" };
+  layout.options.pane_gaps.set[4] = { sheet: { gap: 4 }, main: { content: { pane: { gap: 4, corners } } }, panel: { corners } };
+  const result = roundedLayout(layout);
+  assert.deepEqual(Object.keys(result.options), ["pane_gaps", "sidebar_button"]);
+  assert.equal(result.options.pane_gaps.default, "4");
+  for (const id of ["sheet-left-margin", "sheet-right-margin"]) {
+    assert.deepEqual(result.options.pane_gaps.set[4][id], { size: { px: 4 } });
+    assert.equal(find(layout, id).size.px, 8);
+  }
+  assert.deepEqual(result.options.pane_gaps.set[4].panel.corners.radii, [12, 12, 12, 12]);
+  assert.equal(find(result, "main").content.pane.header.height, 28);
+  assert.deepEqual(result.terminal_padding, [6, 2]);
+  assert.deepEqual(layout.terminal_padding, [6, 18]);
+  assert.deepEqual(roundedLayout({ ...layout, terminal_padding: [6, 4] }).terminal_padding, [6, 2]);
+  const custom = structuredClone(layout);
+  find(custom, "main").content.pane.header.height = 34;
+  custom.terminal_padding = [9, 4];
+  assert.equal(find(roundedLayout(custom), "main").content.pane.header.height, 34);
+  assert.deepEqual(roundedLayout(custom).terminal_padding, [9, 4]);
+  assert.equal(find(result, "sidebar-lists").padding, 0);
+  assert.deepEqual(find(result, "sidebar-footer").content.props, { role: "sidebar-footer", sheet: true, topInset: 4 });
+  for (const id of ["sidebar-footer", "status"]) {
+    const bar = find(result, id);
+    assert.equal(bar.content.props.topInset, 4);
+    assert.equal(bar.size.px - bar.content.props.topInset, SHEET_FOOTER_HEIGHT);
+    assert.equal(find(useSheetWorkspace(result).layout, id).size.px, bar.size.px);
+  }
+  assert.equal(layout.options.pane_gaps.default, "off");
+  assert.deepEqual(roundedLayout(result), result);
+  assert.throws(() => roundedTabs("// Agent Workspace: sheet-tabs with the outer margin delegated to Sessions.\n// newer upstream"), UnsupportedTabs);
+});
+
+const toolbarProps = layout => all(layout).find(node => node.content?.props?.role === "toolbar").content.props;
+function roundedSheet() {
+  const layout = cloneLayout(sheetMain(), { sessions: true, unifiedSidebar: true });
+  const corners = { radii: [11, 11, 11, 11], outside: "chrome" };
+  layout.options.pane_gaps.set[4] = { sheet: { gap: 4 }, main: { content: { pane: { gap: 4, corners } } }, panel: { corners } };
+  return layout;
+}
+
+test("an already rounded private tab bar gets its Sessions flag on rerun without rewriting the tabs", t => {
+  const layout = roundedSheet();
+  find(layout, "tabs").content.mod = "agent-workspace-tabs";
+  const { home } = updateFixture(t, layout);
+  nativeSheetTabs(home);
+  const target = join(home, "mods", "agent-workspace-tabs");
+  const code = "// Agent Workspace: sheet-tabs with the outer margin delegated to Sessions.\n// Agent Workspace: rounded tabs v3.\n";
+  for (const [file, text] of [["main.js", code], ["sidebar.js", ""], ["mod.json", "{}\n"]]) write(join(target, file), text);
+  const path = join(home, "layouts", "Agent-Workspace.json"), notes = [];
+  assert.equal(configureToolbar(home, notes), true);
+  const saved = JSON.parse(readFileSync(path, "utf8"));
+  assert.equal(toolbarProps(saved).rounded, true);
+  // Only the flag changed: the rest of the layout and the tabs code stay as they were.
+  delete toolbarProps(saved).rounded;
+  assert.deepEqual(saved, layout);
+  assert.equal(readFileSync(join(target, "main.js"), "utf8"), code);
+  assert.equal(configureToolbar(home, notes), false);
+  assert.deepEqual(notes, ["Already aligned."]);
+});
+
+test("a tab bar that cannot be rounded keeps the square Sessions button and says why", t => {
+  const layout = roundedSheet();
+  const { home } = updateFixture(t, layout);
+  nativeSheetTabs(home);
+  const notes = [];
+  assert.equal(configureToolbar(home, notes), true);
+  const saved = JSON.parse(readFileSync(join(home, "layouts", "Agent-Workspace.json"), "utf8"));
+  assert.equal(find(saved, "tabs").content.mod, "agent-workspace-tabs");
+  assert.equal(toolbarProps(saved).rounded, undefined);
+  assert.equal(saved.options.pane_gaps.default, "off");
+  assert.match(notes.join("\n"), /cannot patch; kept its square tabs/);
+  // A stale flag is removed so the button never claims a shape the tabs do not have.
+  const stale = structuredClone(saved);
+  toolbarProps(stale).rounded = true;
+  assert.equal(alignSheetToolbar(home, stale), true);
+  assert.equal(toolbarProps(stale).rounded, undefined);
+  write(join(home, "mods", "agent-workspace-tabs", "main.js"),
+    "// Agent Workspace: sheet-tabs with the outer margin delegated to Sessions.\n// edited\n");
+  notes.length = 0;
+  assert.equal(configureToolbar(home, notes), false);
+  assert.match(notes[0], /differs from this Herdr release's sheet-tabs/);
 });

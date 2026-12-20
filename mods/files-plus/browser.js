@@ -452,7 +452,7 @@ export default class Browser {
       .on_key_down((event, cx) => this.filterKey(event, cx))
       .on_size_change((size, cx) => { if (Math.abs(this.width - size.width) > 1) { this.width = size.width; cx.notify(); } })
       // The root shares the toolbar; only a deeper path or an open filter adds another row.
-      .child(v_flex().id("files-header").flex_none().px(8).pt(2).pb(2).gap(4)
+      .child(v_flex().id("files-header").flex_none().px(8).pt(this.bare ? 3 : 2).pb(this.bare ? 3 : 2).gap(4)
         .child(h_flex().h(26).gap(3).items_center()
           .child(this.modePicker(t))
           .child((fold => iconButton("files-fold-all", fold.open ? "collapse-all" : "expand-all", this.expanding ? "Expanding folders…" : fold.open ? "Collapse all folders" : this.mode === "tree" ? "Expand folders (4 levels; skips node_modules, .git and build folders)" : "Expand all groups", (_e, cx) => this.foldAll(cx), t, false, !fold.usable || this.expanding))(this.foldState()))

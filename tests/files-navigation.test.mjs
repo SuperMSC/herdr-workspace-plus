@@ -279,3 +279,26 @@ test("Git state lives in the trailing mark; only deleted or conflicted names tak
   const folder = row({ path: "src", name: "src", dir: true });
   assert.equal(name(folder, "src"), t.foreground); assert(nodes(folder).some(node => node.attrs.tooltip === "Contains changes" && node.attrs.bg === model.markColor("M", t)));
 });
+
+test("the bare Files toolbar and its vertical padding fit the 32pt sheet header", async () => {
+  const f = harness();
+  await f.flush();
+  f.browser.bare = true;
+  const tree = f.render(), header = find(tree, "files-header");
+  assert.equal(header.attrs.pt + header.childNodes[0].attrs.h + header.attrs.pb, 32);
+  assert.equal(find(tree, "files-header-divider").attrs.h, 1);
+});
+
+test("the bare Changes header keeps the same divider position as Files", () => {
+  const deps = { theme: () => ({}), shared: () => null, v_flex: element, h_flex: element, div: element, svg: element };
+  const source = readFileSync(new URL("../mods/files-plus/changes.js", import.meta.url), "utf8")
+    .replace(/^import .*;\n/gm, "").replace("export default class", "return class");
+  const Changes = uiFunction(...Object.keys(deps), source)(...Object.values(deps));
+  const view = Object.assign(new Changes(), {
+    props: { bare: true }, root: "/project", branch: { name: "main" }, files: [],
+    scheduleSync() {}, headerPopover: element, panes: element,
+  });
+  const tree = view.render({}), header = find(tree, "git-context-header");
+  assert.equal(header.attrs.pt + header.childNodes[0].attrs.h + header.attrs.pb, 32);
+  assert.equal(find(tree, "git-header-divider").attrs.h, 1);
+});

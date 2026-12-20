@@ -580,13 +580,15 @@ export default class SessionsPlus extends View {
         .when(detailed, el => el.child(div().id("session-detail-" + row.key).pl(21).pr(30).min_w(0).truncate().text_size(TYPE.xs).text_color(t.muted).child(subtitle)))
         .when(detailed && this.all && Boolean(row.cwd), el => el.child(div().pl(21).pr(30).min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(cwd)));
     };
-    return v_flex().id("sessions-plus").size_full().min_h(0).min_w(0).bg(this.p?.bare === true ? t.background : t.chrome || t.surface).text_color(t.foreground).text_size(TYPE.md)
-      .when(!this.all, el => el.child(v_flex().id("sessions-context").px(10).pt(6).pb(4).gap(1).flex_none()
+    const sheet = this.p?.bare === true;
+    const folderInfo = !this.all && v_flex().id("sessions-context").px(10).pt(6).pb(4).gap(1).flex_none()
         .child(h_flex().h(18).line_height("18px").gap(6).items_center().min_w(0)
           .child(svg("mods/workspace-chrome/folder.svg").size(14).flex_none().text_color(t.muted))
           .child(div().flex_1().min_w(0).truncate().font_medium().tooltip(contextPath).child(folder))
           .when(Boolean(context.on), el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child("@" + hn.machine(context.on)))))
-        .when(detailed && Boolean(context.cwd), el => el.child(div().pl(20).min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(contextPath).child(contextPath)))))
+        .when(detailed && Boolean(context.cwd), el => el.child(div().pl(20).min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(contextPath).child(contextPath)));
+    return v_flex().id("sessions-plus").size_full().min_h(0).min_w(0).bg(sheet ? t.background : t.chrome || t.surface).text_color(t.foreground).text_size(TYPE.md)
+      .when(!sheet && Boolean(folderInfo), el => el.child(folderInfo))
       .child(h_flex().id("sessions-toolbar").h(32).px(8).gap(4).items_center().min_w(0).flex_none()
         .child(this.filterDropdown("sessions-scope", this.all ? "all" : "current", [
           { value: "current", label: "This folder" }, { value: "all", label: "All folders" },
@@ -600,6 +602,8 @@ export default class SessionsPlus extends View {
           .on_click((_event, cx) => { cx.stop_propagation(); if (!this.loading) { this.transcriptRequest = null; this.refresh(cx); } })
           .child(svg("mods/sessions-plus/refresh.svg").size(14).flex_none().when(this.loading, el => el.spin(850))))
         .child(this.toolbarPopover("sessions-more-actions", "Workspace tools", "mods/sessions-plus/more.svg", this.toolsMenu())))
+      .when(sheet, el => el.child(div().id("sessions-header-divider").h(1).flex_none().bg(t.border).mb(folderInfo ? 0 : 6)))
+      .when(sheet && Boolean(folderInfo), el => el.child(folderInfo))
       .child(div().mx(8).mb(6).px(7).h(28).flex_none().border_1().border_color(t.input || t.border).rounded(5).bg(t.background).child(Input.new(this.input).w_full().h_full()))
       .when(interrupted.length > 0, el => el.child(this.interruptedStrip(interrupted, t)))
       .when(this.provider !== "all" || this.source !== "all", el => el.child(h_flex().id("sessions-active-filters").px(9).pb(5).gap(8).min_w(0).flex_none()

@@ -50,6 +50,10 @@ test("prices match the longest model prefix and price cache writes, fast mode an
   assert.equal(priceFor("claude", "claude-opus-4-5-20251101").key, "claude-opus-4-5");
   assert.equal(priceFor("claude", "claude-sonnet-4-6[1m]").key, "claude-sonnet-4-6");
   assert.equal(priceFor("codex", "gpt-6.2-astra").key, "gpt-6.2-astra");
+  const astra = { m: "gpt-6.3-astra", i: 100000, r: 172000, o: 10000 };
+  assert.equal(eventCost("codex", astra), (100000 * 8 + 172000 * 0.4 + 10000 * 40) / 1e6);
+  assert.equal(eventCost("codex", { ...astra, r: 172001 }), (100000 * 16 + 172001 * 0.8 + 10000 * 60) / 1e6);
+  assert.equal(eventCost("codex", { ...astra, f: 1 }), eventCost("codex", astra) * 2);
   assert.equal(priceFor("codex", "codex-auto-review"), null);
   assert.equal(normalizeModel("anthropic.claude-haiku-4-5@20251001"), "claude-haiku-4-5");
   // Opus 5.5: 1M uncached in, 1M out, 1M cache read, 1M 5-minute and 1M 1-hour writes.
@@ -475,4 +479,49 @@ test("a Codex card with account usage shows account tokens, local logs and an ap
   assert.match(text(tree), /local logs \+ Codex account/);
   // Claude keeps its usual rows and plain cost.
   assert.equal(find(tree, "usage-account-claude"), undefined); assert.match(text(find(tree, "usage-fresh-claude")), /excluding cache reads/);
+});
+
+test("Codex estimates one account total at a blended sample rate without assigning account tokens to models", async () => {
+  const codex = freshState();
+  codexRecord({ type: "session_meta", payload: { id: codexId, cwd: "/work/api", source: "cli" } }, codex);
+  function add(turn, model, day, input, cached) {
+    codexRecord({ type: "turn_context", payload: { turn_id: turn, model } }, codex);
+    codexRecord(usageRecord("resp_" + turn, turn, { input_tokens: input, cached_input_tokens: cached, output_tokens: 0 }, day), codex);
+  }
+  add("t1", "gpt-6.3-astra", 21, 100000, 50000);
+  add("t2", "codex-auto-review", 22, 100000, 0);
+  add("t3", "gpt-6.2-sol", 10, 100000, 0);
+  const local = summarize([{ provider: "codex", store: "/store/codex", events: codex.events, meta: codex }], { now: NOW });
+  const result = withAccountUsage(local, accountDays);
+  const week = result.ranges["7d"].providers.codex, month = result.ranges["30d"].providers.codex;
+  assert.equal(week.account.tokens, 8100000);
+  assert.equal(week.tokens.total, 200000);
+  assert.equal(week.unpricedTokens, 100000);
+  assert(Math.abs(week.cost - 8.1 * 4.2) < 1e-9);
+  assert(Math.abs(month.cost - 18.2 * 3.1) < 1e-9);
+  assert.deepEqual(week.models, local.ranges["7d"].providers.codex.models);
+  const earlier = summarize([{ provider: "codex", store: "/store/codex", events: codex.events.slice(-1), meta: codex }], { now: NOW });
+  const fallback = withAccountUsage(earlier, accountDays).ranges["7d"].providers.codex;
+  assert.equal(fallback.account.rateRange, "30d");
+  assert.equal(fallback.account.tokens, 8100000);
+  assert(Math.abs(fallback.cost - 16.2) < 1e-9);
+  assert(Math.abs(result.days.reduce((sum, d) => sum + (d.providers.codex?.cost ?? 0), 0) - month.cost) < 1e-9);
+  const f = uiFixture(result), Stats = view("usage-stats", f.deps), stats = new Stats();
+  f.state[usageModel.PLAN_PRICE_KEY] = { codex: 100 };
+  stats.init({ compact: true }, f.cx); await f.settle();
+  const tree = stats.render(f.cx);
+  assert.equal(text(find(tree, "usage-cost-codex")), "≈ $34.02");
+  assert.match(text(find(tree, "usage-account-rate")), /4\.200/);
+  assert.doesNotMatch(text(find(tree, "usage-card-codex")), /Top model/);
+  assert.match(text(find(tree, "usage-plan-multiple-codex")), /≈/);
+});
+
+test("missing prices leave Codex account totals visible without showing a zero price or plan multiple", async () => {
+  const f = uiFixture(withAccountUsage(sample(), accountDays)), Stats = view("usage-stats", f.deps), stats = new Stats();
+  f.state[usageModel.PLAN_PRICE_KEY] = { codex: 100 };
+  stats.init({ compact: true }, f.cx); await f.settle();
+  const tree = stats.render(f.cx);
+  assert.equal(text(find(tree, "usage-cost-codex")), "Unpriced");
+  assert(find(tree, "usage-account-codex"));
+  assert.equal(find(tree, "usage-plan-multiple-codex"), undefined);
 });

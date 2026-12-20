@@ -10,7 +10,7 @@ import { unifiedRows, validateUnifiedTarget, subagentRecords } from "./unified-m
 import { clip } from "./text-safe.js";
 const chrome = name => `mods/workspace-chrome/${name}.svg`;
 const label = (value, limit = 500) => clip(String(value ?? "").replace(/[\x00-\x1f\x7f]/g, " "), limit);
-const TREE_STEP = 20, ROW_GAP = 2;
+const TREE_STEP = 20, ROW_GAP = 2, LIST_INSET = 6;
 const CONTROL = { height: 24, radius: 4, glyph: 14 };
 const treeDepth = row => Math.min(4, Math.max(0, Number.isFinite(row.displayDepth) ? row.displayDepth : row.depth || 0));
 const countTooltip = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -301,6 +301,12 @@ export default class UnifiedSidebar {
     // Join only guide levels present in both adjacent visible rows.
     return Array.from({ length: depth }, (_, level) => div().id(`unified-guide-${row.id}-${level}`).absolute().left(13 + level * TREE_STEP).top(previousDepth > level ? -gap : 0).bottom(0).w(0).border_l(1).border_color(t.dim).opacity(0.5));
   }
+  programIcon(program, t, size) {
+    const icon = program.tint ? svg(program.icon).size(size).text_color(program.color || t.foreground)
+      : image(program.icon).size(size);
+    return h_flex().size(size + 4).flex_none().items_center().justify_center().rounded(5)
+      .bg(program.tile || t.raised).child(icon);
+  }
   entityRow(row, index, frame, cx, directoryPin = null, projectIcon = null) {
     const t = theme(), density = frame.density || "detailed", detailed = density !== "compact", target = row.target, disabled = Boolean(target?.disabled), program = this.program(row), depth = treeDepth(row);
     const task = label(shownTitle(row, row.title || row.taskTitle || row.agent?.title || row.terminal?.name || row.tabName) || target?.address || "Workspace item", 2000), metadata = this.metadata(row, false, frame.home), agent = ["agent", "terminal"].includes(target?.kind), activity = this.activity(row);
@@ -324,7 +330,7 @@ export default class UnifiedSidebar {
       .when(!row.foldable, el => el.child(div().w(1)));
     let icon = row.kind === "tab" ? svg(chrome("layers")).size(12).flex_none().text_color(t.dim) : div().size(8).flex_none().rounded(4).bg(t[row.status] || t.dim);
     if (row.kind === "space") icon = projectIcon || svg(chrome("folder")).id("unified-directory-icon-" + row.id).size(14).text_color(t.muted || t.dim);
-    if (program?.icon) icon = program.tint ? svg(program.icon).size(14).flex_none().text_color(t.foreground) : image(program.icon).size(14).flex_none();
+    if (program?.icon) icon = this.programIcon(program, t, 14);
     const statusGlyph = row.status === "working" ? svg(chrome("spinner")).size(11).text_color(t.working).spin(900) : div().size(row.status === "blocked" ? 8 : 7).rounded(4).bg(t[row.status] || t.dim);
     const statusControl = showStatus ? h_flex().id("unified-status-" + row.id).h(19).gap(4).items_center().justify_end().when(!this.popupTooltipState?.open, el => el.tooltip(ownStatus))
       .child(div().size(13).flex_none().flex().items_center().justify_center().child(statusGlyph))
@@ -336,8 +342,10 @@ export default class UnifiedSidebar {
       .when(pinWidth > 0, el => el.child(div().id((agent ? "unified-agent-pin-slot-" : "unified-directory-pin-slot-") + row.id).size(pinWidth).flex_none().when(Boolean(pinControl), el => el.child(pinControl))))
       .when(statusWidth > 0, el => el.child(div().id("unified-status-slot-" + row.id).w(statusWidth).h(19).flex_none().flex().items_center().justify_end().when(Boolean(statusControl), el => el.child(statusControl))));
     const metadataLine = hasDetails ? div().id("unified-meta-" + row.id).min_w(0).truncate().h(13).text_size(TYPE.xs).line_height("13px").text_color(t.dim).when(!this.popupTooltipState?.open, el => el.tooltip(preview ? tooltip : activity?.tooltip || fullDetails)).child(contextDetails) : null;
+    const selected = /^#[\da-f]{6}/i.test(t.accent) ? t.accent.slice(0, 7) + "21" : t.selected;
     const body = h_flex().id(this.tooltipKey("unified-entity-" + row.id)).relative().min_w(0).min_h(detailed ? 26 : 28).py(detailed ? 3 : 0).when(!detailed, el => el.h(28)).flex_none().pl(4 + depth * TREE_STEP).pr(SIDEBAR_COLUMNS.inset).gap(5).items_start().when(!detailed, el => el.items_center()).rounded(7).when(!this.popupTooltipState?.open, el => el.tooltip(tooltip))
-      .bg(row.focused ? t.selected : "#00000000").text_color(disabled ? t.dim : t.foreground).when(row.kind === "space", el => el.rounded(4)).cursor_pointer().hover(el => el.bg(row.focused ? t.selected : t.hover))
+      .bg(row.focused ? selected : "#00000000").text_color(disabled ? t.dim : t.foreground).when(row.kind === "space", el => el.rounded(4)).cursor_pointer().hover(el => el.bg(row.focused ? selected : t.hover))
+      .when(row.focused, el => el.child(div().absolute().left(1).top(5).bottom(5).w(3).rounded(2).bg(t.accent)))
       .on_click((_event, cx) => this.navigate(row, cx))
       .when(target?.kind === "agent" && !disabled && row.kind !== "record", el => el.on_mouse_down("right", (_event, cx) => {
         cx.stop_propagation();
@@ -349,6 +357,10 @@ export default class UnifiedSidebar {
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(div().id("unified-task-" + row.id).min_w(0).truncate().line_height("16px").text_size(TYPE.md).font_weight(400).when(row.kind === "space", el => el.font_semibold().text_size(TYPE.md)).child(task))
         .when(Boolean(metadataLine), el => el.child(metadataLine)))
+      .when(agent && row.folded && row.childCount > 0, el => el.child(div()
+        .id("unified-fold-count-" + row.id).flex_none().px(5).h(17).rounded(6).bg(t.raised)
+        .text_size(TYPE.xs).text_color(row.branchStatus === "blocked" ? t.blocked : t.muted)
+        .child("+" + row.childCount)))
       .when(Boolean(usage), el => el.child(div().id("unified-context-" + row.id).h(19).line_height("19px").flex_none().text_size(TYPE.xs)
         .text_color(usage.level === "strong" ? t.blocked : usage.level === "warn" ? t.ansi3 : t.muted)
         .when(!this.popupTooltipState?.open, el => el.tooltip(usage.tooltip)).child(usage.label)))
@@ -382,7 +394,10 @@ export default class UnifiedSidebar {
         .child(div().w(18).h(18).mt(frame.density === "compact" ? 4 : 3).flex_none().rounded(4).flex().items_center().justify_center().text_color(t.dim).when(Boolean(row.foldable), el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click((_event, cx) => { cx.stop_propagation(); this.fold(row, cx); }).child(svg(chrome(row.folded ? "chevron-right" : "chevron-down")).size(10))))
         .child(div().flex_1().min_w(0).child(owner.row(row.sourceSpace, row.sourceGroup, st, t, frame.density, true, pin)));
     }
-    if (["section", "statussection"].includes(row.kind)) return h_flex().id(`unified-section-${row.id}`).h(27).mt(index ? 6 : 0).pl(4 + depth * TREE_STEP).pr(SIDEBAR_COLUMNS.inset).gap(5).flex_none().items_center().when(index > 0, el => el.border_t(1).border_color(t.border)).text_size(TYPE.xs).text_color(t.muted || t.dim)
+    if (["section", "statussection"].includes(row.kind)) return h_flex().id(`unified-section-${row.id}`).h(27).mt(index ? 6 : 0).pl(4 + depth * TREE_STEP).pr(SIDEBAR_COLUMNS.inset).gap(5).flex_none().items_center().text_size(TYPE.xs).text_color(t.muted || t.dim)
+      // Extend only the separator through the list padding, keeping the header hit area inset.
+      .when(index > 0, el => el.relative().pt(1).child(div().id(`unified-divider-${row.id}`)
+        .absolute().top(0).left(-LIST_INSET).right(-LIST_INSET).h(1).bg(t.border)))
       .when(Boolean(row.foldable), el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click((_event, cx) => this.fold(row, cx)))
       .child(div().w(18).h(16).flex_none().flex().items_center().justify_center().when(Boolean(row.foldable), el => el.child(svg(chrome(row.folded ? "chevron-right" : "chevron-down")).size(9))))
       .child(div().w(18).h(16).mr(3).flex_none().flex().items_center().justify_center()
@@ -411,7 +426,7 @@ export default class UnifiedSidebar {
     const details = [title, this.metadata(row, true, frame.home), row.agent ? statusName(row.status) : "", target.reason, this.contextFor?.(target)?.tooltip].filter(Boolean).join("\n");
     let icon = svg(chrome(target.kind === "space" ? "folder" : target.kind === "tab" ? "layers" : "terminal")).size(16);
     if (row.kind === "space" && row.sourceGroup?.rows?.length === 1) icon = owner?.projectIcon?.(row.sourceGroup, 16) || icon;
-    if (program?.icon) icon = program.tint ? svg(program.icon).size(16) : image(program.icon).size(16);
+    if (program?.icon) icon = this.programIcon(program, t, 16);
     return div().id(this.tooltipKey("unified-rail-" + row.id)).w_full().h(32).flex_none().flex().items_center().justify_center()
       .role("button").accessibility_label(details).selected(selected).disabled(disabled).text_color(disabled ? t.dim : selected ? t.foreground : t.muted)
       .when(!this.popupTooltipState?.open, el => el.tooltip(details))
@@ -514,8 +529,8 @@ export default class UnifiedSidebar {
         .child(iconButton("unified-new-space", chrome("plus"), "New space", () => run("space.new")).size(28).rounded(7))
         .child(div().w(20).h(1).mt(3).bg(t.border))))
       .when(!collapsed, el => el.child(v_flex().id(this.tooltipKey("unified-controls")).flex_none().pb(4)
-        // The toolbar plus divider end 31px down, where the pane header and Files header draw their lines.
-        .child(h_flex().id("unified-toolbar").w_full().min_w(0).h(30).px(7).gap(3).items_center()
+        // In a framed sheet the 1pt top border and 31pt toolbar line up with the 32pt panel header.
+        .child(h_flex().id("unified-toolbar").w_full().min_w(0).h(frame.framed ? 31 : 30).px(7).gap(3).items_center()
           .child(dropdown("unified-view-menu", viewControl, [["project", "Projects"], ["status", "Status"]], view, changeView))
           .child(div().flex_1())
           .child(dropdown("unified-filter-menu", filterControl, [["all", "All"], ["active", "Active"], ["attention", "Needs attention"]], frame.filter, changeFilter))
@@ -535,7 +550,7 @@ export default class UnifiedSidebar {
         .cursor_pointer().hover(el => el.bg(t.hover)).on_click((_e, cx) => this.nextAttention(cx))
         .child(div().flex_1().min_w(0).truncate().child(queueLabel))
         .child(div().text_color(t.accent).child("Next ›"))))
-      .child(v_flex().id("unified-sidebar-rows").flex_1().min_h(0).min_w(0).px(collapsed ? 2 : 6).gap(ROW_GAP).overflow_y_scrollbar().track_scroll(this.scroll)
+      .child(v_flex().id("unified-sidebar-rows").flex_1().min_h(0).min_w(0).px(collapsed ? 2 : LIST_INSET).gap(ROW_GAP).overflow_y_scrollbar().track_scroll(this.scroll)
         .on_mouse_up("left", (_event, cx) => { if (owner.drag) { owner.drag = owner.over = null; cx.notify(); } }).children(body)
         .when(!rows.length && !collapsed, el => el.child(div().px(8).py(12).text_size(TYPE.sm).text_color(t.dim).child(this.result ? "No matching workspaces or agents" : "Preparing workspace…")))
         .when(collapsed && !railRows.length, el => el.child(div().id("unified-rail-empty").h(32).flex().items_center().justify_center().text_color(t.dim).accessibility_label(this.result ? "No matching workspaces or agents" : "Preparing workspace…")

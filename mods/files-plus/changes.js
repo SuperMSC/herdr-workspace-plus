@@ -750,8 +750,8 @@ export default class Changes {
         if (e.key === "n") { cx.stop_propagation(); this.nextUnviewed(cx); }
         else if (e.key === "v") { cx.stop_propagation(); this.markViewed(cx); }
       })
-      // Same shape as the Files header: one 26px row, then a full-width divider 30px down.
-      .child(v_flex().id("git-context-header").flex_none().px(8).pt(2).pb(2)
+      // Match the Files header, with 3pt above and below the 26pt row on the sheet.
+      .child(v_flex().id("git-context-header").flex_none().px(8).pt(this.props.bare ? 3 : 2).pb(this.props.bare ? 3 : 2)
         .child(h_flex().h(26).gap(3).items_center()
           .child(h_flex().flex_1().min_w(0).h(24).px(5).gap(6).items_center()
             .child(div().min_w(0).truncate().text_size(TYPE.md).text_color(t.foreground).tooltip(where).child(title))

@@ -344,7 +344,7 @@ export default class Footer {
     // Herdr's sheet look: the footer sits under the sheet on the window's own color, with no rule,
     // level with the sidebar's foot, which already names the machine.
     const sheet = this.p?.sheet === true;
-    return h_flex().id("workspace-plus-footer").size_full().min_w(0).px(sheet ? 10 : 14).gap(16).items_center()
+    return h_flex().id("workspace-plus-footer").size_full().min_w(0).pt(sheet ? this.p.topInset ?? 0 : 0).px(sheet ? 10 : 14).gap(16).items_center()
       .bg(t.chrome).when(!sheet, el => el.border_t(1).border_color(t.border)).text_size(TYPE.sm).line_height("16px").text_color(t.muted)
       .child(h_flex().id("workspace-status-context").h(24).line_height("16px").gap(16).items_center().flex_none()
         .when(hasPopover && Boolean(space?.tabs?.length), el => el.child(this.navigation(t)))

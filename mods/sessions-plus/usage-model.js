@@ -181,36 +181,44 @@ export function summarize(files, { now = Date.now(), limited = false, warnings =
   return result;
 }
 
-/**
- * Replace Codex token totals with the account's daily totals (`[{ date, tokens }]`), which also count sessions
- * deleted locally or run with --ephemeral. Each day takes the larger of the account and local counts, so a day the
- * account has not reported yet (usually today) keeps its local logs. Cost is an estimate: account tokens times the
- * average API list price per token of all retained local Codex logs. Models, projects and sessions stay local.
- */
+// Account buckets contain totals only. Use a single blended API rate for the whole range.
+// Unpriced local tokens must not dilute the sample or turn a missing price into a zero rate.
+function localRate(totals) {
+  const priced = totals.tokens.total - totals.unpricedTokens;
+  return priced > 0 && totals.cost > 0 ? totals.cost / priced : null;
+}
+
 export function withAccountUsage(result, accountDays, { now = result.generatedAt ?? Date.now() } = {}) {
   const local = result.byDay?.codex ?? {}, server = new Map((accountDays ?? []).map(day => [day.date, day.tokens]));
-  let localCost = 0, localTokens = 0;
-  for (const day of Object.values(local)) { localCost += day.cost; localTokens += day.tokens; }
-  const rate = localTokens > 0 ? localCost / localTokens : null;
+  const through = [...server.keys()].sort().at(-1) ?? null;
+  const monthRate = localRate(result.ranges["30d"].providers.codex);
+  // Take the larger daily reading to fill gaps and avoid counting the same usage twice.
   const dayValue = date => {
-    const own = local[date] ?? { cost: 0, tokens: 0 }, tokens = server.get(date);
-    return Number.isFinite(tokens) && tokens > own.tokens ? { tokens, cost: rate === null ? own.cost : tokens * rate, account: true } : { ...own, account: false };
+    const own = local[date]?.tokens ?? 0, reported = server.get(date);
+    return Number.isFinite(reported) && reported > own ? { tokens: reported, account: true } : { tokens: own, account: false };
   };
   const ranges = {};
   for (const [range, view] of Object.entries(result.ranges)) {
-    const codex = view.providers.codex, total = { tokens: 0, cost: 0, accountDays: 0 };
+    const codex = view.providers.codex;
+    const sampleRate = localRate(codex), rate = sampleRate ?? monthRate;
+    let tokens = 0, accountDaysUsed = 0;
     for (const day = new Date(view.from); +day <= now; day.setDate(day.getDate() + 1)) {
-      const value = dayValue(localDay(+day)); total.tokens += value.tokens; total.cost += value.cost; if (value.account) total.accountDays++;
+      const value = dayValue(localDay(+day));
+      tokens += value.tokens;
+      if (value.account) accountDaysUsed++;
     }
-    const account = { tokens: total.tokens, localTokens: codex.tokens.total, localCost: codex.cost, rate, through: [...server.keys()].sort().at(-1) ?? null, accountDays: total.accountDays };
-    const providers = { ...view.providers, codex: { ...codex, cost: rate === null ? codex.cost : total.cost, account } };
+    const account = { tokens, localTokens: codex.tokens.total, localCost: codex.cost, rate,
+      rateRange: sampleRate !== null ? range : monthRate !== null ? "30d" : null, through, accountDays: accountDaysUsed };
+    const providers = { ...view.providers, codex: { ...codex, cost: rate === null ? codex.cost : tokens * rate, account } };
     ranges[range] = { ...view, providers, cost: TOKEN_PROVIDERS.reduce((sum, provider) => sum + providers[provider].cost, 0) };
   }
   const days = result.days.map(day => {
-    const value = dayValue(day.date); if (!value.account) return day;
-    return { ...day, providers: { ...day.providers, codex: { requests: 0, ...day.providers.codex, tokens: value.tokens, cost: value.cost } } };
+    const { tokens } = dayValue(day.date);
+    if (!tokens) return day;
+    const cost = monthRate === null ? 0 : tokens * monthRate;
+    return { ...day, providers: { ...day.providers, codex: { requests: 0, ...day.providers.codex, tokens, cost } } };
   });
-  return { ...result, ranges, days, account: { codex: { through: [...server.keys()].sort().at(-1) ?? null, rate } } };
+  return { ...result, ranges, days, account: { codex: { through, rate: monthRate } } };
 }
 
 export function formatTokens(value) {

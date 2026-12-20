@@ -96,3 +96,9 @@ test("Hide names draws aliases for project, space, path, branch and machine text
   assert(f.commands.every(([name, args]) => name !== "space.new" || args.folder === "/Users/me/project"));
   names.namesToggle(); assert(strings(f.render()).includes("docs"));
 });
+
+test("project initials keep emoji and flags together", () => {
+  for (const glyph of ["👨🏽‍💻", "🇸🇬", "文"]) assert.equal(model.projectInitial("  " + glyph + " Workspace"), glyph);
+  assert.equal(model.projectInitial("bash"), "B");
+  assert.equal(model.projectInitial(""), "?");
+});

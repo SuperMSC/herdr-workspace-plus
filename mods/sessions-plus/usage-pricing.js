@@ -1,7 +1,7 @@
 // Local list prices for estimating what recorded agent usage would cost at API rates.
 // Not a bill: subscription plans are charged differently. Update PRICING_DATE with the table.
 // USD per million tokens. Claude: platform.claude.com pricing; OpenAI: developers.openai.com pricing.
-export const PRICING_DATE = "2026-11-22";
+export const PRICING_DATE = "2026-12-20";
 
 const claude = (input, output, cacheRead, write5m = input * 1.25, write1h = input * 2, extra = {}) => ({ input, output, cacheRead, write5m, write1h, ...extra });
 const openai = (input, cacheRead, output, write, long = null) => ({ input, output, cacheRead, write5m: write, write1h: write, ...(long ? { long } : {}) });
@@ -34,6 +34,8 @@ export const PRICES = {
   },
   codex: {
     // Requests over 272K input tokens are billed at the long-context rates for the whole request.
+    // https://developers.openai.com/api/docs/models/gpt-6.3-astra
+    "gpt-6.3-astra": { ...openai(8, 0.4, 40, 10, { threshold: 272000, input: 16, cacheRead: 0.8, output: 60, write5m: 20, write1h: 40 }), write1h: 20 },
     "gpt-6.2-astra": openai(8, 0.4, 40, 10, { threshold: 272000, input: 16, cacheRead: 0.8, output: 60, write5m: 20, write1h: 20 }),
     "gpt-6.2-sol": openai(2, 0.1, 10, 2.5, { threshold: 272000, input: 4, cacheRead: 0.2, output: 15, write5m: 5, write1h: 5 }),
     "gpt-6.1-sol": openai(2, 0.1, 10, 2.5, { threshold: 272000, input: 4, cacheRead: 0.2, output: 15, write5m: 5, write1h: 5 }),

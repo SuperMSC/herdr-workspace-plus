@@ -48,11 +48,13 @@ test("default branches leave only the project-relative path while feature branch
  const root={...f.row,place:'/work/repo',w:{...f.row.w,folder:'/work/repo'},g:{...f.row.g,branch:'main'}},flat=f.view.row(root,f.group,f.state,f.t,'detailed',true);assert.equal(flat.attrs.h,28);assert(!nodes(flat).some(node=>node.attrs.id==='sidebar-details-space-s1'));
 });
 
-test("project letter tiles use theme ANSI ink over a 20 percent tint in light and dark themes",()=>{
+test("unified project tiles use solid colors while classic tiles follow light and dark theme ink",()=>{
  const f=fixture();
  for(const ink of ['#4275be','#8ab4f8']){
   const t={...f.t,ansi4:ink},group={...f.group,color:'ansi4'},head=f.view.groupHead(group,f.state,t,0,'detailed',true),tile=nodes(head).find(node=>node.attrs.size===18&&node.childNodes.includes('R'));
-  assert(tile);assert.equal(tile.attrs.text_color,ink);assert.equal(tile.attrs.bg,ink+'33');
+  assert(tile);assert.equal(tile.attrs.text_color,'#FFFFFF');assert.equal(tile.attrs.bg,'#3566C4');
+  const classic=model.projectMark(t,group.name,group.color);
+  assert.equal(classic.foreground,ink);assert.equal(classic.background,ink+'33');
  }
 });
 
@@ -61,6 +63,9 @@ test("unified task trailing columns reserve status width only for visible states
  const deps={...model,div:element,svg:element,image:element,h_flex:element,v_flex:element,theme:()=>t},source=readFileSync(new URL('../mods/project-spaces/unified.js',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace('export default class','return class'),Unified=uiFunction(...Object.keys(deps),source)(...Object.values(deps)),view=new Unified();
  const row={id:'agent:t1',kind:'agent',agent:true,title:'herdr.app 最新版本与 agent 工作区',program:{name:'Codex',agent:true},metadata:'',target:{kind:'agent',address:'t1'}},cx={notify(){},stop_propagation(){}};
  const draw=(status,density,overrides={})=>view.entityRow({...row,status,branchStatus:status,...overrides},0,{density},cx),find=(tree,prefix)=>nodes(tree).find(node=>node.attrs.id===prefix+row.id);
+ const badge=find(draw("blocked","detailed",{folded:true,childCount:3}),"unified-fold-count-");
+ assert.equal(badge.attrs.text_color,t.blocked);assert.deepEqual(badge.childNodes,["+3"]);
+ assert.equal(find(draw("working","detailed",{folded:false,childCount:3}),"unified-fold-count-"),undefined);
  for(const density of ['detailed','compact'])for(const status of ['idle',null,'working','blocked','done','unknown']){
   view.hovered=null;const before=draw(status,density),actions=find(before,'unified-actions-'),pin=find(before,'unified-agent-pin-slot-'),slot=find(before,'unified-status-slot-'),statusWidth=status==='idle'?13:['working','blocked','done','unknown'].includes(status)?density==='detailed'?72:13:0;
   assert.equal(actions.attrs.w,19+(statusWidth?3+statusWidth:0));assert.equal(slot?.attrs.w||0,statusWidth);assert.equal(actions.childNodes.length,statusWidth?2:1);assert.equal(pin.attrs.size,19);assert.equal(pin.childNodes.length,0);

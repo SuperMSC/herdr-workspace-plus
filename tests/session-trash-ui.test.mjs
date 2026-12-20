@@ -1,4 +1,4 @@
-import { uiFunction } from "./helpers/ui-function.mjs";
+import { uiFunction, namesFixture } from "./helpers/ui-function.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
@@ -644,4 +644,49 @@ test("captured session actions retain notes and prompt targets without following
   const recycled = new f.Actions(); recycled.init({ ...captured, overlay: "recycled-menu" }, f.cx);
   assert.equal(recycled.items.find(item => item.id === "prompt-queue").disabled, true); assert.equal(recycled.items.find(item => item.id === "screen-picker").disabled, true);
   assert.deepEqual(f.launches, []);
+});
+
+test("sheet Sessions keeps the 32pt header above the context and search", async () => {
+  const f = harness({ role: "sessions" }), panel = f.panel();
+  await f.finish();
+  panel.p.bare = true;
+  for (const all of [false, true]) {
+    panel.all = all;
+    const tree = panel.render(f.cx);
+    assert.equal(tree.childNodes[0].attributes.id, "sessions-toolbar");
+    assert.equal(tree.childNodes[0].attributes.h, 32);
+    assert.equal(tree.childNodes[1].attributes.id, "sessions-header-divider");
+    assert.equal(Boolean(find(tree, "sessions-context")), !all);
+  }
+});
+test("the sheet footer keeps settings and machine selection without a second border", () => {
+  const calls = [], overlays = [];
+  const Footer = viewClass("sidebar-footer", {
+    theme: () => ({}), run: name => calls.push(name), updates: () => ({ app: { ready: true } }),
+    layout: () => ({ id: "sidebar", size: { px: 260 } }), spaces: () => [{ active: true, machine: "remote" }],
+    openOverlay: options => overlays.push(options), div: element, svg: element, h_flex: element,
+  });
+  const footer = new Footer();
+  footer.init({ sheet: true, topInset: 4 });
+  const tree = footer.render();
+  assert.equal(tree.attributes.pt, 4);
+  assert.equal(tree.attributes.border_t, undefined);
+  assert.match(text(tree), /remote/);
+  find(tree, "sheet-settings").events["on_click:"]();
+  find(tree, "sheet-machines").events["on_click:"]();
+  assert.deepEqual(calls, ["app.settings"]);
+  assert.equal(overlays[0].props.menu, "machines");
+});
+test("Hide names covers the machine in the sheet sidebar footer, its tooltip and accessibility label", () => {
+  const names = namesFixture(true);
+  const Footer = viewClass("sidebar-footer", {
+    theme: () => ({}), run() {}, updates: () => ({ app: {} }), layout: () => ({ id: "sidebar", size: { px: 260 } }),
+    spaces: () => [{ active: true, machine: "build-box.example.com" }], openOverlay() {},
+    hn: names.hn, div: element, svg: element, h_flex: element,
+  });
+  const footer = new Footer();
+  footer.init({ sheet: true });
+  const tree = footer.render(), machine = find(tree, "sheet-machines");
+  assert.doesNotMatch(JSON.stringify([text(tree), machine.attributes.tooltip, machine.attributes.accessibility_label]), /build-box/);
+  assert.equal(machine.attributes.tooltip, names.hn.machine("build-box.example.com"));
 });

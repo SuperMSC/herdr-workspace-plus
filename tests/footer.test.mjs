@@ -210,8 +210,9 @@ test('footer context, agent count, commands and the real memory badge share cent
 });
 
 test("on Herdr's sheet the footer drops its rule and the machine name the sidebar foot already shows, and keeps quota and resources", () => {
-  const sheet = fixture({ props: { sheet: true }, spaces: [{ active: true, machine: "remote-host", branch: "main" }], agents: [{ status: "blocked" }] });
+  const sheet = fixture({ props: { sheet: true, topInset: 4 }, spaces: [{ active: true, machine: "remote-host", branch: "main" }], agents: [{ status: "blocked" }] });
   const tree = sheet.render(), context = text(find(tree, "workspace-status-context"));
+  assert.equal(tree.attributes.pt, 4);
   assert.equal(tree.attributes.border_t, undefined);
   assert.doesNotMatch(context, /remote-host|This computer/);
   assert.match(context, /main/); assert.match(context, /1 agents/); assert.match(context, /1 needs you/);

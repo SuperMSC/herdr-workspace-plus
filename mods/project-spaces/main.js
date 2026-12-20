@@ -11,9 +11,9 @@ import { hn } from "./names.js";
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { spaces, machines, panes, agents, terminals, focused, run, exec, theme, shared, setShared, watchFolder, window, layout, props, home, appHome, checking } from "herdr";
+import { spaces, machines, panes, agents, terminals, focused, run, exec, theme, shared, setShared, watchFolder, window, layout, layoutOptions, props, home, appHome, checking } from "herdr";
 import {
-  gitAlerts, STATE_KEY, FILTER_KEY, DENSITY_KEY, ICONS_KEY, ICONS_REFRESH_KEY, SIDEBAR_COLUMNS, projectDensity, groupPath, spacePath, echoesName, filterProjectGroups, projectIconRoot, projectMark, normalizeState, buildGroups, targetOrder, moves, assignSpace, moveGroup, toggleFold, prune, sameState,
+  gitAlerts, STATE_KEY, FILTER_KEY, DENSITY_KEY, ICONS_KEY, ICONS_REFRESH_KEY, SIDEBAR_COLUMNS, projectDensity, groupPath, spacePath, echoesName, filterProjectGroups, projectIconRoot, projectMark, projectInitial, normalizeState, buildGroups, targetOrder, moves, assignSpace, moveGroup, toggleFold, prune, sameState,
 } from "./model.js";
 import { menuTooltipState, menuTooltipKey, endMenuTooltip } from "./menu-tooltip.js";
 import { Menu, openMenu, menuRows } from "./menus.js";
@@ -475,7 +475,7 @@ export default class ProjectSpaces extends View {
   groupHead(group, st, t, n, density = "detailed", tree = false, pinControl = null) {
     const project = st.mode === "project", realLocation = project ? group.displayLocation === undefined ? groupPath(group, this.home) : group.displayLocation : null, details = density === "detailed" && realLocation && !echoesName(realLocation, group.name);
     const location = shownLocation(realLocation), groupName = hn.name(group.name);
-    const mark = projectMark(t, group.name, group.color);
+    const mark = projectMark(t, group.name, group.color, tree);
     const projectIcon = project ? this.projectIcon(group) : null;
     const target = this.drag && this.over?.kind === "group" && this.over.id === group.key && !(this.drag.kind === "group" && this.drag.id === group.key);
     const joining = target && this.drag.kind === "space" && project;
@@ -517,7 +517,7 @@ export default class ProjectSpaces extends View {
       .on_mouse_down("right", () => { if (project) this.groupMenu(group); })
       .child(h_flex().w(tree ? 18 : 11).when(tree, el => el.h(18)).flex_none().items_center().justify_center().child(svg(chrome(group.folded ? "chevron-right" : "chevron-down")).size(11).text_color(t.dim)))
       .when(project, el => el.child(projectIcon ? projectIcon.mr(tree ? 3 : 0) : h_flex().size(18).mr(tree ? 3 : 0).flex_none().rounded(5).bg(mark.background).items_center().justify_center()
-        .text_size(TYPE.xs).font_bold().text_color(mark.foreground).child([...groupName][0]?.toUpperCase() ?? "?")))
+        .text_size(TYPE.xs).font_bold().text_color(mark.foreground).child(tree ? projectInitial(groupName) : [...groupName][0]?.toUpperCase() ?? "?")))
       .when(!project, el => el.child(div().size(8).flex_none().rounded(4).bg(tone(t, group.statusGroup))))
       .child(v_flex().flex_shrink(1).when(tree, el => el.flex_1()).min_w(0).gap(2).child(tree ? treeTitle : div().truncate().font_medium().text_color(t.foreground).child(groupName))
         .when(Boolean(details), el => el.child(div().truncate().text_size(TYPE.xs).text_color(t.dim).when(tree, el => el.line_height("14px")).child(location.short))))
@@ -551,7 +551,7 @@ export default class ProjectSpaces extends View {
     const relative = realLocation && !realLocation.repeat && !echoesName(realLocation, w.name) ? location.short : "";
     const details = density === "detailed" && (tree ? Boolean(relative || showBranch || solo && group.name !== w.name) : Boolean(relative));
     const machineBadge = w.machine ? !nested || parentLocation?.mixed || (group.machine ?? null) !== w.machine ? `@${hn.machine(w.machine)}` : "" : nested && (group.machine || parentLocation?.mixedMachines) ? "local" : "";
-    const mark = projectMark(t, solo ? group.name : w.name, solo ? group.color : null);
+    const mark = projectMark(t, solo ? group.name : w.name, solo ? group.color : null, tree);
     const projectIcon = solo ? this.projectIcon(group) : null;
     const target = this.drag?.kind === "space" && this.over?.kind === "space" && this.over.id === w.id && this.drag.id !== w.id;
     const loud = w.status === "blocked" || w.status === "done";
@@ -560,7 +560,7 @@ export default class ProjectSpaces extends View {
         ? svg(chrome("branch")).size(13).flex_none().text_color(t.dim)
         : div().size(13).flex_none().flex().items_center().justify_center().when(Boolean(w.status) && w.status !== "idle", el => el.child(div().size(6).rounded(3).bg(tone(t, w.status)).when(!this.tooltipState()?.open, el => el.tooltip("Directory activity: " + statusLabel(w.status)))))
       : projectIcon || h_flex().size(18).flex_none().rounded(5).bg(mark.background).items_center().justify_center()
-        .text_size(TYPE.xs).font_bold().text_color(mark.foreground).child([...spaceName][0]?.toUpperCase() ?? "?");
+        .text_size(TYPE.xs).font_bold().text_color(mark.foreground).child(tree ? projectInitial(spaceName) : [...spaceName][0]?.toUpperCase() ?? "?");
     const treeMarker = nested ? svg(chrome(r.g?.linked ? "branch" : "folder")).size(14).text_color(t.muted || t.dim) : sourceMarker;
     const marker = tree ? h_flex().w(18).h(18).mr(3).flex_none().items_center().justify_center().child(treeMarker) : sourceMarker;
     const ci = this.ci?.[JSON.stringify([w.machine ?? null, r.place])];
@@ -643,7 +643,12 @@ export default class ProjectSpaces extends View {
     const radius = find(layout(), "workspace-sidebar-surface")?.radius;
     if (this.unifiedView) {
       this.ci = shared("files-plus.sidebar-ci.v1");
-      const content = this.unifiedView.render({ groups, fullGroups: groups, state: st, density, query: this.queryText, filter: this.projectFilter, collapsed, snapshots, home: this.home, popupTooltipState: this.tooltipState() }, this, cx);
+      const gap = Number(layoutOptions().pane_gaps) || 0;
+      const content = this.unifiedView.render({ framed: gap > 0, groups, fullGroups: groups, state: st, density, query: this.queryText, filter: this.projectFilter, collapsed, snapshots, home: this.home, popupTooltipState: this.tooltipState() }, this, cx);
+      // Inset only the list, leaving the traffic lights and footer in place.
+      if (gap) return v_flex().id("workspace-project-frame").size_full().min_w(0).min_h(0).bg(t.chrome)
+        .px(collapsed ? Math.min(4, gap) : gap)
+        .child(content.bg(t.background).rounded(12).border_1().border_color(t.border).overflow_hidden());
       return Number.isFinite(radius) ? content.rounded_t(radius).overflow_hidden() : content;
     }
     const filteredGroups = filterProjectGroups(groups, { query: this.queryText, filter: this.projectFilter });
@@ -678,4 +683,3 @@ export default class ProjectSpaces extends View {
         .children(body));
   }
 }
-

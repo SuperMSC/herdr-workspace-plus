@@ -93,9 +93,19 @@ export function groupColor(state, key, name = key) {
   return state.groups[key]?.color ?? PALETTE[hash(name) % PALETTE.length];
 }
 
-/** Theme ink on a 20% tint; automatic project colors follow the displayed name. */
-export function projectMark(t, name, color = null) {
+// Keep the selected hue recognizable on dark and light sidebars.
+const MARK_COLORS = { ansi1: "#B83C5B", ansi2: "#22784F", ansi3: "#A8551B",
+  ansi4: "#3566C4", ansi5: "#7250C5", ansi6: "#11766F" };
+
+export function projectInitial(name) {
+  const text = String(name ?? "").trim();
+  // Keep flags, skin tones and joined emoji together; GPUI's JS runtime may not have Intl.
+  const glyph = /^(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]*(?:\u200D\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]*)*|.\p{M}*)/u.exec(text)?.[0];
+  return glyph?.toUpperCase() || "?";
+}
+export function projectMark(t, name, color = null, rounded = false) {
   const key = PALETTE.includes(color) ? color : PALETTE[hash(name) % PALETTE.length];
+  if (rounded) return { foreground: "#FFFFFF", background: MARK_COLORS[key] };
   const foreground = t[key] || t.accent;
   const rgb = /^#[\da-f]{3}$/i.test(foreground) ? "#" + [...foreground.slice(1)].map(char => char + char).join("") : foreground;
   return { foreground, background: /^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(rgb) ? rgb.slice(0, 7) + "33" : "#00000000" };
