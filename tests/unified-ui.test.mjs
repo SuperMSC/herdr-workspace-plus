@@ -551,4 +551,7 @@ test("a framed project header puts its divider 32pt below the top edge including
   const controls = nodes(tree).find(node => node.attrs.id === "unified-controls");
   assert.equal(1 + controls.childNodes[0].attrs.h, 32);
   assert.equal(controls.childNodes[1].attrs.id, "unified-header-divider");
+  const sheet = nodes(harness().render({ headerHeight: 33 })).find(node => node.attrs.id === "unified-toolbar");
+  assert.equal(sheet.attrs.h, 33);
+  assert.equal(nodes(harness().render()).find(node => node.attrs.id === "unified-toolbar").attrs.h, 30);
 });

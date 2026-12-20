@@ -529,8 +529,9 @@ export default class UnifiedSidebar {
         .child(iconButton("unified-new-space", chrome("plus"), "New space", () => run("space.new")).size(28).rounded(7))
         .child(div().w(20).h(1).mt(3).bg(t.border))))
       .when(!collapsed, el => el.child(v_flex().id(this.tooltipKey("unified-controls")).flex_none().pb(4)
-        // In a framed sheet the 1pt top border and 31pt toolbar line up with the 32pt panel header.
-        .child(h_flex().id("unified-toolbar").w_full().min_w(0).h(frame.framed ? 31 : 30).px(7).gap(3).items_center()
+        // On the sheet the owner computes the height that lines the divider up with the panel headers.
+        // Elsewhere the toolbar plus divider end 31px down; a framed sheet adds its 1pt top border.
+        .child(h_flex().id("unified-toolbar").w_full().min_w(0).h(frame.headerHeight ?? (frame.framed ? 31 : 30)).px(7).gap(3).items_center()
           .child(dropdown("unified-view-menu", viewControl, [["project", "Projects"], ["status", "Status"]], view, changeView))
           .child(div().flex_1())
           .child(dropdown("unified-filter-menu", filterControl, [["all", "All"], ["active", "Active"], ["attention", "Needs attention"]], frame.filter, changeFilter))

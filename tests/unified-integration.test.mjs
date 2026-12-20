@@ -77,20 +77,25 @@ test('the framed unified sidebar takes its gap and corners from the selected Pan
   };
   const corners = radius => ({ radii: [radius, radius, radius, radius], outside: 'chrome' });
   const options = { pane_gaps: { set: {
-    roomy: { sheet: { gap: 6 }, main: { content: { pane: { gap: 6, corners: corners(9) } } }, panel: { corners: corners(11) } },
+    roomy: { sheet: { gap: 6 }, main: { content: { pane: { gap: 6, corners: corners(9) } } }, panel: { corners: corners(11), padding: 0 } },
     bare: { main: { content: { pane: { gap: 5, corners: corners(7) } } } },
   } } };
-  const draw = choice => {
+  const draw = (choice, bare = true) => {
     const frames = [], f = fixture(undefined, 'project', {
       v_flex: element, layoutOptions: () => ({ pane_gaps: choice }),
       UnifiedSidebar: class { init() {} render(frame) { frames.push(frame); return element(); } close() {} },
     });
-    Object.assign(f.layout, { options });
+    Object.assign(f.layout, { options, children: [
+      { id: 'sidebar-lists', type: 'column', padding: 0, children: [] },
+      { id: 'panel', type: 'column', padding: [1, 0], children: [{ id: 'panel-body', type: 'stack', children: [{ id: 'files', content: { mod: 'files-plus', props: { bare } } }] }] },
+    ] });
     return { tree: f.sidebar.render(f.cx), frame: frames.at(-1) };
   };
   // A named choice still frames the list, with the panel's corner radius rather than a fixed 12.
   let { tree, frame } = draw('roomy');
   assert.equal(frame.framed, true); assert.equal(tree.attrs.px, 6); assert.equal(tree.children[0].attrs.rounded, 11);
+  // Framed: 1pt border + 31pt toolbar = the panel's 0pt padding + 32pt header.
+  assert.equal(frame.headerHeight, 31);
   // Without a sheet or panel entry the pane's own gap and corners apply.
   ({ tree, frame } = draw('bare'));
   assert.equal(tree.attrs.px, 5); assert.equal(tree.children[0].attrs.rounded, 7);
@@ -98,5 +103,9 @@ test('the framed unified sidebar takes its gap and corners from the selected Pan
   for (const choice of ['off', 'missing']) {
     ({ tree, frame } = draw(choice));
     assert.equal(frame.framed, false); assert.equal(tree.attrs.id, undefined);
+    // Off: the panel keeps its 1pt top padding over the 32pt header and the list has none.
+    assert.equal(frame.headerHeight, 33);
   }
+  // A layout without bare sheet panels keeps the toolbar's own height.
+  assert.equal(draw('off', false).frame.headerHeight, undefined);
 });
