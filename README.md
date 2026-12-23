@@ -10,6 +10,7 @@ For an existing installation, run `node update.mjs`. The glass layout is optiona
 
 - **Glass layout** adds **Agent-Workspace-Glass** beside the existing layout: the same blocks as translucent cards over a bundled picture. See [Glass layout](#glass-layout).
 - **Motion** in the glass layout slides the highlight to the tab you switch to and lets the status dot of an agent that needs you breathe for a minute. Turn it off under **Settings → Look**.
+- `node configure-toolbar.mjs` rebuilds the private tab bar after its folder is moved out of `mods`. It used to report the folder as missing and stop.
 
 ## 0.24.0
 
@@ -185,7 +186,7 @@ The updater installs the current local source, replaces edits inside installed m
 | `--agents-plus` / `--native-agents` | Enable configurable agent pin groups or return to native Agents. |
 | `--unified-sidebar` / `--separate-sidebar` | Merge the two supported sidebar blocks or restore their recorded original structure. |
 
-New and rebuilt sheet layouts use a private `agent-workspace-tabs` copy when the installed Herdr tab bar is compatible. It leaves the outer margin to Sessions so the three panel buttons have equal spacing. For an existing layout, run `node configure-toolbar.mjs` once. It preserves the shipped mod and seeds the copy with the current per-space panel choices. The private copy stays independent of future Herdr updates.
+New and rebuilt sheet layouts use a private `agent-workspace-tabs` copy when the installed Herdr tab bar is compatible. It leaves the outer margin to Sessions so the three panel buttons have equal spacing. For an existing layout, run `node configure-toolbar.mjs` once. It preserves the shipped mod and seeds the copy with the current per-space panel choices. The private copy stays independent of future Herdr updates. To rebuild it from the installed Herdr, move `mods/agent-workspace-tabs` out of the `mods` folder and run the script again. The panel choices stay, and so does a layout that already has the rounded look described below; a square one switches to it. If the script cannot adapt that Herdr version or keeps its square tabs, delete the new folder, if any, move the old one back and run it once more.
 
 On compatible sheets the default pane gap is 4 pt. Use **Pane gaps** to change it. Tabs and panel buttons match the 30 pt height and 13 pt corner radius of Herdr’s Terminals tabs. Each macOS tab keeps a close button on its left edge, before the icon. The compact terminal uses a 28 pt header and 2 pt of vertical padding with the stock sheet settings. The unified sidebar shows colored project initials and a count for folded helpers. `node update.mjs` keeps an existing layout's look: run `node configure-toolbar.mjs` once to switch it. The Sessions button follows the tab bar, so all three buttons keep one shape. When the private tab bar was edited, Herdr changed its tab bar, or the layout differs from Herdr's sheet, the square look stays and the command prints why.
 
@@ -291,7 +292,7 @@ node configure-glass.mjs
 herdr-app do layout.switch '{"name":"Agent-Workspace-Glass"}'
 ```
 
-Switch back with `'{"name":"Agent-Workspace"}'` or under **Settings → Look**. Rerun `node configure-glass.mjs` after updating this package, rebuilding the tab bar or changing the original layout; if the glass layout then differs, the previous file goes to `layouts/.agent-workspace-backups/`. For your own picture, put it in the Herdr home and set `background.image` in `layouts/Agent-Workspace-Glass.json`; a rerun restores the bundled one.
+Switch back with `'{"name":"Agent-Workspace"}'` or under **Settings → Look**. Rerun `node configure-glass.mjs` after updating this package or changing the original layout; if the glass layout then differs, the previous file goes to `layouts/.agent-workspace-backups/`. For your own picture, put it in the Herdr home and set `background.image` in `layouts/Agent-Workspace-Glass.json`; a rerun restores the bundled one.
 
 **Motion**, on by default under **Settings → Look**, slides the highlight to the tab you switch to and lets the status dot of an agent that needs you breathe, in the tab bar and the sidebar. The dot breathes for a minute when the agent starts to need you, and again when you come back to Herdr after more than ten seconds. It does not go on forever because a running animation keeps Herdr redrawing. What is in front of you stays still: the selected tab, and the focused agent in the sidebar. If Herdr's tab bar has changed in a way the script does not know, it says so and the tabs stay still.
 

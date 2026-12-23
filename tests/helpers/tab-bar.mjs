@@ -1,9 +1,8 @@
 import { roundedTabs } from "../../workspace-look.mjs";
 
-/** The lines of Herdr's tab bar that this pack changes, in the smallest bar that runs.
+/** The lines of Herdr's sheet-tabs that this pack changes, in the smallest bar that runs.
  *  Herdr's own file is not part of this repository. */
-const SQUARE_BAR = `// Agent Workspace: sheet-tabs with the outer margin delegated to Sessions.
-import { div, svg, image, Background } from "gpui-kit";
+export const SHEET_TABS = `import { div, svg, image, Background } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, panes, run, theme, window } from "herdr";
 const TAB_HEIGHT = 35;
@@ -13,6 +12,7 @@ export default class TabBar {
     const space = spaces().find(space => space.active), shown = space?.tabs ?? [], allPanes = panes();
     const active = shown.findIndex(tab => tab.active), selected = shown[active]?.id;
     const compact = this.compact, tabWidth = Infinity, narrowTab = false;
+    const right = compact ? 4 : 12;
     // A full-screen program that paints its own background colors its tab.
     const sheets = [];
     const item = (c, i) => {
@@ -42,8 +42,11 @@ export default class TabBar {
         .text_size(12.5).when(on, el => el.bg(t.selected))
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
         .on_click((_e, cx) => this.choosePanel(id, cx));
-    return h_flex().child(h_flex().id("tab-scroll").children(shown.map(item))).child(div().bg(fade)).child(panelButton("files", false));
+    return h_flex().pr(right).child(h_flex().id("tab-scroll").children(shown.map(item))).child(div().bg(fade))
+      .child(panelButton("files", false)).child(panelButton("changes", false)).when(Boolean(w?.buttons), el => el.child(div()));
   }
 }
 `;
-export const TAB_BAR = roundedTabs(SQUARE_BAR);
+/** The private copy configure-toolbar.mjs makes of it. */
+export const TAB_BAR = roundedTabs("// Agent Workspace: sheet-tabs with the outer margin delegated to Sessions.\n" +
+  SHEET_TABS.replace("const right = compact ? 4 : 12;", "const right = w?.buttons ? (compact ? 4 : 12) : 0;"));

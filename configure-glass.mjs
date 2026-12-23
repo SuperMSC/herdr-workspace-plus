@@ -53,7 +53,7 @@ export function glassLayout(original) {
 }
 
 // The tab bar is shared with the original layout, which looks the same: it has no motion option.
-function glassTabs(bar) {
+export function glassTabs(bar) {
   const solid = solidFade(bar);
   try {
     const code = movingTabs(solid);

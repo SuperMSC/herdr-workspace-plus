@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { cloneLayout, install } from "../install.mjs";
 import { alignSheetToolbar, configureToolbar } from "../configure-toolbar.mjs";
-import { roundedLayout, roundedTabs, UnsupportedTabs } from "../workspace-look.mjs";
+import { movingTabs, roundedLayout, roundedTabs, UnsupportedTabs } from "../workspace-look.mjs";
 import { update } from "../update.mjs";
+import { SHEET_TABS, TAB_BAR } from "./helpers/tab-bar.mjs";
 import { isSheetLayout, useSheetWorkspace, useProjectSpaces, useAgentsPlus, usePaneHeader, useUnifiedSidebar, hasUnifiedSidebar, SHEET_FOOTER_HEIGHT } from "../workspace-layout.mjs";
 
 // Herdr 0.1.19's main layout (the sheet look), trimmed to the structure the integration reads.
@@ -243,7 +244,9 @@ test("toolbar migration leaves unknown upstream code, unrelated layouts and pers
   const target = join(home, "mods", "agent-workspace-tabs", "main.js");
   nativeSheetTabs(home);
   write(join(home, "mods", "sheet-tabs", "main.js"), "// Different version");
-  assert.equal(configureToolbar(home), false);
+  const notes = [];
+  assert.equal(configureToolbar(home, notes), false);
+  assert.deepEqual(notes, ["Herdr's sheet-tabs is not a version this pack can adapt."]);
   assert.equal(existsSync(target), false);
   nativeSheetTabs(home);
   assert.equal(alignSheetToolbar(home, sheetMain()), false);
@@ -344,6 +347,12 @@ test("an already rounded private tab bar gets its Sessions flag on rerun without
   assert.equal(readFileSync(join(target, "main.js"), "utf8"), code);
   assert.equal(configureToolbar(home, notes), false);
   assert.deepEqual(notes, ["Already aligned."]);
+  // The flag alone tells that this layout is made for rounded tabs, also when they have to be rebuilt.
+  rmSync(target, { recursive: true }); write(join(home, "mods", "sheet-tabs", "main.js"), SHEET_TABS);
+  const before = readFileSync(path, "utf8");
+  assert.equal(configureToolbar(home), true);
+  assert.equal(readFileSync(path, "utf8"), before);
+  assert.equal(readFileSync(join(target, "main.js"), "utf8"), TAB_BAR);
 });
 
 test("a tab bar that cannot be rounded keeps the square Sessions button and says why", t => {
@@ -357,6 +366,7 @@ test("a tab bar that cannot be rounded keeps the square Sessions button and says
   assert.equal(toolbarProps(saved).rounded, undefined);
   assert.equal(saved.options.pane_gaps.default, "off");
   assert.match(notes.join("\n"), /cannot patch; kept its square tabs/);
+  assert.doesNotMatch(notes.join("\n"), /Rebuilt|rounded tabs back/);
   // A stale flag is removed so the button never claims a shape the tabs do not have.
   const stale = structuredClone(saved);
   toolbarProps(stale).rounded = true;
@@ -366,5 +376,119 @@ test("a tab bar that cannot be rounded keeps the square Sessions button and says
     "// Agent Workspace: sheet-tabs with the outer margin delegated to Sessions.\n// edited\n");
   notes.length = 0;
   assert.equal(configureToolbar(home, notes), false);
-  assert.match(notes[0], /differs from this Herdr release's sheet-tabs/);
+  assert.match(notes[0], /differs from this Herdr release's sheet-tabs.*Move it out of the mods folder and rerun/);
+  // Doing exactly that works.
+  const target = join(home, "mods", "agent-workspace-tabs"), before = readFileSync(join(home, "layouts", "Agent-Workspace.json"), "utf8");
+  renameSync(target, join(home, "old-tabs"));
+  notes.length = 0;
+  assert.equal(configureToolbar(home, notes), true);
+  assert.match(notes.join("\n"), /Rebuilt .*agent-workspace-tabs/);
+  assert.match(readFileSync(join(target, "main.js"), "utf8"), /w\?\.buttons \? \(compact \? 4 : 12\) : 0/);
+  assert.equal(readFileSync(join(home, "layouts", "Agent-Workspace.json"), "utf8"), before);
+
+  // The same goes for a folder that lost a file.
+  rmSync(join(target, "sidebar.js"));
+  notes.length = 0;
+  assert.equal(configureToolbar(home, notes), false);
+  assert.match(notes[0], /not a complete mod folder\. Move it out of the mods folder and rerun/);
+  rmSync(target, { recursive: true });
+  assert.equal(configureToolbar(home), true);
+
+  // Without a version to rebuild from, the advice would leave the layout without any tabs.
+  write(join(target, "main.js"), "// Agent Workspace: sheet-tabs with the outer margin delegated to Sessions.\n// edited\n");
+  write(join(home, "mods", "sheet-tabs", "main.js"), "// Different version");
+  notes.length = 0;
+  assert.equal(configureToolbar(home, notes), false);
+  assert.match(notes[0], /leave it in place/); assert.doesNotMatch(notes[0], /Move it out/);
+  rmSync(target, { recursive: true });
+  notes.length = 0;
+  assert.equal(configureToolbar(home, notes), false);
+  assert.match(notes.join("\n"), /agent-workspace-tabs is missing\. If you moved it, move it back\. .*--rebuild-layout.*\n.*not a version this pack can adapt/);
+  assert.equal(existsSync(target), false);
+  write(join(target, "main.js"), "");
+  notes.length = 0;
+  assert.equal(configureToolbar(home, notes), false);
+  assert.match(notes.join("\n"), /not a complete mod folder\.$/);
+});
+
+test("a rounded tab bar moved out of the mods folder is rebuilt, and the layout changed since stays as it is", t => {
+  const edits = {
+    "another default gap and corners": gaps => { gaps.default = "off"; gaps.set[4].panel.corners.radii = [9, 9, 9, 9]; },
+    "no 4 pt gap": gaps => { gaps.default = "off"; gaps.choices.pop(); delete gaps.set[4]; },
+  };
+  for (const [name, edit] of Object.entries(edits)) {
+    const linked = roundedSheet();
+    find(linked, "tabs").content.mod = "agent-workspace-tabs";
+    const layout = roundedLayout(linked);
+    toolbarProps(layout).rounded = true;
+    edit(layout.options.pane_gaps);
+    const square = structuredClone(layout);
+    delete toolbarProps(square).rounded;
+
+    const { home } = updateFixture(t, layout), target = join(home, "mods", "agent-workspace-tabs"), old = join(home, "old-tabs");
+    const release = code => write(join(home, "mods", "sheet-tabs", "main.js"), code);
+    const rerun = () => { const notes = []; return [configureToolbar(home, notes), notes.join("\n")]; };
+    const check = (expected, code) => {
+      assert.deepEqual(JSON.parse(readFileSync(join(home, "layouts", "Agent-Workspace.json"), "utf8")), expected, name);
+      if (code) assert.equal(readFileSync(join(target, "main.js"), "utf8"), code, name);
+    };
+    nativeSheetTabs(home); release(SHEET_TABS);
+    write(join(home, "mods", "sheet-tabs", "added-later.js"), "export {};\n"); write(join(home, "mods", "sheet-tabs", "preview.svg"), "<svg/>");
+    for (const [mod, panels] of [["sheet-tabs", "Herdr's"], ["agent-workspace-tabs", "mine"]]) write(join(home, "data", mod, "store.json"), panels);
+
+    const [changed, notes] = rerun();
+    assert.equal(changed, true); assert.match(notes, /^Rebuilt .*agent-workspace-tabs from this Herdr release's sheet-tabs\.$/);
+    check(layout, TAB_BAR);
+    assert.deepEqual(readdirSync(target).sort(), ["added-later.js", "main.js", "mod.json", "sidebar.js"]);
+    assert.equal(readFileSync(join(home, "data", "agent-workspace-tabs", "store.json"), "utf8"), "mine");
+    assert.deepEqual(rerun(), [false, "Already aligned."]);
+
+    // A glass layout needs its motion in this file. The layout itself may have been edited and is left alone.
+    const glass = join(home, "layouts", "Agent-Workspace-Glass.json");
+    write(glass, "{}\n"); rmSync(target, { recursive: true });
+    assert.match(rerun()[1], /^Rebuilt [^\n]*$/);
+    check(layout, movingTabs(TAB_BAR)); assert.equal(readFileSync(glass, "utf8"), "{}\n");
+
+    // Herdr's bar may no longer be one this pack can round: the square bar comes back and the Sessions button follows it.
+    renameSync(target, old); nativeSheetTabs(home);
+    const unpatched = rerun();
+    assert.equal(unpatched[0], true);
+    assert.match(unpatched[1], /kept its square tabs\.\nTo get the rounded tabs back, which the glass layout needs, put your previous .* rerun\.\nRebuilt/);
+    check(square);
+    assert.deepEqual(rerun(), [false, unpatched[1].replace(/\nRebuilt.*/, "")]);
+    // Following that advice restores everything.
+    rmSync(target, { recursive: true }); renameSync(old, target);
+    assert.equal(rerun()[0], true);
+    check(layout, movingTabs(TAB_BAR));
+
+    // So does a later release this pack can round again, without resetting what was changed in the layout.
+    rmSync(target, { recursive: true }); rmSync(glass);
+    assert.match(rerun()[1], /\nTo get the rounded tabs back, put your previous/);
+    check(square);
+    rmSync(target, { recursive: true }); release(SHEET_TABS);
+    assert.equal(rerun()[0], true);
+    check(layout, TAB_BAR);
+
+    // The motion needs more of Herdr's code than the round shape does.
+    rmSync(target, { recursive: true }); write(glass, "{}\n"); release(SHEET_TABS.replace("this.measure(cx);", "this.measure();"));
+    assert.match(rerun()[1], /the glass layout's tabs stay still\.\nRebuilt/);
+    check(layout, TAB_BAR.replace("this.measure(cx);", "this.measure();"));
+  }
+});
+
+test("a square tab bar moved out of the mods folder comes back rounded together with its layout", t => {
+  const layout = roundedSheet();
+  find(layout, "tabs").content.mod = "agent-workspace-tabs";
+  const { home } = updateFixture(t, layout);
+  nativeSheetTabs(home); write(join(home, "mods", "sheet-tabs", "main.js"), SHEET_TABS);
+  assert.equal(configureToolbar(home), true);
+  const expected = roundedLayout(layout);
+  toolbarProps(expected).rounded = true;
+  assert.deepEqual(JSON.parse(readFileSync(join(home, "layouts", "Agent-Workspace.json"), "utf8")), expected);
+  assert.equal(readFileSync(join(home, "mods", "agent-workspace-tabs", "main.js"), "utf8"), TAB_BAR);
+  // Switched back to Herdr's own tabs by hand, it is linked to the rounded ones again.
+  const unlinked = structuredClone(expected);
+  find(unlinked, "tabs").content.mod = "sheet-tabs";
+  assert.equal(alignSheetToolbar(home, unlinked), true);
+  assert.deepEqual(unlinked, expected);
 });
