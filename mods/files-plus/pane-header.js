@@ -13,6 +13,7 @@ import { DIRTY_KEY } from "./editor-model.js";
 import { PANE_ACTION_KEY, claimable, paneMachine, paneMenuItems, paneMenuHeight } from "./pane-actions-model.js";
 import { clipboardImageKind, runPaneAction } from "./pane-actions.js";
 import { hn } from "./names.js";
+import { cardFill, rim } from "./glass.js";
 
 export const HEADER_ROLE = "pane-header";
 
@@ -156,7 +157,8 @@ export default class PaneHeader {
     }
     const sheet = this.sheet();
     return h_flex().id(`pane-head-${p.pane}`).size_full().pl(sheet ? Math.max(left, 14) : left).pr(sheet ? 14 : 10).gap(8).items_center()
-      .when(!sheet || !p.program_background, el => el.bg(t.background))
+      .when(!sheet || !p.program_background, el => el.bg(cardFill(t)))
+      .when(Boolean(t.glass_rim), el => el.relative().child(rim(t)))
       .when(!sheet, el => el.border_b(1).border_color(t.border)).text_size(TYPE.md)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.openMenu(p, cx); })

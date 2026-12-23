@@ -22,7 +22,7 @@ function element() {
 }
 const nodes = node => !node || typeof node !== "object" ? [] : [node, ...node.childNodes.flatMap(nodes)];
 const find = (tree, id) => nodes(tree).find(node => node.attrs.id === id);
-function harness({ props = {}, storedPath, tabName = "old.py", registered = true, header = false } = {}) {
+function harness({ props = {}, storedPath, tabName = "old.py", registered = true, header = false, theme = {} } = {}) {
   const p = { root: "/captured", path: "src/old.py", on: null, previewId: "preview-1", ...props };
   const row = { tab: "file-tab", pane: "file-pane", space: "space-1", root: p.root, path: storedPath || p.path, on: p.on, previewId: p.previewId };
   const state = { [FILE_TABS_KEY]: { tabs: registered ? { [row.tab]: row } : {}, pending: { other: "preserve" } }, [model.CHANGE_KEY]: { revision: 1 } };
@@ -34,7 +34,7 @@ function harness({ props = {}, storedPath, tabName = "old.py", registered = true
   const deps = { ...library, ...model, FILE_TABS_KEY, DIRTY_KEY: "files-plus.dirty.v1", headerShown: () => header, div: element, h_flex: element, v_flex: element, fileIcon: element,
     iconButton: (id, _icon, label, callback) => element().id(id).tooltip(label).on_click(callback),
     Preview: class { constructor(options) { this.options = options; } open(root, path, on) { opens.push({ root, path, on }); } refresh() { refreshes.push(true); } close() { closures.push(true); } render() { return element().id("preview-body"); } },
-    theme: () => ({}), settings: () => ({ zoom: 1 }), window: () => ({ platform: "macos" }),
+    theme: () => theme, settings: () => ({ zoom: 1 }), window: () => ({ platform: "macos" }),
     spaces: () => allSpaces, panes: () => allPanes, shared: key => state[key],
     setShared(key, value) { assert(!rendering, "render must never write shared state"); state[key] = value; writes.push(key); },
     run(...args) { assert(!rendering, "render must never run commands"); commands.push(args); }, openOverlay: spec => overlays.push(spec) };
@@ -56,6 +56,14 @@ test("center file preview captures its source and never follows another tab's fo
   f.render();
   assert.equal(f.view.root, "/remote/project"); assert.equal(f.view.on, "remote"); assert.equal(f.view.path, "a.py");
   assert.deepEqual(f.opens, [{ root: "/remote/project", path: "a.py", on: "remote" }]);
+});
+
+test("a glass card shows through a preview pane, while a preview dialog keeps a solid fill", () => {
+  const solid = { background: "#1c2029" }, glass = { ...solid, glass_side: "#2a313d80", glass_rim: "#ffffff47" };
+  const look = (theme, props) => { const { bg, pb } = harness({ theme, props }).render().attrs; return { bg, pb }; };
+  assert.deepEqual(look(solid), { bg: "#1c2029", pb: 0 });
+  assert.deepEqual(look(glass), { bg: "#00000000", pb: 12 });
+  assert.deepEqual(look(glass, { overlay: "o1" }), { bg: "#1c2029", pb: 0 });
 });
 
 test("reopened preview restores a registered renamed path but ignores a replaced terminal pane", () => {

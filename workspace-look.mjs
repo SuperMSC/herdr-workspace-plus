@@ -2,6 +2,7 @@
 import { WORKSPACE_TABS, SHEET_FOOTER_HEIGHT } from "./workspace-layout.mjs";
 
 const marker = "// Agent Workspace: rounded tabs v3.";
+const motionMarker = "// Agent Workspace: tab motion v1.";
 export const hasRoundedTabs = source => source.includes(marker);
 export class UnsupportedTabs extends Error {}
 const find = (node, id) => node.id === id ? node : node.children?.map(child => find(child, id)).find(Boolean);
@@ -46,6 +47,15 @@ export function roundedLayout(original) {
   return layout;
 }
 
+// Herdr's tab bar fades its overflow to chrome + "00". A glass layout's chrome already has an alpha,
+// so the two extra digits would make an invalid color.
+export const solidFade = source => source.replaceAll("`${t.chrome}00`", "`${t.chrome.slice(0, 7)}00`");
+
+function replaceOnce(source, anchor, replacement) {
+  if (source.split(anchor).length !== 2) throw new UnsupportedTabs("Unsupported tab bar near " + anchor);
+  return source.replace(anchor, () => replacement);
+}
+
 // Adapt the private copy in place so Herdr keeps its own drag, overflow, menu and panel logic.
 // Fail before writing either file if any expected anchor is missing or ambiguous.
 export function roundedTabs(original) {
@@ -53,10 +63,7 @@ export function roundedTabs(original) {
     throw new Error("Expected a managed Agent Workspace tab bar.");
   if (hasRoundedTabs(original)) return original;
   let source = original;
-  function change(anchor, replacement) {
-    if (source.split(anchor).length !== 2) throw new UnsupportedTabs("Unsupported tab bar near " + anchor);
-    source = source.replace(anchor, () => replacement);
-  }
+  const change = (anchor, replacement) => { source = replaceOnce(source, anchor, replacement); };
   change('const TAB_HEIGHT = 35;', `const TAB_HEIGHT = 34;
 ${marker}
 function programTile(t, program, status, active) {
@@ -104,5 +111,65 @@ function programTile(t, program, status, active) {
         .border_1().border_color(on ? t.foreground.slice(0, 7) + "38" : "#00000000")`);
   change('.text_size(12.5).when(on, el => el.bg(t.selected))', '.text_size(12.5).when(on, el => el.bg(t.foreground.slice(0, 7) + "21").font_medium())');
   change('.hover(s => s.bg(t.hover)).on_mouse_down("left", stop)\n        .on_click((_e, cx) => this.choosePanel', '.when(!on, el => el.hover(s => s.bg(t.hover))).on_mouse_down("left", stop)\n        .on_click((_e, cx) => this.choosePanel');
+  return solidFade(source);
+}
+
+// Add motion to the rounded bar: one selection slides to the tab you switch to, and the dots of the other tabs
+// breathe while an agent in them needs you. Only layouts whose motion option is on show either.
+// The imports are aliased because Herdr's own bar may start to use the same functions.
+export function movingTabs(original) {
+  if (original.includes(motionMarker)) return original;
+  let source = original;
+  const change = (anchor, replacement) => { source = replaceOnce(source, anchor, replacement); };
+  change(marker + "\n", `${marker}
+${motionMarker}
+import { agents as liveAgents, layoutOptions as lookOptions, window as appWindow } from "herdr";
+const SETTLE_MS = 400, BREATHE_MS = 60000, AWAY_MS = 10000;
+const breathe = el => el.loop("opacity", { from: 1, to: 0.3, period: 2000 });
+// A running loop keeps redrawing the window, so it lasts a minute from any of these starts.
+const breathLeft = (now, ...starts) => Math.max(0, ...starts.map(at => Math.abs(now - at) < BREATHE_MS ? at + BREATHE_MS - now : 0));
+let selections = 0;
+// Where the selection goes. A new id starts it in place instead of sliding: in another space, and when the
+// selected tab itself is moved or resized, so it never trails behind the text it belongs to.
+function selectionAt(last, space, tab, widths, pad, now) {
+  if (!widths.length || !widths.every(Number.isFinite)) return last?.space === space ? last : null;
+  const width = widths.at(-1) - 2 * pad, left = widths.reduce((sum, w) => sum + w, pad) - widths.at(-1);
+  const same = last?.space === space, until = same ? last.tab === tab ? last.until : now + SETTLE_MS : 0;
+  const keep = same && (now < until || last.left === left && last.width === width);
+  return { space, tab, left, width, until, id: keep ? last.id : ++selections };
+}
+// What moves in this frame: the selection, and the dots of tabs whose agent needs you. They breathe when it starts to
+// and when you come back to the window, but not in the tab you are looking at.
+function tabMotion(view, cx, space, tabs, active, pad) {
+  const state = view.tabMotion ??= {}, now = Date.now(), selected = tabs[active]?.id;
+  state.calm?.cancel(); state.calm = null;
+  if (lookOptions().motion !== true) { state.slide = null; return { slide: null, asking: new Map() }; }
+  state.slide = active < 0 ? null : selectionAt(state.slide, space, selected, tabs.slice(0, active + 1).map(tab => view.widths.get(tab.id)), pad, now);
+  const here = appWindow()?.active !== false;
+  if (!here) state.left ??= now;
+  else { if (now - state.left > AWAY_MS) state.back = now; state.left = undefined; }
+  const asking = new Map(liveAgents()
+    .filter(agent => agent.status === "blocked" && agent.space === space && !(here && agent.tab === selected))
+    .map(agent => [agent.tab, breathLeft(now, agent.since, state.back)]).filter(([, left]) => left));
+  if (asking.size) state.calm = cx.timer.after(Math.min(...asking.values()), cx => { state.calm = null; cx.notify(); });
+  return { slide: state.slide, asking };
+}
+`);
+  change("function programTile(t, program, status, active) {", "function programTile(t, program, status, active, asking) {");
+  change(".border_color(active ? t.raised : t.chrome).bg(t[status])));", ".border_color(active ? t.raised : t.chrome).bg(t[status]).when(asking, breathe)));");
+  change("programTile(t, program, c.status, c.active)", "programTile(t, program, c.status, c.active, asking.has(c.id))");
+  change("el.child(div().size(6).rounded(3).bg(t[c.status])))", "el.child(div().size(6).rounded(3).bg(t[c.status]).when(asking.has(c.id), breathe)))");
+  change("    const item = (c, i) => {\n", `    const { slide, asking } = tabMotion(this, cx, space?.id, shown, active, compact ? 0 : 2);
+    const item = (c, i) => {
+`);
+  change('.rounded(13).border_1().border_color(c.active ? t.foreground', '.rounded(13).border_1().border_color(c.active && !slide ? t.foreground');
+  change('.when(c.active, el => el.bg(t.foreground.slice(0, 7) + "21").font_medium()\n', '.when(c.active, el => el.when(!slide, el => el.bg(t.foreground.slice(0, 7) + "21")).font_medium()\n');
+  // Inside the first slot it is painted below every tab and leaves the scroll indexes alone.
+  change("          this.measure(cx);\n        })\n        .child(tab);", `          this.measure(cx);
+        })
+        .when(i === 0 && Boolean(slide), el => el.child(div().id("tab-selection-" + slide.id).absolute().top(0).left(slide.left).w(slide.width).h(30)
+          .rounded(13).border_1().border_color(t.foreground.slice(0, 7) + "38").bg(t.foreground.slice(0, 7) + "21")
+          .spring("left", { response: 240, damping: 0.9 }).spring("width", { response: 240, damping: 0.9 })))
+        .child(tab);`);
   return source;
 }

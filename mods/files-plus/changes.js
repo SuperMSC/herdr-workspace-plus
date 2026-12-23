@@ -14,6 +14,7 @@ import { REVIEW_KEY, reviewState, saveReview, reviewFileKey, anchorFor, viewedVe
 import { compareGroups, stashGroups, fileHistoryFile } from "./compare-model.js";
 import { reviewOrder, viewedProgress, nextUnviewed } from "./review-order.js";
 import { hn } from "./names.js";
+import { cardFill, rim } from "./glass.js";
 // Compare text names the refs it was opened with ("main...feature-x", "WIP on feature-x: …");
 // under Hide names they read as aliases. HEAD, commit IDs, stashes and the working tree stay.
 function compareText(text, selection) {
@@ -741,7 +742,8 @@ export default class Changes {
     const folder = this.root || this.sourceLocation().cwd || "No folder", where = (this.on ? "@" + hn.machine(this.on) + ": " : "") + hn.path(folder);
     const title = hn.name(String(folder).replace(/[\\/]+$/, "").split(/[\\/]/).pop()) || "No folder";
     const branch = hn.branch(this.branch.name) || (this.root ? "Branch unavailable" : "No repository"), counts = this.branch.upstream ? `↑${this.branch.ahead} ↓${this.branch.behind}` : "No upstream";
-    return v_flex().id("changes").size_full().min_h(0).min_w(0).overflow_hidden().bg(this.props.expanded || this.props.bare === true ? t.background : t.chrome).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
+    return v_flex().id("changes").size_full().min_h(0).min_w(0).overflow_hidden().bg(this.props.expanded ? t.background : this.props.bare === true ? cardFill(t) : t.chrome).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
+      .when(Boolean(this.props.bare === true && t.glass_rim), el => el.relative().child(rim(t)))
       .on_key_down((e, cx) => {
         if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); return; }
         // N: next unviewed file, V: toggle Viewed. Never while typing or with a modifier.

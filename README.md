@@ -4,6 +4,13 @@
 
 Native Herdr mods for files, Git changes, saved agent sessions, project navigation and account quota. The personal layout is named **Agent-Workspace**; runtime mod IDs remain `files-plus`, `sessions-plus`, `project-spaces` and `agents-plus`.
 
+## 0.25.0
+
+For an existing installation, run `node update.mjs`. The glass layout is optional: add it with `node configure-glass.mjs`, after `node configure-toolbar.mjs` if the tab bar is not rounded yet.
+
+- **Glass layout** adds **Agent-Workspace-Glass** beside the existing layout: the same blocks as translucent cards over a bundled picture. See [Glass layout](#glass-layout).
+- **Motion** in the glass layout slides the highlight to the tab you switch to and lets the status dot of an agent that needs you breathe for a minute. Turn it off under **Settings → Look**.
+
 ## 0.24.0
 
 For an existing installation, run `node update.mjs` and then `node configure-launcher.mjs` from this directory to bind **Cmd+Shift+O** (Open with) and **Cmd+Shift+H** (Hide names) where free.
@@ -184,7 +191,7 @@ On compatible sheets the default pane gap is 4 pt. Use **Pane gaps** to change i
 
 Ordinary updates preserve the selected layout structure and installed custom theme. Resolve an interrupted replacement error, then rerun the updater. A conflicting custom layout needs manual review before explicit migration. An existing Files-only layout is not automatically extended with Sessions.
 
-For manual Files/Changes installation, copy `mods/files-plus/` into the Herdr home and duplicate a layout. Change the Files block to `"mod":"files-plus"` with no `role`; change Changes to that mod with `"role":"changes"`. Check before selecting the copy. To remove the pack, switch to the original layout and remove the installed owned mod directories and personal layout after preserving local edits, notes, drafts and any `session-trash/` recovery records. Herdr upgrades normally retain personal mods and layouts; use check to diagnose API compatibility.
+For manual Files/Changes installation, copy `mods/files-plus/` into the Herdr home and duplicate a layout. Change the Files block to `"mod":"files-plus"` with no `role`; change Changes to that mod with `"role":"changes"`. Check before selecting the copy. To remove the pack, switch to the original layout and remove the installed owned mod directories and personal layouts, the glass one included, after preserving local edits, notes, drafts and any `session-trash/` recovery records. Herdr upgrades normally retain personal mods and layouts; use check to diagnose API compatibility.
 
 ## Files and previews
 
@@ -272,6 +279,25 @@ Claude quota uses existing OAuth credentials and the Anthropic usage endpoint; r
 The memory/terminal badge before **commands** shows Herdr resident memory and terminal count. Hover for totals; click **Resources** for CPU history and Herdr/terminal process groups, fold groups or Refresh. Sampling uses local `ps` every five seconds, every two while open; 100% CPU is one core. Amber marks Herdr above 1.5 GB or 80% CPU. Windows hides the badge. Click **commands** for the command palette; its displayed shortcut follows the current binding.
 
 Copy `themes/workspace-frosted.json` into the Herdr home's `themes/`, then select **workspace-frosted**. This optional black palette has an opaque window and terminal background, so Herdr's sheet layout shows its rounded corners, and a warm-gold cursor. For matching pane outlines set `content.pane.border.color` to `terminal_border` and `content.pane.focus.color` to `terminal_focus`. Native macOS dialogs retain their system appearance. Project menus temporarily suppress source hover tooltips while open.
+
+## Glass layout
+
+`node configure-glass.mjs` adds a second layout, **Agent-Workspace-Glass**: the same blocks as translucent cards over a bundled picture, 8 pt apart by default. It is generated from the installed **Agent-Workspace**, which stays unchanged and must stay installed, and gets the same shortcuts where they are free. Both layouts share the `agent-workspace-tabs` tab bar: the script corrects one color expression in it and adds the motion below, and the original layout looks the same. It needs the current mods and the rounded tab bar:
+
+```sh
+node update.mjs
+node configure-toolbar.mjs
+node configure-glass.mjs
+herdr-app do layout.switch '{"name":"Agent-Workspace-Glass"}'
+```
+
+Switch back with `'{"name":"Agent-Workspace"}'` or under **Settings → Look**. Rerun `node configure-glass.mjs` after updating this package, rebuilding the tab bar or changing the original layout; if the glass layout then differs, the previous file goes to `layouts/.agent-workspace-backups/`. For your own picture, put it in the Herdr home and set `background.image` in `layouts/Agent-Workspace-Glass.json`; a rerun restores the bundled one.
+
+**Motion**, on by default under **Settings → Look**, slides the highlight to the tab you switch to and lets the status dot of an agent that needs you breathe, in the tab bar and the sidebar. The dot breathes for a minute when the agent starts to need you, and again when you come back to Herdr after more than ten seconds. It does not go on forever because a running animation keeps Herdr redrawing. What is in front of you stays still: the selected tab, and the focused agent in the sidebar. If Herdr's tab bar has changed in a way the script does not know, it says so and the tabs stay still.
+
+The glass is drawn inside Herdr's window and does not show the desktop. It stays dark in the light appearance. Menus and dialogs are solid because Herdr cannot blur what is behind them. A terminal program that paints its own background shows as a solid block inside its card.
+
+The cards and their lit edge are inspired by [Herdr Glass](https://github.com/noah4520/herdr-glass) and [Echo](https://github.com/cdownsimon/herdr-echo), the motion by [Merdr](https://github.com/melik-droid/Merdr) and [Huntaway](https://github.com/Hon-Lu/herdr-threads).
 
 ## Validation and license
 

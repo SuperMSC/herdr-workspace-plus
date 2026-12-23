@@ -70,6 +70,7 @@ test('the framed unified sidebar takes its gap and corners from the selected Pan
     const node = { attrs: {}, children: [] };
     const proxy = new Proxy(node, { get(target, name) {
       if (name === 'child') return child => { target.children.push(child); return proxy; };
+      if (name === 'when') return (condition, callback) => condition ? callback(proxy) : proxy;
       if (name in target) return target[name];
       return value => { target.attrs[name] = value; return proxy; };
     } });
@@ -79,10 +80,11 @@ test('the framed unified sidebar takes its gap and corners from the selected Pan
   const options = { pane_gaps: { set: {
     roomy: { sheet: { gap: 6 }, main: { content: { pane: { gap: 6, corners: corners(9) } } }, panel: { corners: corners(11), padding: 0 } },
     bare: { main: { content: { pane: { gap: 5, corners: corners(7) } } } },
+    glass: { sheet: { gap: 8 }, panel: { radius: 14, corners: null, border: { width: 1, color: 'border' }, padding: 0 } },
   } } };
-  const draw = (choice, bare = true) => {
+  const draw = (choice, bare = true, theme = { background: '#101010' }) => {
     const frames = [], f = fixture(undefined, 'project', {
-      v_flex: element, layoutOptions: () => ({ pane_gaps: choice }),
+      v_flex: element, layoutOptions: () => ({ pane_gaps: choice }), theme: () => theme, rim: (_t, inset) => ({ rim: inset }),
       UnifiedSidebar: class { init() {} render(frame) { frames.push(frame); return element(); } close() {} },
     });
     Object.assign(f.layout, { options, children: [
@@ -94,11 +96,18 @@ test('the framed unified sidebar takes its gap and corners from the selected Pan
   // A named choice still frames the list, with the panel's corner radius rather than a fixed 12.
   let { tree, frame } = draw('roomy');
   assert.equal(frame.framed, true); assert.equal(tree.attrs.px, 6); assert.equal(tree.children[0].attrs.rounded, 11);
+  assert.equal(tree.children[0].attrs.bg, '#101010'); assert.equal(tree.children[0].children.some(child => child.rim), false);
   // Framed: 1pt border + 31pt toolbar = the panel's 0pt padding + 32pt header.
   assert.equal(frame.headerHeight, 31);
   // Without a sheet or panel entry the pane's own gap and corners apply.
   ({ tree, frame } = draw('bare'));
   assert.equal(tree.attrs.px, 5); assert.equal(tree.children[0].attrs.rounded, 7);
+  // A glass layout rounds its panel without corner cuts and gives the list its own see-through fill.
+  ({ tree, frame } = draw('glass', true, { background: '#1c2029', glass_side: '#2a313d80', glass_rim: '#ffffff47' }));
+  assert.equal(tree.children[0].attrs.rounded, 14); assert.equal(tree.children[0].attrs.bg, '#2a313d80');
+  assert.deepEqual(tree.children[0].children.filter(child => child.rim), [{ rim: 14 }]);
+  // Its panel has a border of its own, which moves the panel's header down by the same 1pt.
+  assert.equal(frame.headerHeight, 32);
   // Off, or a choice the layout does not declare, leaves the list unframed.
   for (const choice of ['off', 'missing']) {
     ({ tree, frame } = draw(choice));

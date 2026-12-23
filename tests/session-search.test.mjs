@@ -167,14 +167,15 @@ test("the session list marks only rows matched by transcript within the current 
     const node = { items: [], attrs: {} }, proxy = new Proxy(node, { get(target, name) {
       if (name === "child" || name === "children") return child => { target.items.push(...(name === "child" ? [child] : child)); return proxy; };
       if (name === "when") return (condition, fn) => condition ? fn(proxy) : proxy;
-      if (name === "id") return id => { target.attrs.id = id; return proxy; };
+      if (name === "id" || name === "bg") return value => { target.attrs[name] = value; return proxy; };
       if (name === "on_click") return click => { target.attrs.click = click; return proxy; };
       return name in target ? target[name] : () => proxy;
     } });
     return proxy;
   };
   const matched = row(1, { title: "needle title" }), transcript = row(2), outside = row(3, { cwd: "/outside" }), codex = row(4, { provider: "codex" });
-  const view = panel({ theme: () => ({}), projectContext: () => ({ cwd: matched.cwd }), shared: () => undefined,
+  let colors = {};
+  const view = panel({ theme: () => colors, rim: () => element().id("rim"), projectContext: () => ({ cwd: matched.cwd }), shared: () => undefined,
     div: element, h_flex: element, v_flex: element, svg: element, Input: { new: element }, providerIcon: element });
   Object.assign(view, { provider: "claude", visible: 10, history: [], busy: new Set(), error: "", warnings: [],
     filterDropdown: element, toolbarPopover: element, toolsMenu: element, rows: () => [matched, transcript, outside, codex] });
@@ -194,4 +195,11 @@ test("the session list marks only rows matched by transcript within the current 
   nodes(ui).find(node => node.attrs.id === "sessions-refresh").attrs.click({}, { stop_propagation() {} });
   assert.equal(view.transcriptRequest, null);
   assert.equal(refreshes, 1);
+  // On a glass card the list shows the card's own fill and lights its top edge; elsewhere it paints its background.
+  const card = () => { const tree = view.renderSessions({}); return [tree.attrs.bg, nodes(tree).some(node => node.attrs.id === "rim")]; };
+  view.p = { bare: true }; colors = { background: "#17191d" };
+  assert.deepEqual(card(), ["#17191d", false]);
+  colors = { background: "#1c2029", chrome: "#00000000", glass_side: "#2a313d80", glass_rim: "#ffffff47" };
+  assert.deepEqual(card(), ["#00000000", true]);
+  view.p = {}; assert.equal(card()[1], false);
 });

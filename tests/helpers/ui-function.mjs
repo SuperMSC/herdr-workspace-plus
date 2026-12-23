@@ -20,10 +20,16 @@ export function namesFixture(on = false, homeDir = "/Users/me") {
 }
 const namesOff = namesFixture(false);
 
+const glassSource = readFileSync(new URL("../../mods/files-plus/glass.js", import.meta.url), "utf8")
+  .replace(/^import .*;\n/gm, "").replaceAll("export ", "");
+/** glass.js drawn with a fixture's own GPUI elements. */
+export const glassFixture = (div, PathBuilder, Background) =>
+  new Function("div", "PathBuilder", "Background", glassSource + "\nreturn { cardFill, rim };")(div, PathBuilder, Background);
+
 // UI fixtures strip module imports; provide the same scale to their evaluated source.
 // Mods skip periodic timers during `herdr-app check`; fixtures run as a live window unless they pass their own `checking`.
 export function uiFunction(...parameters) {
-  const defaults = { TYPE, dialogScroll, layoutOptions: () => ({}), checking: () => false, markedAgents, UNREAD_KEY, reconcileUnread, VisitHistory, INBOX_SETTLED, settledAgent,
+  const defaults = { TYPE, dialogScroll, ...glassFixture(), layoutOptions: () => ({}), checking: () => false, markedAgents, UNREAD_KEY, reconcileUnread, VisitHistory, INBOX_SETTLED, settledAgent,
     hn: namesOff.hn, namesHidden: namesOff.namesHidden, namesToggle: namesOff.namesToggle, HIDE_NAMES_KEY: namesOff.HIDE_NAMES_KEY };
   for (const name of parameters.slice(0, -1)) delete defaults[name];
   // text-safe.js helpers (and the aliases some mods import them under), unless the source declares its own.

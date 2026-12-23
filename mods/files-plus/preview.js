@@ -14,7 +14,10 @@ import { diagramLook } from './mermaid-model.js';
 import { renderDiagrams } from './mermaid.js';
 import MarkdownEditor from './markdown-editor.js';
 import { clip } from "./text-safe.js";
+import { cardFill } from "./glass.js";
 const LANG = { ts: 'js', tsx: 'js', mts: 'js', cts: 'js', jsx: 'js', mjs: 'js', toml: 'yaml', jsonc: 'json', svelte: 'html', vue: 'html', md: 'markdown' };
+const syntaxColors = t => ({ keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 });
+
 export default class Preview {
   constructor({ editable = false, id = null, onNavigate = null } = {}) { this.onNavigate = onNavigate; this.history = []; this.expanded = new Set(['$']); this.width = 320; this.mode = 'preview'; this.fontSize = 12; this.editable = editable; this.id = id; }
   clear() {
@@ -68,12 +71,13 @@ export default class Preview {
     });
   }
   createEditor() {
+    const syntax = syntaxColors(theme()); this.codeLook = JSON.stringify(syntax);
     if (typeof this.data?.text !== 'string') return;
-    const t = theme(), ext = this.path.split('.').pop().toLowerCase();
+    const ext = this.path.split('.').pop().toLowerCase();
     // An editor rebuilt while editing (a new text size) keeps what was typed.
     const value = this.editing ? (this.code?.value() ?? this.base) : this.data.text;
     this.code?.release();
-    this.code = EditorState.new({ language: LANG[ext] ?? ext, readonly: !this.editing, value, font_family: settings().font_family, font_size: this.fontSize, syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
+    this.code = EditorState.new({ language: LANG[ext] ?? ext, readonly: !this.editing, value, font_family: settings().font_family, font_size: this.fontSize, syntax });
     if (this.editing) this.code.on('change', (_e, cx) => this.changed(cx));
   }
   absolute() { return `${this.root}/${this.path}`; }
@@ -294,6 +298,11 @@ export default class Preview {
       this.markdownScheduled = true;
       cx.timer.after(0, cx => { this.markdownScheduled = false; if (!this.disposed && this.data?.kind === 'markdown') { this.prepareMarkdown(cx); cx.notify(); } });
     }
+    // An editor keeps the syntax colors it was created with, so a layout or theme switch needs a new one.
+    if (this.code && !this.editing && this.codeLook !== JSON.stringify(syntaxColors(t)) && !this.codeScheduled) {
+      this.codeScheduled = true;
+      cx.timer.after(0, cx => { this.codeScheduled = false; if (!this.disposed && !this.editing) { this.createEditor(); cx.notify(); } });
+    }
     const switchable = !this.editing && ['markdown', 'json', 'csv', 'tsv'].includes(kind), dirty = this.dirty(), blocker = this.blocker();
     body.child(h_flex().flex_none().flex_wrap().min_h(30).px(8).gap(5).items_center()
       .when(Boolean(this.history.length), row => row.child(this.button('back-document', '← Back', false, (_e, cx) => this.backMarkdown(cx), t).tooltip('Return to the previous file or heading')))
@@ -359,7 +368,7 @@ export default class Preview {
               .child(div().child(point.after))
             : div().min_w(0).text_size(this.fontSize).child(row.text || ' ');
           return h_flex().min_h(Math.ceil(this.fontSize * 1.8)).flex_none().px(8).gap(10)
-            .bg(selected ? t.selected : t.background)
+            .bg(selected ? t.selected : cardFill(t))
             .child(div().w(44).flex_none().text_right().text_size(TYPE.sm).text_color(t.dim).child(String(row.line)))
             .child(content);
         })));
@@ -373,7 +382,7 @@ export default class Preview {
     }
     if (kind === 'csv' || kind === 'tsv') return body
       .when(Boolean(this.table.error || this.table.truncated), el => el.child(div().p(8).text_size(TYPE.sm).text_color(t.blocked).child(this.table.error || 'Table limited to 500 rows and 40 columns')))
-      .child(v_flex().id('table-file-preview').flex_1().min_h(0).overflow_scroll().children(this.table.rows.map((row, i) => h_flex().id(`table-row-${i}`).min_h(28).flex_none().bg(i === 0 ? t.surface : t.background).border_b(1).border_color(t.border).child(div().w(40).flex_none().p(6).text_color(t.dim).text_size(TYPE.xs).child(String(i + 1))).children(row.map(cell => div().w(160).flex_none().p(6).border_r(1).border_color(t.border).text_size(this.fontSize).child(clip(cell, 3000)))))));
+      .child(v_flex().id('table-file-preview').flex_1().min_h(0).overflow_scroll().children(this.table.rows.map((row, i) => h_flex().id(`table-row-${i}`).min_h(28).flex_none().bg(i === 0 ? t.surface : cardFill(t)).border_b(1).border_color(t.border).child(div().w(40).flex_none().p(6).text_color(t.dim).text_size(TYPE.xs).child(String(i + 1))).children(row.map(cell => div().w(160).flex_none().p(6).border_r(1).border_color(t.border).text_size(this.fontSize).child(clip(cell, 3000)))))));
     return body.child(div().p(10).text_color(t.dim).child('No preview available'));
   }
 }

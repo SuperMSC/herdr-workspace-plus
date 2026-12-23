@@ -22,18 +22,18 @@ function element(){const node={attrs:{},events:{},childNodes:[]};const proxy=new
 const flow=node=>node.childNodes.filter(child=>!child||typeof child!=='object'||!Object.hasOwn(child.attrs,'absolute'));
 const nodes=node=>!node||typeof node!=='object'?[]:[node,...node.childNodes.flatMap(nodes)];
 const source=readFileSync(new URL('../mods/project-spaces/unified.js',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace('export default class','return class');
-function harness({on=null}={}){
+function harness({on=null,look={},front={active:true}}={}){
  const f=fixture(on),calls=[],orders=[],storage=new Map(),notifications=[],timers=[];let rendering=false,modelCalls=0,clock=100000,state=normalizeState({mode:'project'});
- const cx={timer:{after(ms,callback){assert(ms>=0);timers.push({at:clock+ms,callback});}},focus_handle:()=>({release(){}}),notify(){assert(!rendering,'render must not notify');notifications.push(1);},stop_propagation(){}};
+ const cx={timer:{after(ms,callback){assert(ms>=0);const timer={at:clock+ms,callback};timers.push(timer);return{cancel(){const index=timers.indexOf(timer);if(index>=0)timers.splice(index,1);}};}},focus_handle:()=>({release(){}}),notify(){assert(!rendering,'render must not notify');notifications.push(1);},stop_propagation(){}};
  class FixtureDate extends Date { static now(){return clock;} }
  const flush=()=>{for(let round=0;round<20;round++){const index=timers.findIndex(timer=>timer.at<=clock);if(index<0)return;timers.splice(index,1)[0].callback(cx);}throw new Error("Fixture timer loop");};
- const deps={...projectModel,checking:()=>true,window:()=>({active:true}),ScrollHandle:{new:()=>({scroll_to_item(index){view.scrolled=index;}})},openOverlay:args=>calls.push(["overlay",args]),FILTER_KEY:projectModel.FILTER_KEY,Date:FixtureDate,div:element,svg:element,image:element,h_flex:element,v_flex:element,Input:{new:element},Popover:{new:id=>{const p=element().id(id);p.trigger=value=>p.child(value);p.content=value=>p.attrs.open?p.child(value):p;return p;}},DENSITY_KEY,SIDEBAR_COLUMNS,spacePath,echoesName,DIRECTORY_PINS_KEY,normalizeDirectoryPins,setDirectoryPin,
+ const deps={...projectModel,layoutOptions:()=>look,checking:()=>true,window:()=>front,ScrollHandle:{new:()=>({scroll_to_item(index){view.scrolled=index;}})},openOverlay:args=>calls.push(["overlay",args]),FILTER_KEY:projectModel.FILTER_KEY,Date:FixtureDate,div:element,svg:element,image:element,h_flex:element,v_flex:element,Input:{new:element},Popover:{new:id=>{const p=element().id(id);p.trigger=value=>p.child(value);p.content=value=>p.attrs.open?p.child(value):p;return p;}},DENSITY_KEY,SIDEBAR_COLUMNS,spacePath,echoesName,DIRECTORY_PINS_KEY,normalizeDirectoryPins,setDirectoryPin,
   agents:()=>f.snapshots.agents,terminals:()=>f.snapshots.terminals,spaces:()=>f.snapshots.spaces,panes:()=>f.snapshots.panes,focused:()=>f.snapshots.focus,theme:()=>({working:'#147',dim:'#777',idle:'#666',raised:'#111',selected:'#225',border:'#333',hover:'#444',accent:'#5bf',background:'#050',muted:'#888',foreground:'#eee'}),shared:key=>storage.get(key),setShared(key,value){assert(!rendering);storage.set(key,value);},run(...args){assert(!rendering);calls.push(args);},setAgentOrder:value=>orders.push(value),validateUnifiedTarget,
   unifiedRows:input=>{modelCalls++;return unifiedRows(input);}};
  const Class=uiFunction(...Object.keys(deps),source)(...Object.values(deps)),view=new Class();view.init({},cx);
  const owner={expandSidebar(){calls.push(['expand-sidebar']);},lastGroups:f.groups,lastRows:f.groups.flatMap(group=>group.rows),queryInput:{},projectFilter:'all',drag:null,state:()=>state,save(value){assert(!rendering);state=value;},viewMenu(){calls.push(['menu']);},spaceMenu(row){calls.push(['space-menu',row.w.id]);},groupMenu(group){calls.push(['group-menu',group.key]);},groupHead(group,_st,_t,_index,_density,_tree,pin){return element().id('owner-group-'+group.key).child(group.name).when(Boolean(pin),el=>el.child(pin));},row(row,_group,_st,_t,_density,_tree,pin){return element().id('owner-space-'+row.w.id).child(row.w.name).when(Boolean(pin),el=>el.child(pin));}};
  const frame=()=>({state,density:storage.get(DENSITY_KEY)||'detailed',query:owner.queryText||'',filter:owner.projectFilter,collapsed:false,groups:f.groups,fullGroups:f.groups,snapshots:f.snapshots});
- return{...f,view,owner,cx,calls,orders,storage,notifications,frame,modelCalls:()=>modelCalls,advance(ms){clock+=ms;flush();},render(patch={},elapsed=200){clock+=elapsed;const current={...frame(),...patch};let tree;for(let round=0;round<4;round++){rendering=true;try{tree=view.render(current,owner,cx);}finally{rendering=false;}if(!timers.some(timer=>timer.at<=clock))break;flush();}return tree;},open(id){const item=nodes(this.render()).find(node=>node.attrs.id===id);assert(item,`missing ${id}`);item.events.on_open_change(true,cx);},click(id,patch={}){const item=nodes(this.render(patch)).find(node=>node.attrs.id===id);assert(item,`missing ${id}`);item.events.on_click({},cx);}};
+ return{...f,view,owner,cx,calls,orders,storage,notifications,frame,modelCalls:()=>modelCalls,now:()=>clock,advance(ms){clock+=ms;flush();},render(patch={},elapsed=200){clock+=elapsed;const current={...frame(),...patch};let tree;for(let round=0;round<4;round++){rendering=true;try{tree=view.render(current,owner,cx);}finally{rendering=false;}if(!timers.some(timer=>timer.at<=clock))break;flush();}return tree;},open(id){const item=nodes(this.render()).find(node=>node.attrs.id===id);assert(item,`missing ${id}`);item.events.on_open_change(true,cx);},click(id,patch={}){const item=nodes(this.render(patch)).find(node=>node.attrs.id===id);assert(item,`missing ${id}`);item.events.on_click({},cx);}};
 }
 test('unified UI shares search/view controls and reads common density and caches model work without side effects during render',()=>{
  const f=harness();f.render();f.render();assert.equal(f.modelCalls(),1);assert.equal(f.calls.length,0);assert(f.orders[0].includes('t1'));
@@ -554,4 +554,67 @@ test("a framed project header puts its divider 32pt below the top edge including
   const sheet = nodes(harness().render({ headerHeight: 33 })).find(node => node.attrs.id === "unified-toolbar");
   assert.equal(sheet.attrs.h, 33);
   assert.equal(nodes(harness().render()).find(node => node.attrs.id === "unified-toolbar").attrs.h, 30);
+});
+
+const breathing = (f, collapsed, elapsed) => nodes(f.render({ collapsed }, elapsed)).filter(node => node.attrs.loop === "opacity").length;
+function secondAgent(f, patch) {
+  const terminal = f.snapshots.terminals[2], pane = f.snapshots.panes[1];
+  terminal.program = program;
+  const agent = { ...f.agent, address: terminal.address, pane: pane.pane, tab: pane.tab, title: "Second", seq: 9, ...patch };
+  f.snapshots.agents.push(agent); return agent;
+}
+
+test("with motion on, the dot of an agent that starts to need you breathes for a minute unless you are at it", () => {
+  for (const collapsed of [false, true]) {
+    const look = { motion: true }, f = harness({ look }), start = 100000;
+    Object.assign(f.agent, { status: "blocked", since: start });
+    const dots = nodes(f.render({ collapsed })).filter(node => node.attrs.loop === "opacity");
+    assert.equal(dots.length, 1); assert.equal(String(dots[0].attrs.id).startsWith("unified-rail-status-"), collapsed);
+    Object.assign(f.agent, { focused: true, seq: 2 }); assert.equal(breathing(f, collapsed), 0);
+    Object.assign(f.agent, { focused: false, seq: 3 }); assert.equal(breathing(f, collapsed), 1);
+    look.motion = false; assert.equal(breathing(f, collapsed), 0);
+    look.motion = true;
+
+    // It ends by itself: the timer redraws once, however often the sidebar was drawn before.
+    breathing(f, collapsed); breathing(f, collapsed);
+    const redraws = f.notifications.length;
+    f.advance(60000); assert.equal(f.notifications.length, redraws + 1);
+    assert.equal(breathing(f, collapsed), 0);
+    // A remote core may not say when it started, and its clock may be a little ahead or simply wrong.
+    const now = f.now();
+    for (const [since, dots] of [[null, 0], [now + 9e6, 0], [now + 5000, 1]]) { Object.assign(f.agent, { since, seq: f.agent.seq + 1 }); assert.equal(breathing(f, collapsed), dots); }
+    Object.assign(f.agent, { status: "done", seq: f.agent.seq + 1 }); assert.equal(breathing(f, collapsed), 0);
+  }
+});
+
+test("agents that started to need you at different times stop breathing one after the other", () => {
+  // The second one may also have started earlier, for instance when its machine reconnects.
+  for (const collapsed of [false, true]) for (const [first, second] of [[0, 30000], [30000, 0]]) {
+    const f = harness({ look: { motion: true } }), start = f.now();
+    Object.assign(f.agent, { status: "blocked", since: start - first });
+    assert.equal(breathing(f, collapsed), 1);
+    secondAgent(f, { since: start - second });
+    assert.equal(breathing(f, collapsed), 2);
+    const redraws = f.notifications.length;
+    f.advance(start + 30000 - f.now()); assert.equal(f.notifications.length, redraws + 1);
+    assert.equal(breathing(f, collapsed, 0), 1);
+    f.advance(start + 60000 - f.now()); assert.equal(f.notifications.length, redraws + 2);
+    assert.equal(breathing(f, collapsed, 0), 0);
+  }
+});
+
+test("coming back to the window after a while lets the waiting agents breathe again, except the one in front of you", () => {
+  for (const collapsed of [false, true]) {
+    const front = { active: true }, f = harness({ look: { motion: true }, front }), start = f.now();
+    Object.assign(f.agent, { status: "blocked", since: start - 300000 }); secondAgent(f, { since: null, focused: true });
+    assert.equal(breathing(f, collapsed), 0);
+    front.active = false; breathing(f, collapsed); front.active = true;
+    assert.equal(breathing(f, collapsed, 9000), 0, "a glance at another window is not being away");
+    front.active = false; breathing(f, collapsed); breathing(f, collapsed, 8000); front.active = true;
+    assert.equal(breathing(f, collapsed, 8000), 1);
+    f.advance(60000); assert.equal(breathing(f, collapsed), 0);
+    // While you are elsewhere nothing is in front of you.
+    front.active = false; Object.assign(f.snapshots.agents[1], { since: f.now(), seq: 10 });
+    assert.equal(breathing(f, collapsed), 1);
+  }
 });

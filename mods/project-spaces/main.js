@@ -19,6 +19,7 @@ import { menuTooltipState, menuTooltipKey, endMenuTooltip } from "./menu-tooltip
 import { Menu, openMenu, menuRows } from "./menus.js";
 import Prompt from "./prompt.js";
 import UnifiedSidebar from "./unified.js";
+import { rim } from "./glass.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -648,20 +649,22 @@ export default class ProjectSpaces extends View {
       const chosen = layout()?.options?.pane_gaps?.set?.[layoutOptions().pane_gaps];
       const size = value => Number.isFinite(value) && value >= 0 ? value : null;
       const gap = size(chosen?.sheet?.gap) ?? size(chosen?.main?.content?.pane?.gap) ?? 0;
-      const corner = size(chosen?.panel?.corners?.radii?.[0]) ?? size(chosen?.main?.content?.pane?.corners?.radii?.[0]) ?? 12;
+      const corner = size(chosen?.panel?.radius) ?? size(chosen?.panel?.corners?.radii?.[0]) ?? size(chosen?.main?.content?.pane?.corners?.radii?.[0]) ?? 12;
       // On the sheet the bare Files, Changes and Sessions headers are 32pt below the panel's top padding.
-      // Put the sidebar's divider on the same line for every Pane gaps choice, frame border included.
+      // Put the sidebar's divider on the same line for every Pane gaps choice, both borders included.
       const root = layout(), bare = find(root, "panel-body")?.children?.some(child => child.content?.props?.bare === true);
       const inset = id => {
         const padding = chosen?.[id] && Object.hasOwn(chosen[id], "padding") ? chosen[id].padding : find(root, id)?.padding;
         return size(Array.isArray(padding) ? padding[0] : padding) ?? 0;
       };
-      const headerHeight = bare ? Math.max(24, inset("panel") + 32 - inset("sidebar-lists") - (gap > 0 ? 1 : 0)) : undefined;
+      const edge = size(chosen?.panel?.border?.width) ?? 0;
+      const headerHeight = bare ? Math.max(24, inset("panel") + edge + 32 - inset("sidebar-lists") - (gap > 0 ? 1 : 0)) : undefined;
       const content = this.unifiedView.render({ framed: gap > 0, headerHeight, groups, fullGroups: groups, state: st, density, query: this.queryText, filter: this.projectFilter, collapsed, snapshots, home: this.home, popupTooltipState: this.tooltipState() }, this, cx);
       // Inset only the list, leaving the traffic lights and footer in place.
       if (gap) return v_flex().id("workspace-project-frame").size_full().min_w(0).min_h(0).bg(t.chrome)
         .px(collapsed ? Math.min(4, gap) : gap)
-        .child(content.bg(t.background).rounded(corner).border_1().border_color(t.border).overflow_hidden());
+        .child(content.bg(t.glass_side || t.background).rounded(corner).border_1().border_color(t.border).overflow_hidden()
+          .when(Boolean(t.glass_rim), el => el.relative().child(rim(t, corner))));
       return Number.isFinite(radius) ? content.rounded_t(radius).overflow_hidden() : content;
     }
     const filteredGroups = filterProjectGroups(groups, { query: this.queryText, filter: this.projectFilter });

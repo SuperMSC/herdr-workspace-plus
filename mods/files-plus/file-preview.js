@@ -10,6 +10,7 @@ import { headerShown } from "./pane-header.js";
 import { DIRTY_KEY } from "./editor-model.js";
 import { LIBRARY_KEY, libraryFor, updateLibrary, validRelative } from "./library-model.js";
 import { CHANGE_KEY, applyPathChange, targetFor, menuSize } from "./model.js";
+import { cardFill } from "./glass.js";
 
 export default class FilePreview {
   init(p, cx) {
@@ -69,8 +70,10 @@ export default class FilePreview {
       this.syncScheduled = true;
       cx.timer.after(0, cx => { this.syncScheduled = false; if (!this.disposed) this.sync(cx); });
     }
-    const t = theme(), pinned = libraryFor(shared(LIBRARY_KEY), this.root, this.on).pinned.includes(this.path);
-    return v_flex().id("file-tab-preview").size_full().min_w(0).min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(TYPE.md)
+    const t = theme(), dialog = Boolean(this.p.overlay), pinned = libraryFor(shared(LIBRARY_KEY), this.root, this.on).pinned.includes(this.path);
+    return v_flex().id("file-tab-preview").size_full().min_w(0).min_h(0).overflow_hidden().bg(dialog ? t.background : cardFill(t)).text_color(t.foreground).text_size(TYPE.md)
+      // The editor fills its line-number column with a solid color; end it above a glass card's round corner.
+      .pb(t.glass_rim && !dialog ? 12 : 0)
       // The workspace pane header already shows this file, its pin and its actions.
       .when(!headerShown(), el => el.child(h_flex().h(40).flex_none().px(10).gap(8).items_center().border_b(1).border_color(t.border)
         .child(fileIcon(this.path || ""))

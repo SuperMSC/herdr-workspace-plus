@@ -25,7 +25,7 @@ const source = readFileSync(new URL("../mods/files-plus/preview.js", import.meta
 
 function harness({ disk = "one\n", draft = null } = {}) {
   const files = { "/r/a.txt": disk }, writes = [], drafts = [], dropped = [], editors = [], state = new Map(), tasks = [], timers = [], clipboard = [];
-  let rendering = false, failNextWrite = false;
+  let rendering = false, failNextWrite = false, colors = { working: "#f90", blocked: "#f00", done: "#0f0", dim: "#696a6d" };
   const cx = { notify() { assert(!rendering, "render must never notify"); }, stop_propagation() {}, write_to_clipboard: text => clipboard.push(text),
     spawn(task) { tasks.push(task(cx)); }, timer: { after(_ms, task) { timers.push(task); }, every() {} }, focus_handle: () => ({ focus() {} }) };
   const deps = { ...previewModel, ...editorModel,
@@ -33,7 +33,7 @@ function harness({ disk = "one\n", draft = null } = {}) {
     EditorState: { new: options => { let value = options.value; const events = {}; const state = { options, value: () => value, set_value(next) { value = next; }, on(name, callback) { events[name] = callback; }, type(next) { value = next; events.change?.({}, cx); }, release() { this.released = true; } }; editors.push(state); return state; } },
     FileFind: class { constructor() { this.handle = { focus() {} }; this.visible = false; this.result = { matches: [] }; } clear() { this.visible = false; } setText() {} key() {} close() {} },
     exec: async () => ({ code: 0, stdout: JSON.stringify({ kind: "source", signature: "s1", text: files["/r/a.txt"] ?? "", truncated: false }) }),
-    appHome: () => "/home", theme: () => ({ working: "#f90", blocked: "#f00", done: "#0f0" }), settings: () => ({}),
+    appHome: () => "/home", theme: () => colors, settings: () => ({}),
     shared: key => state.get(key), setShared(key, value) { assert(!rendering, "render must never write shared state"); state.set(key, value); },
     readTextFile: async path => files[path] ?? null,
     writeTextFile: async (path, text, expected) => {
@@ -43,7 +43,7 @@ function harness({ disk = "one\n", draft = null } = {}) {
     loadDraft: async () => draft, keepDraft: async (root, path, text, base) => { drafts.push({ root, path, text, base }); }, dropDraft: async (root, path) => { dropped.push(path); } };
   const Preview = uiFunction(...Object.keys(deps), source)(...Object.values(deps));
   return { cx, Preview, files, writes, drafts, dropped, editors, state, timers, clipboard,
-    failWrite() { failNextWrite = true; },
+    failWrite() { failNextWrite = true; }, recolor(next) { colors = { ...colors, ...next }; },
     render(view) { rendering = true; try { return view.render(cx); } finally { rendering = false; } },
     async settle() { for (let i = 0; i < 5; i++) await Promise.all(tasks.splice(0)); },
     click(view, id) { const node = find(this.render(view), id); assert(node, `missing ${id}`); node.events.on_click({}, cx); } };
@@ -132,4 +132,19 @@ test("search previews, remote files and cut-short files stay read only", async (
   assert(!find(f.render(search), "preview-edit"));
   const remote = new f.Preview({ editable: true }); remote.open("/r", "a.txt", "box", f.cx); await f.settle();
   assert(!find(f.render(remote), "preview-edit"));
+});
+
+test("an open source preview takes the syntax colors of a new layout or theme, but never while editing", async () => {
+  const f = harness(), view = new f.Preview({ editable: true, id: "preview-1" });
+  const settle = () => { f.render(view); f.render(view); while (f.timers.length) f.timers.shift()(f.cx); };
+  view.open("/r", "a.txt", null, f.cx); await f.settle();
+  settle();
+  assert.deepEqual(f.editors.map(editor => editor.options.syntax.comment), ["#696a6d"], "the same colors keep the same editor");
+  f.recolor({ dim: "#959dac" }); settle();
+  assert.deepEqual(f.editors.map(editor => editor.options.syntax.comment), ["#696a6d", "#959dac"]);
+  assert.equal(f.editors[0].released, true); assert.equal(view.code.value(), "one\n");
+  f.click(view, "preview-edit"); await f.settle(); settle();
+  const editor = view.code; editor.type("two\n");
+  f.recolor({ dim: "#696a6d" }); settle();
+  assert.equal(view.code, editor, "typing, caret and undo stay with the editor in use");
 });

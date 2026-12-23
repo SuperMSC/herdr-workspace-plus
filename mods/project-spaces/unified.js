@@ -1,7 +1,7 @@
 import { TYPE } from "./type-scale.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Input, Popover, ScrollHandle } from "gpui-base";
-import { checking, window, nextCommand, terminalRows, exec, agents, terminals, spaces, panes, focused, theme, run, openOverlay, shared, setShared, setAgentOrder } from "herdr";
+import { checking, window, nextCommand, terminalRows, exec, agents, terminals, spaces, panes, focused, theme, run, openOverlay, shared, setShared, setAgentOrder, layoutOptions } from "herdr";
 import { menuTooltipKey } from "./menu-tooltip.js";
 import { hn } from "./names.js";
 import { RECENT_LIMIT_KEY, recentLimit, screenSummary, FILTER_KEY, SIDEBAR_COLUMNS, spacePath, echoesName } from "./model.js";
@@ -24,6 +24,7 @@ function shownTitle(row, value) {
   return value;
 }
 const statusName = status => ({ blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" }[status] || "Unknown");
+const BREATHE_MS = 60000, AWAY_MS = 10000;
 
 // Shared registry contract. Mods each keep their own formatter because imports are local.
 function liveContext(entry, terminal, now) {
@@ -307,6 +308,22 @@ export default class UnifiedSidebar {
     return h_flex().size(size + 4).flex_none().items_center().justify_center().rounded(5)
       .bg(program.tile || t.raised).child(icon);
   }
+  // Where the layout's motion option is on, the dot of an agent that needs you breathes, unless you are looking at it.
+  // A running loop keeps redrawing the window, so it lasts a minute: from the start, and again when you come back.
+  breathing(row, dot, cx) {
+    if (row.status !== "blocked" || !row.rawAgent || layoutOptions().motion !== true) return dot;
+    const now = Date.now(), here = window()?.active !== false;
+    if (!here) this.awayAt ??= now;
+    else { if (now - this.awayAt > AWAY_MS) this.backAt = now; this.awayAt = undefined; }
+    if (here && row.focused) return dot;
+    const left = Math.max(0, ...[row.rawAgent.since, this.backAt].map(at => Math.abs(now - at) < BREATHE_MS ? at + BREATHE_MS - now : 0));
+    if (!left) return dot;
+    if (now + left < (this.calmAt ?? Infinity)) {
+      this.calm?.cancel(); this.calmAt = now + left;
+      this.calm = cx.timer.after(left, cx => { this.calm = this.calmAt = null; if (!this.closed) cx.notify(); });
+    }
+    return dot.loop("opacity", { from: 1, to: 0.3, period: 2000 });
+  }
   entityRow(row, index, frame, cx, directoryPin = null, projectIcon = null) {
     const t = theme(), density = frame.density || "detailed", detailed = density !== "compact", target = row.target, disabled = Boolean(target?.disabled), program = this.program(row), depth = treeDepth(row);
     const task = label(shownTitle(row, row.title || row.taskTitle || row.agent?.title || row.terminal?.name || row.tabName) || target?.address || "Workspace item", 2000), metadata = this.metadata(row, false, frame.home), agent = ["agent", "terminal"].includes(target?.kind), activity = this.activity(row);
@@ -331,7 +348,7 @@ export default class UnifiedSidebar {
     let icon = row.kind === "tab" ? svg(chrome("layers")).size(12).flex_none().text_color(t.dim) : div().size(8).flex_none().rounded(4).bg(t[row.status] || t.dim);
     if (row.kind === "space") icon = projectIcon || svg(chrome("folder")).id("unified-directory-icon-" + row.id).size(14).text_color(t.muted || t.dim);
     if (program?.icon) icon = this.programIcon(program, t, 14);
-    const statusGlyph = row.status === "working" ? svg(chrome("spinner")).size(11).text_color(t.working).spin(900) : div().size(row.status === "blocked" ? 8 : 7).rounded(4).bg(t[row.status] || t.dim);
+    const statusGlyph = row.status === "working" ? svg(chrome("spinner")).size(11).text_color(t.working).spin(900) : this.breathing(row, div().size(row.status === "blocked" ? 8 : 7).rounded(4).bg(t[row.status] || t.dim), cx);
     const statusControl = showStatus ? h_flex().id("unified-status-" + row.id).h(19).gap(4).items_center().justify_end().when(!this.popupTooltipState?.open, el => el.tooltip(ownStatus))
       .child(div().size(13).flex_none().flex().items_center().justify_center().child(statusGlyph))
       .when(statusText, el => el.child(div().id("unified-status-text-" + row.id).flex_none().text_size(TYPE.xs).font_medium().text_color(statusColor).child(ownStatus))) : null;
@@ -420,7 +437,7 @@ export default class UnifiedSidebar {
       .when(row.kind === "space", el => el.mt(spacing))
       .when(row.kind === "space" && Boolean(row.sourceSpace?.auto) && canonical.spaces.has(row.spaceId), el => el.on_mouse_down("right", (_event, cx) => { cx.stop_propagation(); owner.spaceMenu(row.sourceSpace); }));
   }
-  railRow(row, selected, frame, owner) {
+  railRow(row, selected, frame, owner, cx) {
     const t = theme(), target = row.target, disabled = Boolean(target.disabled), program = this.program(row);
     const title = label(shownTitle(row, row.title || row.taskTitle) || "Workspace item", 2048);
     const details = [title, this.metadata(row, true, frame.home), row.agent ? statusName(row.status) : "", target.reason, this.contextFor?.(target)?.tooltip].filter(Boolean).join("\n");
@@ -437,7 +454,7 @@ export default class UnifiedSidebar {
         .when(!disabled, el => el.hover(el => el.bg(selected ? t.selected : t.hover).text_color(t.foreground)))
         .child(icon)
         .when(selected, el => el.child(div().id("unified-rail-selected-" + row.id).absolute().left(-5).top(8).w(2).h(10).rounded(1).bg(t.accent)))
-        .when(Boolean(row.agent), el => el.child(div().id("unified-rail-status-" + row.id).absolute().right(-1).bottom(-1).size(8).rounded(4).border_1().border_color(t.chrome).bg(t[row.status] || t.dim))));
+        .when(Boolean(row.agent), el => el.child(this.breathing(row, div().id("unified-rail-status-" + row.id).absolute().right(-1).bottom(-1).size(8).rounded(4).border_1().border_color(t.chrome).bg(t[row.status] || t.dim), cx))));
   }
   recentList(t) {
     const limit = recentLimit(shared(RECENT_LIMIT_KEY));
@@ -521,7 +538,7 @@ export default class UnifiedSidebar {
       || railRows.find(row => selectable(row) && row.focused)
       || railRows.find(row => selectable(row) && row.target.kind === "tab" && row.target.tab === focus?.tab)
       || railRows.find(row => selectable(row) && row.target.kind === "space" && (focus?.space ? row.target.space === focus.space : row.active));
-    const body = collapsed ? railRows.map(row => this.railRow(row, row === selected, frame, owner)) : rows.map((row, index) => this.draw(row, index, frame, owner, cx, canonical));
+    const body = collapsed ? railRows.map(row => this.railRow(row, row === selected, frame, owner, cx)) : rows.map((row, index) => this.draw(row, index, frame, owner, cx, canonical));
     if (!collapsed && !searching && frame.filter === "all") body.push(...this.recentList(t));
     return v_flex().id("unified-sidebar").size_full().min_h(0).min_w(0).bg(t.chrome).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
       .when(collapsed, el => el.child(v_flex().id(this.tooltipKey("unified-rail-controls")).flex_none().pt(7).pb(5).items_center().gap(4)

@@ -12,6 +12,7 @@ import { LIBRARY_KEY, LIBRARY_VIEW_KEY, libraryFor, libraryView, updateLibrary, 
 import { CHANGE_KEY, SHOW_HIDDEN_KEY, visibleEntry, targetFor, menuSize, applyPathChange, dirtyFolders, markColor, EXPAND_DEPTH, EXPAND_LIMIT, openBelow, childFolders } from "./model.js";
 import { hn } from "./names.js";
 import { clip } from "./text-safe.js";
+import { cardFill, rim } from "./glass.js";
 
 function location() { return projectContext(); }
 const key = source => JSON.stringify(source || location());
@@ -448,7 +449,8 @@ export default class Browser {
       .child(v_flex().id("files-tree-" + this.mode + "-" + this.browseFolder).flex_1().min_h(0).overflow_y_scrollbar().px(6).py(4).pr(16).on_mouse_down("right", (_e, cx) => this.menu(this.browseFolder, true, cx)).children(entries.map(entry => this.row(entry, t)))
         .when(!entries.length || Boolean(this.error && this.mode === "tree"), el => el.child(div().p(8).text_size(TYPE.md).text_color(t.dim).child(String(this.filterQuery || "").trim() && !entries.length ? "No matching files in this tree." : this.mode === "tree" ? this.error || (this.loading ? "Loading files…" : this.root ? "No files" : "No folder") : this.mode === "recent" ? "Files you open will appear here." : "Use the pin beside a preview path to keep a file here.")))
         .when(this.limited && this.mode === "tree", el => el.child(div().p(8).text_size(TYPE.sm).text_color(t.dim).child("File list limited to 500 entries per folder and 5,000 total"))));
-    return v_flex().id("files").size_full().min_h(0).min_w(0).overflow_hidden().bg(this.bare ? t.background : t.chrome).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
+    return v_flex().id("files").size_full().min_h(0).min_w(0).overflow_hidden().bg(this.bare ? cardFill(t) : t.chrome).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
+      .when(Boolean(this.bare && t.glass_rim), el => el.relative().child(rim(t)))
       .on_key_down((event, cx) => this.filterKey(event, cx))
       .on_size_change((size, cx) => { if (Math.abs(this.width - size.width) > 1) { this.width = size.width; cx.notify(); } })
       // The root shares the toolbar; only a deeper path or an open filter adds another row.

@@ -37,6 +37,7 @@ import { createTrashClient } from "./trash-client.js";
 import { providerIcon } from "./icons.js";
 import { projectContext } from "./project-context.js";
 import { reconcileZen, zenFooter } from "./zen-model.js";
+import { cardFill, rim } from "./glass.js";
 
 function location() {
   const context = projectContext();
@@ -587,7 +588,8 @@ export default class SessionsPlus extends View {
           .child(div().flex_1().min_w(0).truncate().font_medium().tooltip(contextPath).child(folder))
           .when(Boolean(context.on), el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child("@" + hn.machine(context.on)))))
         .when(detailed && Boolean(context.cwd), el => el.child(div().pl(20).min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(contextPath).child(contextPath)));
-    return v_flex().id("sessions-plus").size_full().min_h(0).min_w(0).bg(sheet ? t.background : t.chrome || t.surface).text_color(t.foreground).text_size(TYPE.md)
+    return v_flex().id("sessions-plus").size_full().min_h(0).min_w(0).bg(sheet ? cardFill(t) : t.chrome || t.surface).text_color(t.foreground).text_size(TYPE.md)
+      .when(Boolean(sheet && t.glass_rim), el => el.relative().child(rim(t)))
       .when(!sheet && Boolean(folderInfo), el => el.child(folderInfo))
       .child(h_flex().id("sessions-toolbar").h(32).px(8).gap(4).items_center().min_w(0).flex_none()
         .child(this.filterDropdown("sessions-scope", this.all ? "all" : "current", [

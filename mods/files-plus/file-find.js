@@ -5,6 +5,7 @@ import { h_flex, v_flex, Input, InputState, v_virtual_list, VirtualListScrollHan
 import { settings } from "herdr";
 import { iconButton } from "./icons.js";
 import { findInText, highlightedLine } from "./file-find-model.js";
+import { cardFill } from "./glass.js";
 
 export default class FileFind {
   constructor(cx) {
@@ -77,7 +78,7 @@ export default class FileFind {
       .child(v_virtual_list("file-find-lines", result.lines.length, rowHeight, index => String(index), range =>
         result.lines.slice(range.start, range.end).map((line, index) => {
           const row = range.start + index;
-          return h_flex().h(rowHeight).px(8).gap(10).items_center().bg(row === selected?.row ? t.surface : t.background)
+          return h_flex().h(rowHeight).px(8).gap(10).items_center().bg(row === selected?.row ? t.surface : cardFill(t))
             .child(div().w(48).flex_none().text_right().text_size(Math.max(10, fontSize - 1)).text_color(t.dim).child(String(row + 1)))
             .child(h_flex().min_w(0).overflow_hidden().font_family(settings().font_family || "JetBrains Mono").text_size(fontSize)
               .children(highlightedLine(line, result.byLine.get(row), active, columns).map(part => div().flex_none().whitespace_nowrap()

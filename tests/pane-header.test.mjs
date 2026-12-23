@@ -1,4 +1,4 @@
-import { uiFunction, namesFixture } from "./helpers/ui-function.mjs";
+import { uiFunction, namesFixture, glassFixture } from "./helpers/ui-function.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -115,6 +115,21 @@ test("on the sheet the header has no rule, takes the program's color and shows f
   const plain = harness({ pane: "term-pane", sheet: true }).view.render();
   assert.equal(plain.attrs.border_b, undefined); assert.equal(plain.attrs.bg, "#101010");
   assert.equal(nodes(plain).find(node => node.childNodes.includes("~/project · main")).attrs.text_color, "#777777");
+});
+
+test("a glass theme leaves the pane's fill to its card and lights the card's top edge", () => {
+  const theme = { background: "#1c2029", foreground: "#eeeeee", dim: "#777777", raised: "#2c2e31", border: "#222222" };
+  const path = { move_to: () => path, line_to: () => path, close: () => path, build: () => "bar" };
+  const glass = glassFixture(() => element(), { fill: () => path }, { linear_gradient: (angle, from, to) => [angle, from, to] });
+  const draw = colors => {
+    const f = harness({ pane: "term-pane", sheet: true, extra: { ...glass, theme: () => colors } });
+    globalThis.window.paint_path = (_path, fill) => element("strip").fill(fill);
+    const tree = f.view.render();
+    return { fill: tree.attrs.bg, strips: nodes(tree).filter(node => node.tag === "strip").map(node => node.attrs.fill) };
+  };
+  assert.deepEqual(draw(theme), { fill: "#1c2029", strips: [] });
+  assert.deepEqual(draw({ ...theme, glass_side: "#2a313d80", glass_rim: "#ffffff47" }),
+    { fill: "#00000000", strips: [[90, "#ffffff00", "#ffffff47"], [90, "#ffffff47", "#ffffff00"]] });
 });
 
 test("program ink picks dark text on light programs and leaves bad colors alone", () => {
