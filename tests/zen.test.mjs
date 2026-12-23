@@ -258,13 +258,13 @@ test("pane header clears macOS traffic lights only for titlebar-none Zen in the 
   const f = host(), w = { platform: "macos", titlebar: "none", fullscreen: false }, config = { zoom: 2 };
   const padding = {}, element = new Proxy({}, { get(_target, key) { return value => { if (key === "pl" || key === "pr") padding[key] = value; return element; }; } });
   const Pane = load("files-plus/pane-header", "PaneHeader", { ...f, window: () => w, settings: () => config, h_flex: () => element });
-  const view = new Pane(), left = () => { view.frame({}, { pane: "p1" }); assert.equal(padding.pr, 10); return padding.pl; };
-  assert.equal(left(), 10);
+  const view = new Pane(), left = () => { view.frame({}, { pane: "p1" }); assert.equal(padding.pr, 14); return padding.pl; };
+  assert.equal(left(), 14);
   f.store.set(ZEN_KEY, { [name]: { on: true } }); assert.equal(left(), 38);
-  f.store.set("layout", "Other"); assert.equal(left(), 10);
-  f.store.set("layout", name); w.fullscreen = true; assert.equal(left(), 10);
-  w.fullscreen = false; w.titlebar = "system"; assert.equal(left(), 10);
-  w.titlebar = "none"; w.platform = "linux"; assert.equal(left(), 10);
+  f.store.set("layout", "Other"); assert.equal(left(), 14);
+  f.store.set("layout", name); w.fullscreen = true; assert.equal(left(), 14);
+  w.fullscreen = false; w.titlebar = "system"; assert.equal(left(), 14);
+  w.titlebar = "none"; w.platform = "linux"; assert.equal(left(), 14);
 });
 
 test("Next attention shortcut is scoped to a unified sidebar and preserves custom bindings", () => {

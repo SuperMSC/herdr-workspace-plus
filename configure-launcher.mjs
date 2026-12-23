@@ -78,9 +78,11 @@ export function workspaceKeys(source, layoutName, layout) {
   return { keys, added, skipped };
 }
 
-/** Bind the free shortcuts for one layout and print what happened to each. */
-export function configureLauncher(home, name) {
-  const path = join(home, "keys.json"), layouts = join(home, "layouts");
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const args = process.argv.slice(2);
+  if (args.length && (args.length !== 2 || args[0] !== "--home")) throw new Error("Usage: node configure-launcher.mjs [--home PATH]");
+  const home = args[1] || process.env.HERDR_APP_HOME || join(homedir(), ".config/herdr-app"), path = join(home, "keys.json");
+  const layouts = join(home, "layouts"), name = installedLayoutName(layouts);
   let layout;
   try { layout = JSON.parse(readFileSync(join(layouts, `${name}.json`), "utf8")); }
   catch (error) { if (error.code !== "ENOENT") throw error; }
@@ -106,11 +108,4 @@ export function configureLauncher(home, name) {
   else if (!openWith.unavailable) console.log(`Open with${openWith.changed ? "" : " already bound"}: ${openWith.shortcut}`);
   if (hideNames.conflict) console.log(`Hide names shortcut already used in ${hideNames.conflict}; use Sessions → Tools → Hide names.`);
   else if (!hideNames.unavailable) console.log(`Hide names${hideNames.changed ? "" : " already bound"}: ${hideNames.shortcut}`);
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const args = process.argv.slice(2);
-  if (args.length && (args.length !== 2 || args[0] !== "--home")) throw new Error("Usage: node configure-launcher.mjs [--home PATH]");
-  const home = args[1] || process.env.HERDR_APP_HOME || join(homedir(), ".config/herdr-app");
-  configureLauncher(home, installedLayoutName(join(home, "layouts")));
 }

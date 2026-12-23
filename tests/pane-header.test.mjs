@@ -26,7 +26,7 @@ const nodes = node => !node || typeof node !== "object" ? [] : [node, ...node.ch
 const find = (tree, id) => nodes(tree).find(node => node.attrs.id === id);
 const texts = tree => nodes(tree).flatMap(node => node.childNodes.filter(child => typeof child === "string"));
 
-function harness({ pane = "file-pane", tree = null, termTab = "Claude", extraPanes = [], sheet = false, programBackground = null, extra = {} } = {}) {
+function harness({ pane = "file-pane", tree = null, termTab = "Claude", extraPanes = [], programBackground = null, extra = {} } = {}) {
   const row = { tab: "file-tab", pane: "file-pane", space: "s", root: "/Users/me/project", path: "src/deep/app.py", on: null, previewId: "p" };
   const state = { [FILE_TABS_KEY]: { tabs: { [row.tab]: row } } }, overlays = [], commands = [];
   const all = [
@@ -37,12 +37,12 @@ function harness({ pane = "file-pane", tree = null, termTab = "Claude", extraPan
   const deps = { ...library, ...model, ...paneActions, clipboardImageKind: async () => null, runPaneAction: async () => {}, FILE_TABS_KEY, DIRTY_KEY: "files-plus.dirty.v1", div: () => element(), svg: path => element("svg").path?.(path) ?? element("svg"), image: () => element("image"), h_flex: () => element(),
     fileIcon: path => element("icon").id(`icon-${path}`), iconButton: (id, _icon, label, callback) => element().id(id).tooltip(label).on_click(callback),
     panes: () => all, spaces: () => [{ id: "s", tabs: [{ id: "file-tab", name: "app.py" }, { id: "term-tab", name: termTab }] }],
-    props: () => ({ pane, terminal: null, role: "pane-header", ...(sheet ? { sheet: true } : {}) }), run: (...args) => commands.push(args), theme: () => ({ blocked: "#f00", background: "#101010", border: "#222222", dim: "#777777" }), home: () => "/Users/me",
+    props: () => ({ pane, terminal: null, role: "pane-header" }), run: (...args) => commands.push(args), theme: () => ({ blocked: "#f00", background: "#101010", border: "#222222", dim: "#777777" }), home: () => "/Users/me",
     shared: key => state[key], setShared: (key, value) => { state[key] = value; }, openOverlay: spec => overlays.push(spec),
     settings: () => ({ zoom: 1 }), window: () => ({ platform: "macos" }), layout: () => tree, ...extra };
   globalThis.window = { viewport_size: () => ({ width: 1400, height: 900 }) };
   const api = uiFunction(...Object.keys(deps), source)(...Object.values(deps));
-  const view = new api.PaneHeader(); view.init({ pane, ...(sheet ? { sheet: true } : {}) });
+  const view = new api.PaneHeader(); view.init({ pane });
   return { api, view, state, overlays, commands, cx: { notify() {}, stop_propagation() {} } };
 }
 
@@ -86,7 +86,7 @@ test("a file preview pane shows its file, folder, pin and actions in the header"
 
 test("a terminal pane keeps Herdr's header: program name, folder and status", () => {
   const f = harness({ pane: "term-pane" }), tree = f.view.render();
-  assert(texts(tree).includes("Claude Code")); assert(texts(tree).includes("~/project"));
+  assert(texts(tree).includes("Claude Code")); assert(texts(tree).includes("~/project · main"));
   assert(nodes(tree).some(node => node.tag === "svg"));
   tree.events.on_click();
   assert.deepEqual(f.commands, [["pane.focus", { pane: "term-pane" }]]);
@@ -94,25 +94,19 @@ test("a terminal pane keeps Herdr's header: program name, folder and status", ()
 
 test("a lone terminal pane under a tab of the same name shows only its folder and status", () => {
   const lone = harness({ pane: "term-pane", termTab: "claude code" }).view.render();
-  assert(!texts(lone).includes("Claude Code")); assert(texts(lone).includes("~/project"));
+  assert(!texts(lone).includes("Claude Code")); assert(texts(lone).includes("~/project · main"));
   const split = harness({ pane: "term-pane", termTab: "Claude Code", extraPanes: [{ pane: "other", tab: "term-tab", terminal: "t2", title: "zsh", cwd: "/tmp" }] }).view.render();
   assert(texts(split).includes("Claude Code"));
 });
 
-test("the classic header keeps its rule and background, and shows only the folder", () => {
-  const tree = harness({ pane: "term-pane" }).view.render();
-  assert.equal(tree.attrs.border_b, 1); assert.equal(tree.attrs.bg, "#101010");
-  assert(texts(tree).includes("~/project")); assert(!texts(tree).includes("~/project · main"));
-});
-
-test("on the sheet the header has no rule, takes the program's color and shows folder and branch", () => {
-  const painted = harness({ pane: "term-pane", sheet: true, programBackground: "#000000" }).view.render();
+test("the header has no rule, takes the program's color and shows folder and branch", () => {
+  const painted = harness({ pane: "term-pane", programBackground: "#000000" }).view.render();
   assert.equal(painted.attrs.border_b, undefined); assert.equal(painted.attrs.bg, undefined);
   assert(texts(painted).includes("~/project · main"));
   // Light ink on a black program: the folder line uses the dim tone mixed toward white.
   const folderLine = nodes(painted).find(node => node.childNodes.includes("~/project · main"));
   assert.equal(folderLine.attrs.text_color, "#c7c7c7");
-  const plain = harness({ pane: "term-pane", sheet: true }).view.render();
+  const plain = harness({ pane: "term-pane" }).view.render();
   assert.equal(plain.attrs.border_b, undefined); assert.equal(plain.attrs.bg, "#101010");
   assert.equal(nodes(plain).find(node => node.childNodes.includes("~/project · main")).attrs.text_color, "#777777");
 });
@@ -122,7 +116,7 @@ test("a glass theme leaves the pane's fill to its card and lights the card's top
   const path = { move_to: () => path, line_to: () => path, close: () => path, build: () => "bar" };
   const glass = glassFixture(() => element(), { fill: () => path }, { linear_gradient: (angle, from, to) => [angle, from, to] });
   const draw = colors => {
-    const f = harness({ pane: "term-pane", sheet: true, extra: { ...glass, theme: () => colors } });
+    const f = harness({ pane: "term-pane", extra: { ...glass, theme: () => colors } });
     globalThis.window.paint_path = (_path, fill) => element("strip").fill(fill);
     const tree = f.view.render();
     return { fill: tree.attrs.bg, strips: nodes(tree).filter(node => node.tag === "strip").map(node => node.attrs.fill) };
@@ -140,7 +134,7 @@ test("program ink picks dark text on light programs and leaves bad colors alone"
 });
 
 test("a file preview on the sheet keeps its file header without a rule", () => {
-  const tree = harness({ sheet: true }).view.render();
+  const tree = harness().view.render();
   assert(texts(tree).includes("app.py")); assert.equal(tree.attrs.border_b, undefined); assert.equal(tree.attrs.bg, "#101010");
 });
 
@@ -190,11 +184,11 @@ test("the owning header runs a fresh pane-menu request once and clears it", asyn
 
 test("Hide names aliases the header's folders and branch; a file name inside the project stays readable", () => {
   const names = namesFixture(true, "/Users/me"), alias = names.createAliases(), extra = { hn: names.hn };
-  const terminal = harness({ pane: "term-pane", sheet: true, extra, extraPanes: [{ pane: "pane-feature", tab: "term-tab", terminal: "t3", title: "zsh", cwd: "/Users/me/client-acme", branch: "feat/acme-login" }] });
+  const terminal = harness({ pane: "term-pane", extra, extraPanes: [{ pane: "pane-feature", tab: "term-tab", terminal: "t3", title: "zsh", cwd: "/Users/me/client-acme", branch: "feat/acme-login" }] });
   let tree = terminal.view.render();
   assert(texts(tree).includes("Claude Code")); assert(texts(tree).includes(`~/${alias.name("project")} · main`), texts(tree).join("|"));
   assert(!texts(tree).some(text => text.includes("~/project")));
-  const feature = harness({ pane: "pane-feature", sheet: true, extra, extraPanes: [{ pane: "pane-feature", tab: "term-tab", terminal: "t3", title: "zsh", cwd: "/Users/me/client-acme", branch: "feat/acme-login" }] });
+  const feature = harness({ pane: "pane-feature", extra, extraPanes: [{ pane: "pane-feature", tab: "term-tab", terminal: "t3", title: "zsh", cwd: "/Users/me/client-acme", branch: "feat/acme-login" }] });
   tree = feature.view.render();
   assert(texts(tree).includes(`~/${alias.name("client-acme")} · ${alias.branch("feat/acme-login")}`), texts(tree).join("|"));
   assert(!texts(tree).join(" ").includes("acme"));

@@ -82,20 +82,20 @@ test('the framed unified sidebar takes its gap and corners from the selected Pan
     bare: { main: { content: { pane: { gap: 5, corners: corners(7) } } } },
     glass: { sheet: { gap: 8 }, panel: { radius: 14, corners: null, border: { width: 1, color: 'border' }, padding: 0 } },
   } } };
-  const draw = (choice, bare = true, theme = { background: '#101010' }) => {
+  const draw = (choice, theme = { background: '#101010' }) => {
     const frames = [], f = fixture(undefined, 'project', {
       v_flex: element, layoutOptions: () => ({ pane_gaps: choice }), theme: () => theme, rim: (_t, inset) => ({ rim: inset }),
       UnifiedSidebar: class { init() {} render(frame) { frames.push(frame); return element(); } close() {} },
     });
     Object.assign(f.layout, { options, children: [
       { id: 'sidebar-lists', type: 'column', padding: 0, children: [] },
-      { id: 'panel', type: 'column', padding: [1, 0], children: [{ id: 'panel-body', type: 'stack', children: [{ id: 'files', content: { mod: 'files-plus', props: { bare } } }] }] },
+      { id: 'panel', type: 'column', padding: [1, 0], children: [{ id: 'panel-body', type: 'stack', children: [{ id: 'files', content: { mod: 'files-plus', props: { bare: true } } }] }] },
     ] });
     return { tree: f.sidebar.render(f.cx), frame: frames.at(-1) };
   };
   // A named choice still frames the list, with the panel's corner radius rather than a fixed 12.
   let { tree, frame } = draw('roomy');
-  assert.equal(frame.framed, true); assert.equal(tree.attrs.px, 6); assert.equal(tree.children[0].attrs.rounded, 11);
+  assert.equal(tree.attrs.id, 'workspace-project-frame'); assert.equal(tree.attrs.px, 6); assert.equal(tree.children[0].attrs.rounded, 11);
   assert.equal(tree.children[0].attrs.bg, '#101010'); assert.equal(tree.children[0].children.some(child => child.rim), false);
   // Framed: 1pt border + 31pt toolbar = the panel's 0pt padding + 32pt header.
   assert.equal(frame.headerHeight, 31);
@@ -103,7 +103,7 @@ test('the framed unified sidebar takes its gap and corners from the selected Pan
   ({ tree, frame } = draw('bare'));
   assert.equal(tree.attrs.px, 5); assert.equal(tree.children[0].attrs.rounded, 7);
   // A glass layout rounds its panel without corner cuts and gives the list its own see-through fill.
-  ({ tree, frame } = draw('glass', true, { background: '#1c2029', glass_side: '#2a313d80', glass_rim: '#ffffff47' }));
+  ({ tree, frame } = draw('glass', { background: '#1c2029', glass_side: '#2a313d80', glass_rim: '#ffffff47' }));
   assert.equal(tree.children[0].attrs.rounded, 14); assert.equal(tree.children[0].attrs.bg, '#2a313d80');
   assert.deepEqual(tree.children[0].children.filter(child => child.rim), [{ rim: 14 }]);
   // Its panel has a border of its own, which moves the panel's header down by the same 1pt.
@@ -111,10 +111,8 @@ test('the framed unified sidebar takes its gap and corners from the selected Pan
   // Off, or a choice the layout does not declare, leaves the list unframed.
   for (const choice of ['off', 'missing']) {
     ({ tree, frame } = draw(choice));
-    assert.equal(frame.framed, false); assert.equal(tree.attrs.id, undefined);
+    assert.equal(tree.attrs.id, undefined);
     // Off: the panel keeps its 1pt top padding over the 32pt header and the list has none.
     assert.equal(frame.headerHeight, 33);
   }
-  // A layout without bare sheet panels keeps the toolbar's own height.
-  assert.equal(draw('off', false).frame.headerHeight, undefined);
 });

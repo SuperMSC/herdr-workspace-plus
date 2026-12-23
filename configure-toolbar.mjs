@@ -1,40 +1,27 @@
-// Herdr clips each block separately and restores its shipped mods at startup.
-// Keep the Sessions hit box inside its block. Only the private copy of the
-// neighbouring sheet-tabs gives up its window-edge padding.
-import { constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+#!/usr/bin/env node
+// Gives the installed layout the glass look, or brings the tab bar of a glass layout up to date.
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { glassTabs } from "./configure-glass.mjs";
-import { GLASS_LAYOUT_NAME, installedLayoutName } from "./layout-name.mjs";
+import { installedLayoutName } from "./layout-name.mjs";
 import { WORKSPACE_TABS } from "./workspace-layout.mjs";
-import { hasRoundedTabs, roundedLayout, roundedTabs, UnsupportedTabs } from "./workspace-look.mjs";
+import { glassLayout, glassTabs, hasRoundedTabs, isGlass, PICTURE, UnsupportedTabs } from "./workspace-look.mjs";
 
+const CARD_MODS = ["files-plus", "sessions-plus", "project-spaces"];
 const info = path => lstatSync(path, { throwIfNoEntry: false });
 const stamp = "// Agent Workspace: sheet-tabs with the outer margin delegated to Sessions.\n";
 
-// The sheet tab row: Herdr's (or the private) tabs and the Sessions button beside them.
-function tabRow(node) {
-  if (node?.type === "row" && node.children?.length === 2) {
-    const [tabs, button] = node.children;
-    const props = button.content?.props;
-    if (tabs.id === "tabs" && ["sheet-tabs", WORKSPACE_TABS].includes(tabs.content?.mod) &&
-        button.content?.mod === "sessions-plus" && props?.role === "toolbar" && props.sheet === true) return [tabs, button];
+// The tabs of the sheet's tab row, where the Sessions button sits beside them.
+function rowTabs(node) {
+  if (node?.type === "row" && node.children?.some(child => child.content?.mod === "sessions-plus" && child.content.props?.role === "toolbar")) {
+    const tabs = node.children.find(child => ["sheet-tabs", WORKSPACE_TABS].includes(child.content?.mod));
+    if (tabs) return tabs;
   }
   for (const child of node?.children ?? []) {
-    const row = tabRow(child);
-    if (row) return row;
+    const tabs = rowTabs(child);
+    if (tabs) return tabs;
   }
-}
-const tabBlock = node => tabRow(node)?.[0];
-// roundedLayout() insets the footers. Unlike the Sessions button's flag, that stays when the tabs come back square.
-const hasInsetFooter = node => node?.content?.props?.topInset !== undefined || (node?.children ?? []).some(hasInsetFooter);
-
-// The Sessions button copies the tab bar's shape only when the private tabs really are rounded.
-function markRounded(layout, rounded) {
-  const props = tabRow(layout)[1].content.props;
-  if (rounded) props.rounded = true;
-  else delete props.rounded;
 }
 
 function seedPanelChoices(home) {
@@ -46,6 +33,8 @@ function seedPanelChoices(home) {
   copyFileSync(store, join(target, "store.json"), constants.COPYFILE_EXCL);
 }
 
+// Herdr clips each block separately and restores its shipped mods at startup. So the Sessions hit box stays inside its
+// own block, and only a private copy of the neighbouring sheet-tabs gives up its window-edge padding.
 function privateTabs(source) {
   if (!info(source)?.isDirectory() || !["main.js", "sidebar.js"].every(file => info(join(source, file))?.isFile())) return null;
   const original = readFileSync(join(source, "main.js"), "utf8");
@@ -55,106 +44,115 @@ function privateTabs(source) {
   return stamp + original.replace(margin, "const right = w?.buttons ? (compact ? 4 : 12) : 0;");
 }
 
-// Called only for newly composed layouts or an explicit upgrade of the toolbar.
-// Only migrate a private bar that still matches the unedited copy of this Herdr release.
-// `notes` collects remarks for the command line, such as why a look was kept.
-export function alignSheetToolbar(home, layout, notes = []) {
-  const keep = reason => { notes.push(reason); return false; };
-  const tabs = tabBlock(layout);
-  if (!tabs) return keep("This layout has no sheet tab row with a Sessions button.");
-  const mods = join(home, "mods"), source = join(mods, "sheet-tabs"), target = join(mods, WORKSPACE_TABS);
-  if (!info(mods)?.isDirectory()) return keep(`No mods folder in ${home}.`);
-  const exists = info(target), path = join(target, "main.js"), managed = privateTabs(source);
-  const rebuild = "Move it out of the mods folder and rerun to rebuild it.";
-  if (exists && (!exists.isDirectory() || !["main.js", "sidebar.js", "mod.json"].every(file => info(join(target, file))?.isFile())))
-    return keep(`${target} is not a complete mod folder.${managed ? " " + rebuild : ""}`);
-  const current = exists ? readFileSync(path, "utf8") : null;
-  const linked = tabs.content.mod === WORKSPACE_TABS;
-  const original = current ?? managed;
-  if (!original?.startsWith(stamp)) {
-    if (exists) return keep(`${target} was not made by Agent Workspace.`);
-    if (linked) notes.push(`The layout uses ${WORKSPACE_TABS}, but ${target} is missing. If you moved it, move it back. ` +
-      "Otherwise node update.mjs --rebuild-layout returns to Herdr's own tabs.");
-    return keep("Herdr's sheet-tabs is not a version this pack can adapt.");
-  }
-  // A layout that was rounded before only gets its tabs back. Rounding it again would reset gaps and corners changed since.
-  const laidOut = linked && (tabRow(layout)[1].content.props.rounded === true || hasInsetFooter(layout));
-  const glass = info(join(home, "layouts", GLASS_LAYOUT_NAME + ".json"));
-  const next = structuredClone(layout);
-  tabBlock(next).content.mod = WORKSPACE_TABS;
-  const styled = roundedLayout(next);
-  let code = original;
-  if ((styled || laidOut) && original === managed) {
-    try {
-      code = roundedTabs(original);
-      if (glass) {
-        const moving = glassTabs(code);
-        code = moving.code;
-        if (!moving.motion) notes.push("Herdr's tab bar changed in a way the motion does not know, so the glass layout's tabs stay still.");
-      }
-    } catch (error) {
-      if (!(error instanceof UnsupportedTabs)) throw error;
-      notes.push("Herdr's tab bar changed in a way this pack cannot patch; kept its square tabs.");
-      if (laidOut) notes.push(`To get the rounded tabs back${glass ? ", which the glass layout needs" : ""}, put your previous ${WORKSPACE_TABS} folder in place of this one and rerun.`);
-    }
-  }
-  // A linked bar keeps its layout; only the Sessions button's shape follows the code.
-  const result = laidOut || linked && code === current ? structuredClone(layout) : styled && hasRoundedTabs(code) ? styled : next;
-  markRounded(result, hasRoundedTabs(code));
-  if (linked && code === current && JSON.stringify(result) === JSON.stringify(layout)) {
-    if (hasRoundedTabs(code)) return keep("Already aligned.");
-    if (current !== managed) return keep(`${target} differs from this Herdr release's sheet-tabs (edited, or Herdr was updated). ` +
-      (managed ? rebuild : "This pack cannot adapt that release's version, so leave it in place."));
-    // With a sheet that fits, only an unpatchable tab bar gets here and it already left a note.
-    return styled || laidOut ? false : keep("This layout's pane gaps or pane header differ from Herdr's sheet; kept the square look.");
-  }
-
-  if (!exists || code !== current) {
-    const stage = mkdtempSync(join(mods, ".workspace-tabs-"));
-    try {
-      const file = join(stage, "main.js");
-      writeFileSync(file, code, { mode: exists ? info(path).mode & 0o777 : 0o644 });
-      if (exists) {
-        if (!info(path)?.isFile() || readFileSync(path, "utf8") !== current) throw new Error("Tabs changed. Retry after your edits.");
-        renameSync(file, path);
-      } else {
-        for (const name of readdirSync(source)) if (name.endsWith(".js") && name !== "main.js") copyFileSync(join(source, name), join(stage, name));
-        writeFileSync(join(stage, "mod.json"), JSON.stringify({ place: "none", title: "Agent Workspace tabs" }) + "\n");
-        seedPanelChoices(home);
-        renameSync(stage, target);
-      }
-    } finally {
-      rmSync(stage, { force: true, recursive: true });
-    }
-    if (linked && !exists) notes.push(`Rebuilt ${target} from this Herdr release's sheet-tabs.`);
-  }
-  Object.assign(layout, result);
-  return true;
-}
-
-export function configureToolbar(home, notes = []) {
-  const layouts = join(home, "layouts");
-  const path = join(layouts, installedLayoutName(layouts) + ".json");
-  if (!info(path)?.isFile()) throw new Error("Expected a regular personal layout file.");
-  const before = readFileSync(path, "utf8"), layout = JSON.parse(before);
-  if (!alignSheetToolbar(home, layout, notes)) return false;
-  const stage = mkdtempSync(join(layouts, ".workspace-tabs-"));
+// Rename a finished file into place: Herdr reloads layouts and mods as soon as they change.
+function replaceFile(path, before, text) {
+  const stage = mkdtempSync(join(dirname(path), ".agent-workspace-"));
   try {
-    const file = join(stage, "layout.json");
-    writeFileSync(file, JSON.stringify(layout, null, 2) + "\n", { mode: info(path).mode & 0o777 });
-    if (readFileSync(path, "utf8") !== before) throw new Error("Layout changed. Retry after your edits.");
+    const file = join(stage, basename(path));
+    writeFileSync(file, text, { mode: info(path).mode & 0o777 });
+    if (readFileSync(path, "utf8") !== before) throw new Error(`${path} changed. Retry after your edits.`);
     renameSync(file, path);
   } finally {
     rmSync(stage, { force: true, recursive: true });
   }
-  return true;
+}
+
+function createTabs(home, source, target, code) {
+  const stage = mkdtempSync(join(dirname(target), ".agent-workspace-"));
+  try {
+    writeFileSync(join(stage, "main.js"), code);
+    for (const name of readdirSync(source)) if (name.endsWith(".js") && name !== "main.js") copyFileSync(join(source, name), join(stage, name));
+    writeFileSync(join(stage, "mod.json"), JSON.stringify({ place: "none", title: "Agent Workspace tabs" }) + "\n");
+    seedPanelChoices(home);
+    renameSync(stage, target);
+  } finally {
+    rmSync(stage, { force: true, recursive: true });
+  }
+}
+
+/** Whether the private tab bar can be loaded, also through a link to its folder. */
+export const hasTabs = home => ["main.js", "sidebar.js", "mod.json"].every(file => existsSync(join(home, "mods", WORKSPACE_TABS, file)));
+
+/**
+ * The glass version of a sheet layout, with its private tab bar installed. Null when this layout or Herdr release cannot
+ * take the look. A layout that is glass already may have been edited since, so only its tabs are brought up to date.
+ * `notes` collects what was done to the tab bar, or why nothing was.
+ */
+export function withGlass(home, layout, notes = []) {
+  const keep = reason => { notes.push(reason); return null; };
+  if (!rowTabs(layout)) return keep("This layout has no sheet tab row with a Sessions button. " +
+    "node update.mjs --rebuild-layout makes one from Herdr's own layout.");
+  const glass = isGlass(layout) ? structuredClone(layout) : glassLayout(layout);
+  if (!glass) return keep("This layout's pane gaps or pane header differ from the sheet this pack knows.");
+  const tabs = rowTabs(glass), mods = join(home, "mods"), source = join(mods, "sheet-tabs"), target = join(mods, WORKSPACE_TABS);
+  if (!statSync(mods, { throwIfNoEntry: false })?.isDirectory()) return keep(`No mods folder in ${home}.`);
+  const exists = info(target), path = join(target, "main.js"), managed = privateTabs(source);
+  const rebuild = managed ? " Move it out of the mods folder and run node configure-toolbar.mjs to rebuild it." : "";
+  const missing = !exists && tabs.content.mod === WORKSPACE_TABS ? ` The layout needs ${target}: move your previous folder back, ` +
+    "or run node update.mjs --rebuild-layout for Herdr's own look." : "";
+  if (exists && (!exists.isDirectory() || !["main.js", "sidebar.js", "mod.json"].every(file => info(join(target, file))?.isFile())))
+    return keep(`${target} is not a complete mod folder.${rebuild}`);
+  const current = exists ? readFileSync(path, "utf8") : null, original = current ?? managed;
+  if (original === null) return keep("Herdr's sheet-tabs is not a version this pack can adapt." + missing);
+  if (!original.startsWith(stamp)) return keep(`${target} was not made by Agent Workspace.`);
+  // Only a bar this pack has styled before, or the unedited copy of this Herdr release, can take the look.
+  if (!hasRoundedTabs(original) && original !== managed) return keep(`${target} differs from this Herdr release's sheet-tabs ` +
+    `(edited, or Herdr was updated).${rebuild || " This pack cannot adapt that release's version, so leave it in place."}`);
+  let bar;
+  try { bar = glassTabs(original); }
+  catch (error) {
+    if (!(error instanceof UnsupportedTabs)) throw error;
+    return keep("Herdr's tab bar changed in a way this pack cannot patch." + missing);
+  }
+  if (!exists) {
+    createTabs(home, source, target, bar.code);
+    notes.push(`Made ${target} from this Herdr release's sheet-tabs.`);
+  } else if (bar.code !== current) {
+    replaceFile(path, current, bar.code);
+    notes.push(`Updated ${path}.`);
+  }
+  if (!bar.motion) {
+    notes.push("The tab bar differs from the one this pack knows, so its tabs stay still.");
+    if (!isGlass(layout)) glass.options.motion.description = "Pulse agents that need you in the sidebar.";
+  }
+  tabs.content.mod = WORKSPACE_TABS;
+  return glass;
+}
+
+// An older copy of these mods would paint its solid background over the glass. Before 0.26.0 Sessions Plus also drew
+// other footers unless the layout asked for these.
+function modsAreGlass(home) {
+  const mods = join(home, "mods"), footer = join(mods, "sessions-plus/sidebar-footer.js");
+  return info(join(home, PICTURE))?.isFile() &&
+    CARD_MODS.every(mod => !info(join(mods, mod)) || info(join(mods, mod, "glass.js"))?.isFile()) &&
+    existsSync(footer) && !readFileSync(footer, "utf8").includes("this.p.sheet");
+}
+
+/** Give the installed layout the glass look. Returns its path, whether it has the look and changed, and the plain version's backup. */
+export function configureToolbar(home, notes = []) {
+  const layouts = join(home, "layouts"), path = join(layouts, installedLayoutName(layouts) + ".json");
+  if (!info(path)?.isFile()) throw new Error(`Expected a regular personal layout file: ${path}`);
+  const before = readFileSync(path, "utf8"), layout = JSON.parse(before);
+  let next = null, backup = null;
+  if (modsAreGlass(home)) next = withGlass(home, layout, notes);
+  else notes.push("The installed mods are older than this look. Run node update.mjs first.");
+  const changed = next !== null && JSON.stringify(next) !== JSON.stringify(layout);
+  if (changed && !isGlass(layout)) {
+    // A hidden folder: Herdr lists every layouts/*.json as a layout, but not files in dot folders.
+    backup = join(layouts, ".agent-workspace-backups", `${basename(path, ".json")}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
+    mkdirSync(dirname(backup), { recursive: true });
+    writeFileSync(backup, before, { flag: "wx" });
+  }
+  if (changed) replaceFile(path, before, JSON.stringify(next, null, 2) + "\n");
+  return { path, glass: next !== null, changed, backup };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   if (args.length && (args.length !== 2 || args[0] !== "--home")) throw new Error("Usage: node configure-toolbar.mjs [--home PATH]");
-  const home = args[1] || process.env.HERDR_APP_HOME || join(homedir(), ".config/herdr-app");
-  const notes = [];
-  console.log(configureToolbar(home, notes) ? "Aligned Files, Changes and Sessions." : "Toolbar left unchanged.");
+  const home = args[1] || process.env.HERDR_APP_HOME || join(homedir(), ".config/herdr-app"), notes = [];
+  const { path, glass, changed, backup } = configureToolbar(home, notes);
+  console.log(`${!glass ? "Left unchanged" : changed ? "Gave the glass look to" : "Already has the glass look"}: ${path}`);
+  if (backup) console.log(`Previous version kept in ${backup}`);
   for (const note of notes) console.log("  " + note);
 }

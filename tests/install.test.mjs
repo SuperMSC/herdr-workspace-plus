@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { cloneLayout, install } from "../install.mjs";
 import { LAYOUT_NAME } from "../layout-name.mjs";
+import { isGlass } from "../workspace-look.mjs";
+import { find, sheetMain } from "./helpers/sheet-main.mjs";
+import { SHEET_TABS } from "./helpers/tab-bar.mjs";
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "herdr-files-plus-install-"));
@@ -35,6 +40,16 @@ function fixture(t) {
   writeFileSync(join(home, "keys.json"), '{"global":{}}\n');
   return { root, home, source, document: layout, original, sessions: false };
 }
+
+// Herdr's own layout and tab bar, which the full workspace starts from.
+function sheetFixture(t, tabs = SHEET_TABS) {
+  const f = fixture(t), original = JSON.stringify(sheetMain(), null, 2) + "\n";
+  writeFileSync(join(f.home, "layouts", "main.json"), original);
+  mkdirSync(join(f.home, "mods", "sheet-tabs"));
+  writeFileSync(join(f.home, "mods", "sheet-tabs", "main.js"), tabs); writeFileSync(join(f.home, "mods", "sheet-tabs", "sidebar.js"), "");
+  return { ...f, original, sessions: true };
+}
+const installedLayout = result => JSON.parse(readFileSync(result.layout, "utf8"));
 
 test("installs a separate Files and Changes mod with Files selected, preserving all source settings", (t) => {
   const f = fixture(t);
@@ -213,16 +228,49 @@ test("a role previously ignored by Files cannot select the Changes view after in
   assert.deepEqual(source.content.props, { role: "changes", retained: true });
 });
 
-test("default installation adds the independent Sessions mod below the right panel", t => {
-  const f = fixture(t), result = install({ ...f, sessions: true });
-  assert.deepEqual(readdirSync(join(f.home, "mods")).sort(), ["files-plus", "sessions-plus"]);
-  assert(existsSync(join(result.sessions, "history.mjs")));
-  assert(existsSync(join(result.sessions, "trash.mjs")));
-  const layout = JSON.parse(readFileSync(result.layout, "utf8"));
-  assert.equal(layout.children[1].children[0].id, "panel-body");
-  assert.equal(layout.children[1].children[1].content.mod, "sessions-plus");
+test("default installation gives the glass workspace: Sessions in the panel stack, its button beside a private tab bar and the footer", t => {
+  const f = sheetFixture(t), result = install(f), layout = installedLayout(result);
+  assert.deepEqual(readdirSync(join(f.home, "mods")).sort(), ["agent-workspace-tabs", "files-plus", "sessions-plus", "sheet-tabs"]);
+  for (const file of ["history.mjs", "trash.mjs"]) assert(existsSync(join(result.sessions, file)));
+  assert.equal(isGlass(layout), true);
+  assert.deepEqual(find(layout, "panel-body").children.map(node => [node.content.mod, node.content.props.role]), [["files-plus", undefined], ["files-plus", "changes"], ["sessions-plus", "sessions"]]);
+  const [toolbar] = find(layout, "work").children;
+  assert.deepEqual(toolbar.children.map(node => node.content.mod), ["agent-workspace-tabs", "sessions-plus"]);
+  assert.equal(find(layout, "status").content.props.role, "footer");
+  assert.equal(result.notes.length, 1); assert.match(result.notes[0], /^Made .*agent-workspace-tabs /);
   assert.equal(readFileSync(result.sourceLayout, "utf8"), f.original);
+  assert.equal(readFileSync(join(f.home, "mods", "sheet-tabs", "main.js"), "utf8"), SHEET_TABS);
   assert.equal(readFileSync(join(f.home, "shared.json"), "utf8"), '{"layout":"main","workspace.panels":["changes"]}\n');
+  assert.equal(readFileSync(join(f.home, "keys.json"), "utf8"), '{"global":{}}\n');
+});
+
+test("a Herdr release whose tab bar cannot take the look gets the workspace in Herdr's own", t => {
+  const f = sheetFixture(t, "// Different version"), result = install(f);
+  assert.deepEqual(installedLayout(result), cloneLayout(sheetMain(), { sessions: true }));
+  assert.deepEqual(result.notes, ["Herdr's sheet-tabs is not a version this pack can adapt."]);
+  assert.deepEqual(readdirSync(join(f.home, "mods")).sort(), ["files-plus", "sessions-plus", "sheet-tabs"]);
+});
+
+test("the CLI installs the glass workspace from this package, and says why when the look is missing", t => {
+  const run = f => execFileSync(process.execPath, [fileURLToPath(new URL("../install.mjs", import.meta.url)), "--home", f.home, "--unified-sidebar"], { encoding: "utf8" });
+  const f = sheetFixture(t);
+  assert.match(run(f), /\nCreated personal layout: .*Agent-Workspace\.json\n[^]*\nMade .*agent-workspace-tabs from this Herdr release's sheet-tabs\.\nNext: run herdr-app check/);
+  const layout = JSON.parse(readFileSync(join(f.home, "layouts", "Agent-Workspace.json"), "utf8"));
+  assert.equal(isGlass(layout), true); assert(existsSync(join(f.home, layout.background.image))); assert(existsSync(join(f.home, layout.preview)));
+  assert.match(run(sheetFixture(t, "// Different version")), /\nHerdr's sheet-tabs is not a version this pack can adapt\.\nNext: /);
+});
+
+test("without Sessions the sheet keeps Herdr's own look and tab bar, with nothing to say about it", t => {
+  const f = sheetFixture(t), result = install({ ...f, sessions: false });
+  assert.deepEqual(installedLayout(result), cloneLayout(sheetMain())); assert.deepEqual(result.notes, []);
+  assert.deepEqual(readdirSync(join(f.home, "mods")).sort(), ["files-plus", "sheet-tabs"]);
+});
+
+test("Sessions is refused outside Herdr's sheet before anything is written", t => {
+  const f = fixture(t);
+  assert.throws(() => install({ ...f, sessions: true }), /Sessions needs Herdr's sheet layout/);
+  assert.deepEqual(readdirSync(join(f.home, "mods")), []);
+  assert.deepEqual(readdirSync(join(f.home, "layouts")), ["main.json"]);
 });
 
 test("an existing Sessions mod prevents all installation writes", t => {
@@ -232,63 +280,13 @@ test("an existing Sessions mod prevents all installation writes", t => {
   assert(!existsSync(join(f.home, "layouts", `${LAYOUT_NAME}.json`)));
 });
 
-test("a custom Files-only layout gains Sessions while keeping its external block id", () => {
-  const source = { id: "files", type: "block", size: { px: 400 }, content: { mod: "files", props: { custom: true } } };
-  const actual = cloneLayout(source, { sessions: true });
-  assert.equal(actual.id, "files"); assert.equal(actual.type, "column"); assert.deepEqual(actual.size, source.size);
-  assert.equal(actual.children[0].content.mod, "files-plus"); assert.equal(actual.children[1].content.mod, "sessions-plus");
-  assert.equal(source.type, "block");
-});
-
-test("a first installation of the full workspace puts Sessions in the stack with toolbar and full footer roles", t => {
-  const f = fixture(t);
-  const original = {
-    ...f.document,
-    titlebar: "none", traffic_lights: [12, 16],
-    children: [
-      { id: "sidebar", type: "block", size: { px: 268 }, content: { mod: "spaces" } },
-      { id: "work", type: "column", children: [
-        { id: "tabs", type: "block", size: { px: 42 }, window_drag: true, content: { mod: "tabs", props: { nativeSetting: true } } },
-        { id: "work-body", type: "row", gap: 8, children: f.document.children },
-        { id: "status", type: "block", size: { px: 28 }, content: { mod: "workspace-status" } },
-      ] },
-    ],
-  };
-  const serialized = JSON.stringify(original, null, 2) + "\n";
-  writeFileSync(join(f.home, "layouts", "main.json"), serialized);
-  const cloned = cloneLayout(original, { sessions: true });
-  const result = install({ ...f, sessions: true });
-  const actual = JSON.parse(readFileSync(result.layout, "utf8"));
-  assert.deepEqual(actual, cloned);
-  const work = actual.children[1], header = work.children[0], panel = work.children[1].children[1], footer = work.children[2];
-  assert.equal(header.children[0].id, "tabs");
-  assert.equal(header.type, "row");
-  assert.equal(header.window_drag, true);
-  assert.deepEqual(header.size, { px: 42 });
-  assert.deepEqual(header.children[0].content, original.children[1].children[0].content);
-  assert.equal(header.children[1].content.props.role, "toolbar");
-  assert.equal(header.children[1].content.props.child, "files-plus-sessions");
-  assert.deepEqual(panel.children.map(node => node.id), ["panel-body"]);
-  assert.deepEqual(panel.children[0].children.map(node => node.content.mod), ["files-plus", "files-plus", "sessions-plus"]);
-  assert.equal(panel.children[0].children[2].content.props.role, "sessions");
-  assert.equal(footer.id, "status");
-  assert.equal(footer.content.mod, "sessions-plus");
-  assert.equal(footer.content.props.role, "footer");
-  assert.equal(footer.children, undefined);
-  assert.deepEqual(footer.size, { px: 28 });
-  assert.deepEqual(actual.custom, original.custom);
-  assert.equal(readFileSync(result.sourceLayout, "utf8"), serialized);
-  assert.equal(readFileSync(join(f.home, "shared.json"), "utf8"), '{"layout":"main","workspace.panels":["changes"]}\n');
-  assert.equal(readFileSync(join(f.home, "keys.json"), "utf8"), '{"global":{}}\n');
-});
-
 test("installation does not install or overwrite the retired Spaces addon", t => {
   const f = fixture(t);
   mkdirSync(join(f.home, "mods", "spaces-plus"));
   writeFileSync(join(f.home, "mods", "spaces-plus", "mine.txt"), "keep");
-  const result = install({ ...f, sessions: true });
+  const result = install(f);
   assert.equal(result.spaces, undefined);
-  assert.deepEqual(readdirSync(join(f.home, "mods")).sort(), ["files-plus", "sessions-plus", "spaces-plus"]);
+  assert.deepEqual(readdirSync(join(f.home, "mods")).sort(), ["files-plus", "spaces-plus"]);
   assert.equal(readFileSync(join(f.home, "mods", "spaces-plus", "mine.txt"), "utf8"), "keep");
 });
 
@@ -296,7 +294,7 @@ test("installation does not install or overwrite the retired Spaces addon", t =>
 test("a cloned layout restores retired Spaces references without changing node settings", () => {
   const spaces = { id: "spaces", type: "block", size: { px: 270 }, hidden: true, content: { mod: "spaces-plus", props: { custom: true } } };
   const original = { id: "root", type: "row", children: [spaces, { id: "files", type: "block", content: { mod: "files" } }] };
-  const before = structuredClone(original), result = cloneLayout(original, { sessions: true });
+  const before = structuredClone(original), result = cloneLayout(original);
   assert.deepEqual(original, before);
   assert.deepEqual(result.children[0], { ...spaces, content: { ...spaces.content, mod: "spaces" } });
 });

@@ -4,11 +4,24 @@
 
 Native Herdr mods for files, Git changes, saved agent sessions, project navigation and account quota. The personal layout is named **Agent-Workspace**; runtime mod IDs remain `files-plus`, `sessions-plus`, `project-spaces` and `agents-plus`.
 
+![Agent Workspace with a Markdown preview and the Changes panel, using sample data](preview.png)
+
+## 0.26.0
+
+For an existing installation, run `node update.mjs` and then `node configure-toolbar.mjs`.
+
+- **The glass look is now the only one.** New installations start with it. `node configure-toolbar.mjs` gives it to an installed layout under its own name and keeps the previous file in `layouts/.agent-workspace-backups/`.
+- If you added **Agent-Workspace-Glass** with 0.25.0, also run `node configure-launcher.mjs`, which gives **Agent-Workspace** the same shortcuts. Then switch to it and delete `layouts/Agent-Workspace-Glass.json`. If you edited that file, copy it over `layouts/Agent-Workspace.json` before you update.
+- Sessions, its footer and the glass look need Herdr's sheet layout, from Herdr **0.1.19** or later. Rebuild an older layout with `node update.mjs --rebuild-layout`. `--files-only` still works with any layout.
+- Removed: `configure-glass.mjs`, `--integrate-layout`, the square and the plain rounded look, the **workspace-frosted** theme, and the pictures of earlier versions.
+- Fixed: a new space got no color, and from then on the project sidebar stopped passing its order on to Herdr.
+- Fixed: switching the sidebar of an installed layout, for example with `--unified-sidebar`, left **Space marks** and **Helpers** under **Settings → Look**. Only Herdr's own lists read them, so they did nothing. They now go with those lists and come back with them. To clean up a layout you switched earlier, run the same command again.
+
 ## 0.25.0
 
-For an existing installation, run `node update.mjs`. The glass layout is optional: add it with `node configure-glass.mjs`, after `node configure-toolbar.mjs` if the tab bar is not rounded yet.
+For an existing installation, run `node update.mjs`. The glass layout was optional and added with `configure-glass.mjs`, which 0.26.0 removed.
 
-- **Glass layout** adds **Agent-Workspace-Glass** beside the existing layout: the same blocks as translucent cards over a bundled picture. See [Glass layout](#glass-layout).
+- **Glass layout** added **Agent-Workspace-Glass** beside the existing layout: the same blocks as translucent cards over a bundled picture. See [Glass look](#glass-look).
 - **Motion** in the glass layout slides the highlight to the tab you switch to and lets the status dot of an agent that needs you breathe for a minute. Turn it off under **Settings → Look**.
 - `node configure-toolbar.mjs` rebuilds the private tab bar after its folder is moved out of `mods`. It used to report the folder as missing and stop.
 
@@ -130,7 +143,7 @@ Gallery inspirations include [Context Monitor](https://github.com/EMRahman/herdr
 
 ## 0.14.0
 
-- The footer spans the whole window, beneath both the sidebar and work area. New installs use it; existing supported layouts migrate with `node update.mjs --integrate-layout`.
+- The footer spans the whole window, beneath both the sidebar and work area. New installs use it; existing supported layouts migrated with `--integrate-layout`, which 0.26.0 removed.
 - Dialog lists reserve space for native scrollbars so row controls and text remain accessible.
 - Ordinary terminals such as Bash and zsh have no agent-status badge; real agents show their status, including Idle.
 - Sidebars use the terminal pane's corner radius and body spacing. The collapsed project rail has an expand button that restores its previous width. Plugin dialogs use Herdr's native frame, matching Settings.
@@ -149,13 +162,11 @@ These adaptations were informed by [Orca](https://github.com/VladTemp27/herdr-or
 - Files and window chrome: root names share the Files title, filtering opens on demand, LICENSE/NOTICE/COPYING use document icons, Sessions matches the adjacent native tabs, and footer controls share a vertical center. The status-bar Privacy button is removed; Screenshot mode remains under Sessions → Tools. Quota retains its full Remaining/Used labels and reset countdowns.
 - Consolidation: removed Inbox, Lineage and Services. The footer agent count opens the unified sidebar's Needs attention filter. References now become editable drafts directly in Pending prompts, where you choose an agent and send explicitly.
 
-![Native Files context menu preview](preview.png)
-
-Preview images use sample data and may show an earlier interface. Dialogs close with **Esc** or a click outside; menus support **↑ / ↓**, **Enter** and **Esc**.
+Dialogs close with **Esc** or a click outside; menus support **↑ / ↓**, **Enter** and **Esc**.
 
 ## Install, update and remove
 
-Open Herdr once, keep it running, then run these commands from this repository or the archive's `workspace-plus/` directory. Requirements: Herdr mod APIs from **0.1.12+**, **Node.js 22+** (22.13+ for the SQLite WAL tests), Git, and the existing `hc` for project commands. Search uses an existing `rg`; PR / CI uses an authenticated `gh` on the selected machine. Local filesystem actions, session history and quota require macOS; folder listing also supports POSIX sh and Windows PowerShell.
+Open Herdr once, keep it running, then run these commands from this repository or the archive's `workspace-plus/` directory. Requirements: Herdr **0.1.19+**, **Node.js 22+** (22.13+ for the SQLite WAL tests), Git, and the existing `hc` for project commands. Search uses an existing `rg`; PR / CI uses an authenticated `gh` on the selected machine. Local filesystem actions, session history and quota require macOS; folder listing also supports POSIX sh and Windows PowerShell.
 
 ```sh
 node install.mjs
@@ -165,7 +176,7 @@ node install.mjs --unified-sidebar
 node update.mjs
 ```
 
-The home is `HERDR_APP_HOME`, defaulting to `~/.config/herdr-app`. Installation copies the mods and creates `layouts/Agent-Workspace.json` from `main`; existing destinations require the updater. To choose another home or source layout, use `--home /path/to/herdr-home --layout my-layout`. `--layout` affects creation of a missing plugin layout. Select the layout after checking:
+The home is `HERDR_APP_HOME`, defaulting to `~/.config/herdr-app`. Installation copies the mods and creates `layouts/Agent-Workspace.json` from `main` in the [glass look](#glass-look); existing destinations require the updater. To choose another home or source layout, use `--home /path/to/herdr-home --layout my-layout`. `--layout` affects creation of a missing plugin layout and `--rebuild-layout`, and names the layout that `--native-spaces` and `--native-agents` take the options of Herdr's lists from. Select the layout after checking:
 
 ```sh
 app_home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
@@ -180,19 +191,17 @@ The updater installs the current local source, replaces edits inside installed m
 
 | Option | Use |
 | --- | --- |
-| `--files-only` | Install/update Files and Changes; leave existing Sessions untouched. |
-| `--integrate-layout` | Explicitly migrate a supported layout to top-bar Sessions, a full-width footer and the file-preview pane header. |
+| `--files-only` | Install/update Files and Changes; leave existing Sessions untouched. A new layout keeps Herdr's own look. |
+| `--rebuild-layout` | Updater only. Rebuild the installed layout from Herdr's `main`, keeping the sidebar choices, the theme and your own picture. The old file goes to `layouts/.agent-workspace-backups/`. |
 | `--project-spaces` / `--native-spaces` | Enable project grouping or return to native Spaces. |
 | `--agents-plus` / `--native-agents` | Enable configurable agent pin groups or return to native Agents. |
 | `--unified-sidebar` / `--separate-sidebar` | Merge the two supported sidebar blocks or restore their recorded original structure. |
 
-New and rebuilt sheet layouts use a private `agent-workspace-tabs` copy when the installed Herdr tab bar is compatible. It leaves the outer margin to Sessions so the three panel buttons have equal spacing. For an existing layout, run `node configure-toolbar.mjs` once. It preserves the shipped mod and seeds the copy with the current per-space panel choices. The private copy stays independent of future Herdr updates. To rebuild it from the installed Herdr, move `mods/agent-workspace-tabs` out of the `mods` folder and run the script again. The panel choices stay, and so does a layout that already has the rounded look described below; a square one switches to it. If the script cannot adapt that Herdr version or keeps its square tabs, delete the new folder, if any, move the old one back and run it once more.
+The layout uses `agent-workspace-tabs`, a private copy of Herdr's tab bar. It leaves the outer margin to Sessions, so the three panel buttons have equal spacing and one shape, and starts with your current per-space panel choices. Herdr's own mod stays as it is, and later Herdr updates do not change the copy. To rebuild it from the installed Herdr, move `mods/agent-workspace-tabs` out of the `mods` folder and run `node configure-toolbar.mjs`. The panel choices and the layout stay. If the script reports that it cannot adapt that Herdr version, move the old folder back.
 
-On compatible sheets the default pane gap is 4 pt. Use **Pane gaps** to change it. Tabs and panel buttons match the 30 pt height and 13 pt corner radius of Herdr’s Terminals tabs. Each macOS tab keeps a close button on its left edge, before the icon. The compact terminal uses a 28 pt header and 2 pt of vertical padding with the stock sheet settings. The unified sidebar shows colored project initials and a count for folded helpers. `node update.mjs` keeps an existing layout's look: run `node configure-toolbar.mjs` once to switch it. The Sessions button follows the tab bar, so all three buttons keep one shape. When the private tab bar was edited, Herdr changed its tab bar, or the layout differs from Herdr's sheet, the square look stays and the command prints why.
+Ordinary updates preserve the selected layout structure and installed custom theme. Resolve an interrupted replacement error, then rerun the updater. A conflicting custom layout needs manual review before `--rebuild-layout`. An existing Files-only layout is not automatically extended with Sessions.
 
-Ordinary updates preserve the selected layout structure and installed custom theme. Resolve an interrupted replacement error, then rerun the updater. A conflicting custom layout needs manual review before explicit migration. An existing Files-only layout is not automatically extended with Sessions.
-
-For manual Files/Changes installation, copy `mods/files-plus/` into the Herdr home and duplicate a layout. Change the Files block to `"mod":"files-plus"` with no `role`; change Changes to that mod with `"role":"changes"`. Check before selecting the copy. To remove the pack, switch to the original layout and remove the installed owned mod directories and personal layouts, the glass one included, after preserving local edits, notes, drafts and any `session-trash/` recovery records. Herdr upgrades normally retain personal mods and layouts; use check to diagnose API compatibility.
+For manual Files/Changes installation, copy `mods/files-plus/` into the Herdr home and duplicate a layout. Change the Files block to `"mod":"files-plus"` with no `role`; change Changes to that mod with `"role":"changes"`. Check before selecting the copy. To remove the pack, switch to the original layout and remove the installed owned mod directories and personal layouts after preserving local edits, notes, drafts and any `session-trash/` recovery records. Herdr upgrades normally retain personal mods and layouts; use check to diagnose API compatibility.
 
 ## Files and previews
 
@@ -204,7 +213,7 @@ Right-click a file/folder, the blank tree area for the current directory, or the
 
 Previews provide Markdown/source, expandable JSON, CSV/TSV tables and local image zoom. Text is limited to 400 KB; images to 16 MiB, with a 64 MiB/24-hour cache. **A− / A+** sets the remembered preview font from 10–24px; click its size to reset to 12px. Inside a preview, **Find / Cmd+F** (Ctrl+F elsewhere), **Enter / ↓**, **Shift+Enter / ↑**, **Aa**, and **Esc / ×** search source text, move through matches, toggle case and return to the prior view. Source Find supports up to 1,000 matches. Search and remote previews stay read only.
 
-For a local text preview, **Edit**, then **Save / Cmd+S** writes against its captured disk version. A conflict offers **Copy my edits**, **Reload from disk**, or **Overwrite** with a second confirmation. A filename dot marks unsaved text; reopening offers **Restore / Discard** for drafts in `data/files-plus-drafts/`. CRLF line endings are retained. The preview pane header includes file name, folder, pin and actions; new installs and `--integrate-layout` configure it. Files, Changes and Sessions follow the preview's captured project context.
+For a local text preview, **Edit**, then **Save / Cmd+S** writes against its captured disk version. A conflict offers **Copy my edits**, **Reload from disk**, or **Overwrite** with a second confirmation. A filename dot marks unsaved text; reopening offers **Restore / Discard** for drafts in `data/files-plus-drafts/`. CRLF line endings are retained. The preview pane header includes file name, folder, pin and actions; layouts made from Herdr's sheet layout have it. Files, Changes and Sessions follow the preview's captured project context.
 
 **Workspace folders** adds, removes and reorders up to eight roots on the same machine; click **Save folders**. Root headers fold independently. Header search covers all roots; a root's search is scoped to it. Results retain their root identity. **Remove / Reset to current folder** changes the mapping.
 
@@ -261,40 +270,38 @@ In the unified sidebar, open **… → Display → Recently closed** to choose 1
 
 **Preview on hover** shows recent terminal lines, which may contain sensitive output. Screenshot mode disables previews. **Follow active agent** reveals the selected terminal outside search and filters. Detailed rows add recognized activity hints. **Next** cycles through blocked then completed agents. Run `node configure-launcher.mjs` to bind ⌘⌥J on macOS or Ctrl+Shift+J elsewhere if free. Git badges show conflicts, changes and upstream differences. CI failures come from explicit PR reads for the same branch and commit and expire after 15 minutes.
 
-Enable **`--unified-sidebar`** for one project/space/tab/task tree, or use `--project-spaces` and `--agents-plus` independently. **Projects / Status ▾**, search, **All / Active / Needs attention**, and **Expand all / Collapse all** navigate the shared tree. Active includes working/blocked/done; Needs attention includes blocked/done. The footer **N agents · N needs you** switches to Needs attention and expands a collapsed unified sidebar. Without that sidebar it explains how to enable it. Click a task to focus/peek its freshly verified agent; explicit child links fold within the tree.
+Enable **`--unified-sidebar`** for one project/space/tab/task tree, or use `--project-spaces` and `--agents-plus` independently. **Projects / Status ▾**, search, **All / Active / Needs attention**, and **Expand all / Collapse all** navigate the shared tree. Active includes working/blocked/done; Needs attention includes blocked/done. The footer **N agents · N needs you** switches to Needs attention and expands a collapsed unified sidebar. Without that sidebar it explains how to enable it. Click a task to focus/peek its freshly verified agent; explicit child links fold within the tree. Projects have colored initials, and folded helpers show a count.
 
 Projects group a Git checkout and its worktrees, or a non-Git working folder. Drag spaces onto a project or use **Move to project**, **New project…**, **Back to…** and **Release moved spaces**; rename/color/reorder headers and use **+** for a new space. **Group by Project / Status / None**, **Sort Manual / Recent** and group folding remain available. Project + Manual keeps native space navigation in displayed order. State is kept in `project-spaces.v1`; the filter uses `project-spaces.filter.v1`.
 
-Use **Display → Detailed / Compact** for row density, shared with Files/Changes/Sessions. Titles stay on one line with full tooltips; Detailed adds available activity context. Folders show relative paths, omit main/master branch decoration and retain full paths in tooltips. Idle status is hidden; other reported states remain visible. Right-click **Pin directory / Pin project**, or pin a task; hover the reserved pin control to unpin. Pinned/attention entries appear once, with their containing directories when appropriate. Search temporarily expands matches and clearing it restores folds.
+Use **Display → Detailed / Compact** for row density, shared with Files/Changes/Sessions. Titles stay on one line with full tooltips; Detailed adds available activity context. Folders show relative paths, omit main/master branch decoration and retain full paths in tooltips. Idle status is hidden; other reported states remain visible. Right-click **Pin directory / Pin project**, or pin a task; hover the reserved pin control to unpin. Pinned/attention entries appear once, with their containing directories when appropriate. Search temporarily expands matches and clearing it restores folds. An open project menu hides the hover tooltip of its row.
 
 Separate **Agents Plus** offers native Priority / Grouped by space sorting and pin placement **Together at top / Split by space / Inside groups**. Pins use Herdr `terminal.pin`, and next/previous-agent navigation follows the display. `--separate-sidebar` restores the recorded two-block structure; ordinary updates retain your selection.
 
-## Footer quota, resources and theme
+## Footer quota and resources
 
 **Stats** estimates Codex usage for the selected 7 or 30 days. For each day it takes the larger of the account total and the local log count, then multiplies the sum by one blended API rate. Only local tokens with listed prices contribute to that rate. The 7-day view keeps its own rate only when its priced local tokens reach both 1M and 20% of the week's total; otherwise it uses the 30-day rate. The cost tooltip shows the rate's range and sample size. With no priced sample it shows **Unpriced**. Model details cover local logs only. The amount is an estimate of API value, separate from your subscription bill.
 
-The quota strip follows device, branch and agent count. **Remaining / Used** switches the same readings; each provider shows up to two labeled percentage/reset windows such as `5h 71% 4h 1m · 7d 94% 6d 10h`. The lowest remaining window is highlighted. Each current percentage turns orange when usage exceeds elapsed time by more than 10 percentage points. At 10% remaining or less, red takes priority in both modes. Click for all windows with their individual progress bars, reset times and update times. Per-model Claude windows such as Fable appear only there. Missing five-hour resets use the documented 5h default; other unknown resets use —. Narrow layouts progressively hide percentages and labels while retaining access through Quota. **Refresh** spins during reads and has a 60-second cooldown; hover for time/update/error information. **Quota → Agents** selects visible providers and retains access when all are hidden. Reads use local logged-in accounts on load and every five minutes; popup data is shared. Failed readings show warnings and may retain a **Stale** snapshot. After installing/signing into a CLI, Refresh checks it again.
+The quota strip follows the branch and agent count. **Remaining / Used** switches the same readings; each provider shows up to two labeled percentage/reset windows such as `5h 71% 4h 1m · 7d 94% 6d 10h`. The lowest remaining window is highlighted. Each current percentage turns orange when usage exceeds elapsed time by more than 10 percentage points. At 10% remaining or less, red takes priority in both modes. Click for all windows with their individual progress bars, reset times and update times. Per-model Claude windows such as Fable appear only there. Missing five-hour resets use the documented 5h default; other unknown resets use —. Narrow layouts progressively hide percentages and labels while retaining access through Quota. **Refresh** spins during reads and has a 60-second cooldown; hover for time/update/error information. **Quota → Agents** selects visible providers and retains access when all are hidden. Reads use local logged-in accounts on load and every five minutes; popup data is shared. Failed readings show warnings and may retain a **Stale** snapshot. After installing/signing into a CLI, Refresh checks it again.
 
 Claude quota uses existing OAuth credentials and the Anthropic usage endpoint; reopen Claude Code to renew expired login. Codex uses `account/rateLimits/read` from its app-server. agy uses unified sign-in and `agy usage --json` (CLI 1.5.30+). The next five-minute poll detects installation or sign-in. An unexpected model turn pauses queries for that version. These are local account quotas, including while viewing a remote workspace. Mode and visibility preferences persist; snapshots stay in memory.
 
 The memory/terminal badge before **commands** shows Herdr resident memory and terminal count. Hover for totals; click **Resources** for CPU history and Herdr/terminal process groups, fold groups or Refresh. Sampling uses local `ps` every five seconds, every two while open; 100% CPU is one core. Amber marks Herdr above 1.5 GB or 80% CPU. Windows hides the badge. Click **commands** for the command palette; its displayed shortcut follows the current binding.
 
-Copy `themes/workspace-frosted.json` into the Herdr home's `themes/`, then select **workspace-frosted**. This optional black palette has an opaque window and terminal background, so Herdr's sheet layout shows its rounded corners, and a warm-gold cursor. For matching pane outlines set `content.pane.border.color` to `terminal_border` and `content.pane.focus.color` to `terminal_focus`. Native macOS dialogs retain their system appearance. Project menus temporarily suppress source hover tooltips while open.
+## Glass look
 
-## Glass layout
+The blocks of the layout are translucent cards over a bundled picture. **Settings → Look → Pane gaps** sets their distance, 8 pt by default. Tabs and panel buttons have the 30 pt height and 13 pt corner radius of Herdr's Terminals tabs, and each macOS tab keeps its close button on the left, before the icon. Terminals have a 28 pt header and 2 pt of vertical padding.
 
-`node configure-glass.mjs` adds a second layout, **Agent-Workspace-Glass**: the same blocks as translucent cards over a bundled picture, 8 pt apart by default. It is generated from the installed **Agent-Workspace**, which stays unchanged and must stay installed, and gets the same shortcuts where they are free. Both layouts share the `agent-workspace-tabs` tab bar: the script corrects one color expression in it and adds the motion below, and the original layout looks the same. It needs the current mods and the rounded tab bar:
+`node update.mjs` does not change an installed layout. To give it this look, run:
 
 ```sh
 node update.mjs
 node configure-toolbar.mjs
-node configure-glass.mjs
-herdr-app do layout.switch '{"name":"Agent-Workspace-Glass"}'
 ```
 
-Switch back with `'{"name":"Agent-Workspace"}'` or under **Settings → Look**. Rerun `node configure-glass.mjs` after updating this package or changing the original layout; if the glass layout then differs, the previous file goes to `layouts/.agent-workspace-backups/`. For your own picture, put it in the Herdr home and set `background.image` in `layouts/Agent-Workspace-Glass.json`; a rerun restores the bundled one.
+The layout keeps its name, blocks and shortcuts. The previous file goes to `layouts/.agent-workspace-backups/`; move it back to `layouts/Agent-Workspace.json` to return to it. On a layout that already has the look, the script only brings the tab bar up to date and keeps your own changes. When it cannot apply the look, it changes nothing and prints why. For your own picture, put it in the Herdr home and set `background.image` in `layouts/Agent-Workspace.json`.
 
-**Motion**, on by default under **Settings → Look**, slides the highlight to the tab you switch to and lets the status dot of an agent that needs you breathe, in the tab bar and the sidebar. The dot breathes for a minute when the agent starts to need you, and again when you come back to Herdr after more than ten seconds. It does not go on forever because a running animation keeps Herdr redrawing. What is in front of you stays still: the selected tab, and the focused agent in the sidebar. If Herdr's tab bar has changed in a way the script does not know, it says so and the tabs stay still.
+**Motion**, on by default under **Settings → Look**, slides the highlight to the tab you switch to and lets the status dot of an agent that needs you breathe, in the tab bar and the sidebar. The dot breathes for a minute when the agent starts to need you, and again when you come back to Herdr after more than ten seconds. It does not go on forever because a running animation keeps Herdr redrawing. What is in front of you stays still: the selected tab, and the focused agent in the sidebar. If Herdr's tab bar has changed in a way the script can still style but not animate, it says so and the tabs stay still. If it cannot be styled either, a new layout keeps Herdr's own look, and a glass layout you already have stays as it is.
 
 The glass is drawn inside Herdr's window and does not show the desktop. It stays dark in the light appearance. Menus and dialogs are solid because Herdr cannot blur what is behind them. A terminal program that paints its own background shows as a solid block inside its card.
 
@@ -302,6 +309,6 @@ The cards and their lit edge are inspired by [Herdr Glass](https://github.com/no
 
 ## Validation and license
 
-Run `npm test` and `herdr-app check mods/<mod>` for all four mods. macOS filesystem tests use isolated temporary files and session fixtures. For visual inspection in a running development instance, use `herdr-app status` and `herdr-app shot /path/to/preview.png`. The packaged previews are sample renders; interactive coverage is described in each delivery report. Publish this directory with its preview and recipe under the **herdr-mod** topic if sharing a separate repository.
+Run `npm test` and `herdr-app check mods/<mod>` for all four mods. macOS filesystem tests use isolated temporary files and session fixtures. For visual inspection in a running development instance, use `herdr-app status` and `herdr-app shot /path/to/preview.png`. The packaged preview uses sample data; interactive coverage is described in each delivery report. Publish this directory with its preview and recipe under the **herdr-mod** topic if sharing a separate repository.
 
-Apache-2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Base components derive from [Herdr's shipped mods](https://github.com/herdrdev/herdr-app/tree/816d2057d83f0cbd3705926c0231fb12963ae0fb/defaults/mods). Runtime provider icons use Herdr-managed assets; legacy previews retain their [MIT icon notice](mods/sessions-plus/icons/LICENSE).
+Apache-2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Base components derive from [Herdr's shipped mods](https://github.com/herdrdev/herdr-app/tree/816d2057d83f0cbd3705926c0231fb12963ae0fb/defaults/mods). Provider icons are loaded from Herdr at runtime; those in the preview picture keep their [MIT notice](mods/sessions-plus/icons/LICENSE).

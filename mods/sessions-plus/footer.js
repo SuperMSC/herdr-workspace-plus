@@ -341,14 +341,11 @@ export default class Footer {
               .child(div().flex_1().child("Agents"))
               .child(div().text_size(TYPE.xs).text_color(t.dim).child(String(list.length)))))
       : agentsTrigger;
-    // Herdr's sheet look: the footer sits under the sheet on the window's own color, with no rule,
-    // level with the sidebar's foot, which already names the machine.
-    const sheet = this.p?.sheet === true;
-    return h_flex().id("workspace-plus-footer").size_full().min_w(0).pt(sheet ? this.p.topInset ?? 0 : 0).px(sheet ? 10 : 14).gap(16).items_center()
-      .bg(t.chrome).when(!sheet, el => el.border_t(1).border_color(t.border)).text_size(TYPE.sm).line_height("16px").text_color(t.muted)
+    // On the window's own color, level with the sidebar's foot, which already names the machine.
+    return h_flex().id("workspace-plus-footer").size_full().min_w(0).pt(this.p?.topInset ?? 0).px(10).gap(16).items_center()
+      .bg(t.chrome).text_size(TYPE.sm).line_height("16px").text_color(t.muted)
       .child(h_flex().id("workspace-status-context").h(24).line_height("16px").gap(16).items_center().flex_none()
         .when(hasPopover && Boolean(space?.tabs?.length), el => el.child(this.navigation(t)))
-        .when(!sheet, el => el.child(label("workspace-device", space?.machine ? "server" : "monitor", space?.machine ? hn.machine(space.machine) : "This computer")))
         .when(Boolean(space?.branch), el => el.child(label("workspace-branch", "branch", hn.branch(space.branch))))
         .child(agentsControl))
       .child(div().id("workspace-quota-inline").flex_1().min_w(0).h_full().flex().items_center().child(this.status.render()))

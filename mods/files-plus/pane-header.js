@@ -66,9 +66,6 @@ export function previewIn(pane, tabs = shared(FILE_TABS_KEY)?.tabs) {
 export default class PaneHeader {
   init(p) { this.p = p; this.hovered = false; }
 
-  /** Herdr's sheet look: no rule beneath, the program's color behind, folder and branch. */
-  sheet() { return this.p?.sheet === true; }
-
   me() {
     const pane = props()?.pane ?? this.p?.pane;
     return panes().find(p => p.pane === pane);
@@ -149,17 +146,16 @@ export default class PaneHeader {
 
   frame(t, p) {
     const w = window();
-    let left = 10;
+    let left = 14;
     if (w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && shared("sessions-plus.zen.v1")?.[shared("layout")]?.on === true) {
       const x = layout()?.traffic_lights?.[0], zoom = settings().zoom;
       // Match the native tab bar's traffic-light clearance.
       left = Math.max(left, ((Number.isFinite(x) ? x : 12) + 64) / (zoom > 0 ? zoom : 1));
     }
-    const sheet = this.sheet();
-    return h_flex().id(`pane-head-${p.pane}`).size_full().pl(sheet ? Math.max(left, 14) : left).pr(sheet ? 14 : 10).gap(8).items_center()
-      .when(!sheet || !p.program_background, el => el.bg(cardFill(t)))
-      .when(Boolean(t.glass_rim), el => el.relative().child(rim(t)))
-      .when(!sheet, el => el.border_b(1).border_color(t.border)).text_size(TYPE.md)
+    // Herdr paints a program's own background behind the header.
+    return h_flex().id(`pane-head-${p.pane}`).size_full().pl(left).pr(14).gap(8).items_center()
+      .when(!p.program_background, el => el.bg(cardFill(t)))
+      .when(Boolean(t.glass_rim), el => el.relative().child(rim(t))).text_size(TYPE.md)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.openMenu(p, cx); })
       .on_click(() => run("pane.focus", { pane: p.pane }));
@@ -191,23 +187,22 @@ export default class PaneHeader {
     const p = this.me();
     if (!p) return div();
     this.consume(p, cx);
-    const sheet = this.sheet(), t = sheet ? programInk(theme(), p.program_background) : theme();
+    const t = programInk(theme(), p.program_background);
     if (p.mod === "files-plus" && !p.terminal) {
       const row = previewIn(p.pane);
       if (row || (spaces().flatMap(space => space.tabs ?? []).find(tab => tab.id === p.tab)?.name ?? "").includes(".")) return this.file(t, p, row);
     }
     const realName = ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
     const name = hn.label(realName, p.program?.name);
-    const pic = icon(p.program, sheet ? 15 : 14, sheet ? p.program?.color || t.foreground : t.dim), st = p.status;
+    const pic = icon(p.program, 15, p.program?.color || t.foreground), st = p.status;
     // A lone pane under a tab of the same name only repeats the tab; its folder is the new part.
     const tabName = spaces().flatMap(space => space.tabs ?? []).find(tab => tab.id === p.tab)?.name ?? "";
     const echoesTab = panes().filter(item => item.tab === p.tab).length === 1 && tabName.trim().toLocaleLowerCase() === String(realName).trim().toLocaleLowerCase();
     return this.frame(t, p)
-      .when(Boolean(pic), el => el.child(sheet ? h_flex().size(22).flex_none().rounded(6)
-        .bg(p.program.tile || t.raised).items_center().justify_center().child(pic) : pic))
-      .when(!echoesTab, el => el.child(div().flex_none().truncate().max_w(260).font_medium()
-        .when(sheet, title => title.font_semibold()).text_color(t.foreground).child(name)))
-      .child(div().flex_1().truncate().text_color(t.dim).child(sheet && p.branch ? `${folder(p.cwd)} · ${hn.branch(p.branch)}` : folder(p.cwd)))
+      .when(Boolean(pic), el => el.child(h_flex().size(22).flex_none().rounded(6)
+        .bg(p.program.tile || t.raised).items_center().justify_center().child(pic)))
+      .when(!echoesTab, el => el.child(div().flex_none().truncate().max_w(260).font_semibold().text_color(t.foreground).child(name)))
+      .child(div().flex_1().truncate().text_color(t.dim).child(p.branch ? `${folder(p.cwd)} · ${hn.branch(p.branch)}` : folder(p.cwd)))
       .when(st === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(TYPE.xs).font_semibold().text_color(t.blocked).child("Needs you")))
       .when(st === "done", el => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))

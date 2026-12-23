@@ -8,6 +8,9 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { update } from "../update.mjs";
 import { LAYOUT_NAME, LEGACY_LAYOUT_NAME } from "../layout-name.mjs";
+import { isGlass } from "../workspace-look.mjs";
+import { find as findLayoutNode, sheetMain } from "./helpers/sheet-main.mjs";
+import { SHEET_TABS } from "./helpers/tab-bar.mjs";
 
 const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const updateScript = join(packageRoot, "update.mjs");
@@ -24,7 +27,7 @@ function fixture(t, { installed = true } = {}) {
   const source = join(root, "sources", "files-plus");
   const sessionsSource = join(root, "sources", "sessions-plus");
   mkdirSync(join(home, "mods"), { recursive: true });
-  write(join(home, "layouts", "main.json"), JSON.stringify({ id: "files", type: "block", content: { mod: "files" } }));
+  write(join(home, "layouts", "main.json"), JSON.stringify(sheetMain()));
   write(join(home, "shared.json"), '{"sessions-plus.names":{"fictional-session":"My name"}}\n');
   write(join(home, "keys.json"), '{"global":{}}\n');
   write(join(home, "session-trash", "fictional-record.json"), '{"status":"trashed"}\n');
@@ -90,15 +93,17 @@ test("replaces both mods exactly while preserving layouts, state, recovery recor
   assert.deepEqual(readdirSync(join(f.home, "mods")).sort(), ["files-plus", "sessions-plus", "unrelated"]);
 });
 
-test("first installation creates a layout, then repeated updates preserve it without backup or staging residue", t => {
+test("first installation creates a glass layout, then repeated updates preserve it without backup or staging residue", t => {
   const f = fixture(t, { installed: false });
+  write(join(f.home, "mods", "sheet-tabs", "main.js"), SHEET_TABS); write(join(f.home, "mods", "sheet-tabs", "sidebar.js"), "");
   const result = update(f);
   assert.equal(result.layoutCreated, true);
   assert.equal(result.layoutName, LAYOUT_NAME);
   assert.equal(basename(result.layout), `${LAYOUT_NAME}.json`);
   const layout = JSON.parse(readFileSync(result.layout, "utf8"));
-  assert.equal(layout.children[0].content.mod, "files-plus");
-  assert.equal(layout.children[1].content.mod, "sessions-plus");
+  assert.equal(isGlass(layout), true);
+  assert.deepEqual(findLayoutNode(layout, "panel-body").children.map(node => node.content.mod), ["files-plus", "files-plus", "sessions-plus"]);
+  assert.equal(result.notes.length, 1); assert.match(result.notes[0], /^Made .*agent-workspace-tabs /);
   const first = tree(f.home);
   assert.equal(update(f).layoutCreated, false);
   assert.deepEqual(tree(f.home), first);
@@ -126,7 +131,9 @@ test("files-only first installation creates no Sessions files or layout referenc
   const f = fixture(t, { installed: false });
   const result = update({ ...f, sessions: false });
   assert(!existsSync(join(f.home, "mods", "sessions-plus")));
-  assert.equal(JSON.parse(readFileSync(result.layout, "utf8")).content.mod, "files-plus");
+  const layout = readFileSync(result.layout, "utf8");
+  assert.equal(findLayoutNode(JSON.parse(layout), "files").content.mod, "files-plus"); assert.doesNotMatch(layout, /sessions-plus|glass/);
+  assert.deepEqual(result.notes, []);
 });
 
 for (const problem of ["missing source", "missing required file", "malformed manifest", "non-object manifest", "nested source symlink"]) {
@@ -291,7 +298,7 @@ test("CLI supports --home and a named layout from a different working directory"
   const ignored = join(f.root, "ignored-env-home");
   const result = cli(f, ["--home", f.home, "--layout", "personal"], { HERDR_APP_HOME: ignored });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Created layout/);
+  assert.match(result.stdout, /Created layout: .*\nHerdr's sheet-tabs is not a version this pack can adapt\.\n/);
   assert(!existsSync(ignored));
   assert.deepEqual(tree(join(f.home, "mods", "files-plus")), tree(join(packageRoot, "mods", "files-plus")));
   assert.deepEqual(tree(join(f.home, "mods", "sessions-plus")), tree(join(packageRoot, "mods", "sessions-plus")));
@@ -311,7 +318,7 @@ test("CLI help and invalid arguments never modify the installation", t => {
   const help = cli(f, ["--help"]);
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /No backups/);
-  for (const args of [["--pull"], ["--home"], ["--layout"], ["--home", f.home, "--home", f.home]]) {
+  for (const args of [["--pull"], ["--integrate-layout"], ["--home"], ["--layout"], ["--home", f.home, "--home", f.home]]) {
     const result = cli(f, args);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /Unknown option|Missing value|Repeated option/);
@@ -342,89 +349,16 @@ function oldWorkspaceLayout() {
   };
 }
 
-function findLayoutNode(root, id) {
-  if (root.id === id) return root;
-  for (const child of root.children ?? []) { const found = findLayoutNode(child, id); if (found) return found; }
-  return null;
-}
-
-function layoutParent(root, id) {
-  for (const child of root.children ?? []) {
-    if (child.id === id) return root;
-    const found = layoutParent(child, id); if (found) return found;
-  }
-  return null;
-}
-
-test("explicit layout integration preserves custom settings and state without backups and is repeatable", t => {
-  const f = fixture(t), layoutPath = join(f.home, "layouts", "files-plus.json"), source = oldWorkspaceLayout();
-  write(layoutPath, JSON.stringify(source));
-  write(join(f.home, "layouts", ".state", "files-plus.json"), '{"saved-width":410}\n');
-  const before = tree(f.home), result = update({ ...f, integrateLayout: true });
-  assert.equal(result.layoutCreated, false);
-  assert.equal(result.layoutUpdated, true);
-  const migrated = JSON.parse(readFileSync(layoutPath, "utf8"));
-  assert.deepEqual(migrated.custom, source.custom);
-  for (const id of ["sidebar", "main", "files", "changes"]) assert.deepEqual(findLayoutNode(migrated, id), findLayoutNode(source, id));
-  assert.deepEqual(findLayoutNode(migrated, "panel").size, { px: 410 });
-  assert.equal(findLayoutNode(migrated, "panel").hidden, true);
-  assert.equal(findLayoutNode(migrated, "panel-body").active, "changes");
-  assert.equal(findLayoutNode(migrated, "panel-body").children[2].id, "my-session-history");
-  const props = findLayoutNode(source, "my-session-history").content.props;
-  assert.deepEqual(findLayoutNode(migrated, "my-session-history").content.props, { ...props, role: "sessions" });
-  assert.deepEqual(layoutParent(migrated, "tabs").children[1].content.props, { ...props, role: "toolbar", panel: "panel", stack: "panel-body", child: "my-session-history" });
-  assert.deepEqual(findLayoutNode(migrated, "status").content.props, { ...props, role: "footer" });
-  const after = tree(f.home);
-  for (const [name, value] of Object.entries(before)) {
-    if (name !== "layouts/files-plus.json" && !name.startsWith("mods/files-plus/") && !name.startsWith("mods/sessions-plus/")) assert.deepEqual(after[name], value, name);
-  }
-  assert.deepEqual(readdirSync(join(f.home, "layouts")).sort(), [".state", "files-plus.json", "main.json"]);
-  assert.deepEqual(readdirSync(join(f.home, "mods")).sort(), ["files-plus", "sessions-plus", "unrelated"]);
-  assert(!Object.keys(after).some(name => /backup|workspace-plus-update-|workspace-plus-layout-/.test(name)));
-  const again = update({ ...f, integrateLayout: true });
-  assert.equal(again.layoutUpdated, false);
-  assert.deepEqual(tree(f.home), after);
-});
-
-test("ordinary updates preserve an otherwise integratable old layout byte for byte", t => {
+test("ordinary updates preserve a layout from before the sheet byte for byte", t => {
   const f = fixture(t), layoutPath = join(f.home, "layouts", "files-plus.json");
   const original = JSON.stringify(oldWorkspaceLayout(), null, 4) + "\n\n";
   write(layoutPath, original);
   const result = update(f);
   assert.equal(result.layoutUpdated, false);
   assert.equal(readFileSync(layoutPath, "utf8"), original);
-  assert.equal(findLayoutNode(JSON.parse(original), "tabs").type, "block");
 });
 
-test("unsupported existing layouts are rejected before replacing either mod", t => {
-  const f = fixture(t);
-  unchangedOnFailure(f, { integrateLayout: true }, /custom layout cannot be integrated/);
-});
-
-test("files-only and explicit layout integration cannot be combined in the API or CLI", t => {
-  const f = fixture(t), before = tree(f.home);
-  unchangedOnFailure(f, { sessions: false, integrateLayout: true }, /cannot be combined/);
-  const result = cli(f, ["--files-only", "--integrate-layout"]);
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /cannot be combined/);
-  assert.deepEqual(tree(f.home), before);
-});
-
-test("the CLI integration flag migrates once and preserves the resulting layout on repeat", t => {
-  const f = fixture(t), layoutPath = join(f.home, "layouts", "files-plus.json");
-  write(layoutPath, JSON.stringify(oldWorkspaceLayout()));
-  const first = cli(f, ["--integrate-layout"]);
-  assert.equal(first.status, 0, first.stderr);
-  assert.match(first.stdout, /Updated layout/);
-  assert.equal(findLayoutNode(JSON.parse(readFileSync(layoutPath, "utf8")), "status").content.props.role, "footer");
-  const migrated = readFileSync(layoutPath);
-  const second = cli(f, ["--integrate-layout"]);
-  assert.equal(second.status, 0, second.stderr);
-  assert.match(second.stdout, /Preserved layout/);
-  assert.deepEqual(readFileSync(layoutPath), migrated);
-});
-
-test("a layout edited during mod replacement is not overwritten by the prepared migration", t => {
+test("a layout edited during mod replacement is not overwritten by the prepared change", t => {
   const f = fixture(t), layoutPath = join(f.home, "layouts", "files-plus.json"), source = oldWorkspaceLayout();
   write(layoutPath, JSON.stringify(source));
   const newer = JSON.stringify({ ...source, userEdit: "changed while update was running" }, null, 4) + "\n";
@@ -437,14 +371,14 @@ test("a layout edited during mod replacement is not overwritten by the prepared 
   };
   syncBuiltinESMExports();
   try {
-    assert.throws(() => update({ ...f, integrateLayout: true }), /layout changed during this update; it was not overwritten/);
+    assert.throws(() => update({ ...f, projects: true }), /layout changed during this update; it was not overwritten/);
   } finally { fs.renameSync = originalRename; syncBuiltinESMExports(); }
   assert.equal(modified, true);
   assert.equal(readFileSync(layoutPath, "utf8"), newer);
   assert.deepEqual(tree(join(f.home, "mods", "files-plus")), tree(f.source));
   assert.deepEqual(tree(join(f.home, "mods", "sessions-plus")), tree(f.sessionsSource));
   assert.deepEqual(readdirSync(join(f.home, "layouts")).sort(), ["files-plus.json", "main.json"]);
-  assert.deepEqual(readdirSync(join(f.home, "mods")).sort(), ["files-plus", "sessions-plus", "unrelated"]);
+  assert.deepEqual(readdirSync(join(f.home, "mods")).sort(), ["files-plus", "project-spaces", "sessions-plus", "unrelated"]);
 });
 
 
@@ -461,21 +395,7 @@ test("updates prefer the current named layout and leave a legacy layout intact",
   assert.deepEqual(readFileSync(legacyPath), legacy);
 });
 
-test("explicit integration restores native Spaces without altering its props or geometry", t => {
-  const f = fixture(t), source = oldWorkspaceLayout(), sidebar = findLayoutNode(source, "sidebar");
-  sidebar.content = { mod: "spaces-plus", props: { custom: true, folded: ["keep"] }, title: "My spaces" };
-  sidebar.min = 180; sidebar.hidden = true;
-  const path = join(f.home, "layouts", "files-plus.json");
-  write(path, JSON.stringify(source));
-  const result = update({ ...f, integrateLayout: true });
-  assert.equal(result.layoutUpdated, true);
-  const actual = JSON.parse(readFileSync(path, "utf8"));
-  assert.deepEqual(findLayoutNode(actual, "sidebar"), { ...sidebar, content: { ...sidebar.content, mod: "spaces" } });
-  assert.equal(existsSync(join(f.home, "mods", "spaces-plus")), false);
-  assert.equal(update({ ...f, integrateLayout: true }).layoutUpdated, false);
-});
-
-test("ordinary updates preserve a retired addon layout and its files for explicit migration", t => {
+test("ordinary updates preserve a retired addon layout and its files", t => {
   const f = fixture(t), source = oldWorkspaceLayout();
   findLayoutNode(source, "sidebar").content.mod = "spaces-plus";
   const path = join(f.home, "layouts", "files-plus.json"), serialized = JSON.stringify(source, null, 3);

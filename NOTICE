@@ -19,8 +19,8 @@ reordering from Herdr's shipped Spaces mod (defaults/mods/spaces/), under the
 same license; grouping, menus and the name dialog are Agent Workspace's.
 
 Runtime agent icons are loaded from Herdr-managed assets. The agent icons
-reproduced in sessions-preview.png and status-preview.png were rendered from
-Herdr's bundled icons and originate from LobeHub Icons:
+reproduced in preview.png were rendered from Herdr's bundled icons and
+originate from LobeHub Icons:
 https://github.com/lobehub/lobe-icons
 Copyright (c) 2023 LobeHub. MIT License; see mods/sessions-plus/icons/LICENSE.
 Brand names and marks identify the corresponding tools; no endorsement is implied.

@@ -646,10 +646,9 @@ test("captured session actions retain notes and prompt targets without following
   assert.deepEqual(f.launches, []);
 });
 
-test("sheet Sessions keeps the 32pt header above the context and search", async () => {
+test("Sessions keeps its 32pt header above the context and search", async () => {
   const f = harness({ role: "sessions" }), panel = f.panel();
   await f.finish();
-  panel.p.bare = true;
   for (const all of [false, true]) {
     panel.all = all;
     const tree = panel.render(f.cx);
@@ -659,7 +658,7 @@ test("sheet Sessions keeps the 32pt header above the context and search", async 
     assert.equal(Boolean(find(tree, "sessions-context")), !all);
   }
 });
-test("the sheet footer keeps settings and machine selection without a second border", () => {
+test("the sidebar footer keeps settings and machine selection without a border", () => {
   const calls = [], overlays = [];
   const Footer = viewClass("sidebar-footer", {
     theme: () => ({}), run: name => calls.push(name), updates: () => ({ app: { ready: true } }),
@@ -667,7 +666,7 @@ test("the sheet footer keeps settings and machine selection without a second bor
     openOverlay: options => overlays.push(options), div: element, svg: element, h_flex: element,
   });
   const footer = new Footer();
-  footer.init({ sheet: true, topInset: 4 });
+  footer.init({ topInset: 4 });
   const tree = footer.render();
   assert.equal(tree.attributes.pt, 4);
   assert.equal(tree.attributes.border_t, undefined);
@@ -677,7 +676,7 @@ test("the sheet footer keeps settings and machine selection without a second bor
   assert.deepEqual(calls, ["app.settings"]);
   assert.equal(overlays[0].props.menu, "machines");
 });
-test("Hide names covers the machine in the sheet sidebar footer, its tooltip and accessibility label", () => {
+test("Hide names covers the machine in the sidebar footer, its tooltip and accessibility label", () => {
   const names = namesFixture(true);
   const Footer = viewClass("sidebar-footer", {
     theme: () => ({}), run() {}, updates: () => ({ app: {} }), layout: () => ({ id: "sidebar", size: { px: 260 } }),
@@ -685,7 +684,7 @@ test("Hide names covers the machine in the sheet sidebar footer, its tooltip and
     hn: names.hn, div: element, svg: element, h_flex: element,
   });
   const footer = new Footer();
-  footer.init({ sheet: true });
+  footer.init({});
   const tree = footer.render(), machine = find(tree, "sheet-machines");
   assert.doesNotMatch(JSON.stringify([text(tree), machine.attributes.tooltip, machine.attributes.accessibility_label]), /build-box/);
   assert.equal(machine.attributes.tooltip, names.hn.machine("build-box.example.com"));

@@ -32,7 +32,7 @@ function harness({on=null,look={},front={active:true}}={}){
   unifiedRows:input=>{modelCalls++;return unifiedRows(input);}};
  const Class=uiFunction(...Object.keys(deps),source)(...Object.values(deps)),view=new Class();view.init({},cx);
  const owner={expandSidebar(){calls.push(['expand-sidebar']);},lastGroups:f.groups,lastRows:f.groups.flatMap(group=>group.rows),queryInput:{},projectFilter:'all',drag:null,state:()=>state,save(value){assert(!rendering);state=value;},viewMenu(){calls.push(['menu']);},spaceMenu(row){calls.push(['space-menu',row.w.id]);},groupMenu(group){calls.push(['group-menu',group.key]);},groupHead(group,_st,_t,_index,_density,_tree,pin){return element().id('owner-group-'+group.key).child(group.name).when(Boolean(pin),el=>el.child(pin));},row(row,_group,_st,_t,_density,_tree,pin){return element().id('owner-space-'+row.w.id).child(row.w.name).when(Boolean(pin),el=>el.child(pin));}};
- const frame=()=>({state,density:storage.get(DENSITY_KEY)||'detailed',query:owner.queryText||'',filter:owner.projectFilter,collapsed:false,groups:f.groups,fullGroups:f.groups,snapshots:f.snapshots});
+ const frame=()=>({state,density:storage.get(DENSITY_KEY)||'detailed',query:owner.queryText||'',filter:owner.projectFilter,collapsed:false,headerHeight:32,groups:f.groups,fullGroups:f.groups,snapshots:f.snapshots});
  return{...f,view,owner,cx,calls,orders,storage,notifications,frame,modelCalls:()=>modelCalls,now:()=>clock,advance(ms){clock+=ms;flush();},render(patch={},elapsed=200){clock+=elapsed;const current={...frame(),...patch};let tree;for(let round=0;round<4;round++){rendering=true;try{tree=view.render(current,owner,cx);}finally{rendering=false;}if(!timers.some(timer=>timer.at<=clock))break;flush();}return tree;},open(id){const item=nodes(this.render()).find(node=>node.attrs.id===id);assert(item,`missing ${id}`);item.events.on_open_change(true,cx);},click(id,patch={}){const item=nodes(this.render(patch)).find(node=>node.attrs.id===id);assert(item,`missing ${id}`);item.events.on_click({},cx);}};
 }
 test('unified UI shares search/view controls and reads common density and caches model work without side effects during render',()=>{
@@ -304,7 +304,7 @@ test('toolbar uses transparent native action sizes and dropdowns instead of perm
  const filesIcons=readFileSync(new URL('../mods/files-plus/icons.js',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace(/export function /g,'function '),filesIconButton=uiFunction('div','svg','image','iconName',filesIcons+';return iconButton;')(element,element,element,()=> 'file'),reference=filesIconButton('reference','more','Actions',()=>{},t);
  for(const id of ['unified-new-space','unified-toggle-all','unified-search-toggle','unified-settings','unified-prev','unified-next']){const button=all.find(node=>node.attrs.id===id);assert(button,id);for(const key of ['h','w','p','rounded','text_color'])assert.equal(button.attrs[key],reference.attrs[key],id+':'+key);assert(!Object.hasOwn(button.attrs,'bg'),id);assert(!Object.hasOwn(button.attrs,'border_1'),id);if(!button.attrs.disabled)assert.deepEqual(button.attrs.hover(element()).attrs,{bg:t.hover,text_color:t.foreground},id);assert.equal(button.attrs.min_w,24,id);assert.equal(button.childNodes[0].attrs.size,14,id);assert.equal(button.attrs.disabled,id==='unified-prev',id);}
  for(const id of ['unified-view','unified-filter']){const button=all.find(node=>node.attrs.id===id);assert.equal(button.attrs.h,24);assert.equal(button.attrs.rounded,4);assert(!Object.hasOwn(button.attrs,'bg'));assert(!Object.hasOwn(button.attrs,'border_1'));}
- const controls=all.find(node=>node.attrs.id==='unified-controls');assert.equal(controls.childNodes[0].attrs.id,'unified-toolbar');assert.equal(controls.childNodes[0].attrs.h,30);assert.equal(controls.childNodes[1].attrs.id,'unified-header-divider');assert.equal(controls.childNodes[1].attrs.h,1);
+ const controls=all.find(node=>node.attrs.id==='unified-controls');assert.equal(controls.childNodes[0].attrs.id,'unified-toolbar');assert.equal(controls.childNodes[0].attrs.h,32);assert.equal(controls.childNodes[1].attrs.id,'unified-header-divider');assert.equal(controls.childNodes[1].attrs.h,1);
  const fold=all.find(node=>String(node.attrs.id||'').startsWith('unified-fold-'));assert.equal(fold.attrs.w,18);assert.equal(fold.attrs.h,16);
  f.open('unified-view-menu');let menu=nodes(f.render()).find(node=>node.attrs.id==='unified-view-menu-items');assert(menu);assert.equal(menu.childNodes.length,2);f.click('unified-view-menu-status');assert.equal(f.owner.state().mode,'status');assert.equal(f.view.toolbarMenu,null);
 });
@@ -546,14 +546,9 @@ test('emoji cut at every title limit leaves no lone UTF-16 surrogate in the rend
  }
 });
 
-test("a framed project header puts its divider 32pt below the top edge including the border", () => {
-  const tree = harness().render({ framed: true });
-  const controls = nodes(tree).find(node => node.attrs.id === "unified-controls");
-  assert.equal(1 + controls.childNodes[0].attrs.h, 32);
-  assert.equal(controls.childNodes[1].attrs.id, "unified-header-divider");
-  const sheet = nodes(harness().render({ headerHeight: 33 })).find(node => node.attrs.id === "unified-toolbar");
-  assert.equal(sheet.attrs.h, 33);
-  assert.equal(nodes(harness().render()).find(node => node.attrs.id === "unified-toolbar").attrs.h, 30);
+test("the unified toolbar ends where the layout's panel headers do", () => {
+  const controls = nodes(harness().render({ headerHeight: 31 })).find(node => node.attrs.id === "unified-controls");
+  assert.deepEqual(controls.childNodes.slice(0, 2).map(node => [node.attrs.id, node.attrs.h]), [["unified-toolbar", 31], ["unified-header-divider", 1]]);
 });
 
 const breathing = (f, collapsed, elapsed) => nodes(f.render({ collapsed }, elapsed)).filter(node => node.attrs.loop === "opacity").length;

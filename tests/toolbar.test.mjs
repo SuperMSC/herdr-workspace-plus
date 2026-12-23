@@ -1,3 +1,4 @@
+import { SHEET_TABS } from "./helpers/tab-bar.mjs";
 import { uiFunction } from "./helpers/ui-function.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -15,16 +16,16 @@ function element() {
   return proxy;
 }
 
-function fixture({ enabled, hidden = false, active = "files", foreground = "foreground", missing = false } = {}) {
+function fixture({ enabled, hidden = false, active = "files", foreground = "foreground", missing = false, tabs = "agent-workspace-tabs" } = {}) {
   const state = { "workspace.panels": enabled }, calls = [], writes = [];
   const panel = { id: "panel", hidden, children: [{ id: "panel-body", active, children: [{ id: "files" }, { id: "changes" }, ...missing ? [] : [{ id: "files-plus-sessions" }]] }] };
   const source = readFileSync(new URL("../mods/sessions-plus/toolbar.js", import.meta.url), "utf8")
     .replace(/^import .*;\n/gm, "").replace("export default class", "return class");
-  const dependencies = { div: element, svg: element, h_flex: element, theme: () => ({ selected: "selected", chrome: "chrome", foreground, muted: "muted", hover: "hover", border: "border" }), layout: () => ({ children: [panel] }),
+  const dependencies = { div: element, svg: element, h_flex: element, theme: () => ({ selected: "selected", chrome: "chrome", foreground, muted: "muted", hover: "hover", border: "border" }), layout: () => ({ children: [{ id: "tabs", content: { mod: tabs } }, panel] }),
     shared: key => state[key], setShared: (key, value) => { writes.push([key, value]); state[key] = value; }, run: (...args) => calls.push(args) };
   const Toolbar = uiFunction(...Object.keys(dependencies), source)(...Object.values(dependencies));
   const toolbar = new Toolbar(); toolbar.init({});
-  return { toolbar, calls, state, writes, panel, button: () => toolbar.render().children[0] };
+  return { toolbar, calls, state, writes, panel, button: () => toolbar.render().children[0].children[0] };
 }
 
 test("Sessions registers with per-space panel restoration without re-enabling hidden Files or Changes", () => {
@@ -68,55 +69,37 @@ test("the shipped tab bar can restore the registered Sessions choice after chang
   assert.equal(f.state["workspace.panels"].includes(remembered) ? remembered : null, remembered);
 });
 
-
-test("Sessions keeps its rounded frame inside its own native block in normal, selected and hovered states", () => {
-  for (const options of [{}, { active: "files-plus-sessions" }, { hidden: true }, { missing: true }]) {
-    const f = fixture(options), root = f.toolbar.render(), button = root.children[0];
-    assert((button.attrs.ml ?? 0) >= 0, "A negative left margin clips the left round corners at the separate mod block boundary");
-    assert.equal(button.attrs.h, 26); assert.equal(button.attrs.rounded, 6); assert.equal(button.attrs.px, 8); assert.equal(button.attrs.gap, 5);
-    assert.equal(button.attrs.text_size, 12); assert.equal(button.children[0].attrs.size, 14);
-    assert(Object.hasOwn(root.attrs, "items_center")); assert(Object.hasOwn(button.attrs, "items_center"));
-    const on = !options.hidden && options.active === "files-plus-sessions";
-    assert.equal(button.attrs.bg, on ? "selected" : undefined);
-    assert.equal(root.attrs.bg, "chrome"); assert.equal(root.attrs.border_b, 1); assert.equal(root.attrs.border_color, "border");
-    assert.equal(button.attrs.text_color, on ? "foreground" : "muted");
-    if (!options.missing) {
-      const hovered = element(); button.attrs.hover(hovered);
-      assert.equal(hovered.attrs.bg, "hover");
-      assert.equal(button.attrs.rounded, 6); assert((button.attrs.ml ?? 0) >= 0);
-    } else assert.equal(button.attrs.hover, undefined);
+test("beside Herdr's own tab bar the Sessions button has the shape of its Files and Changes", () => {
+  const slot = SHEET_TABS.match(/const TAB_HEIGHT = (\d+);/)[1], chain = SHEET_TABS.match(/\.id\(`panel-\$\{id\}`\)((?:\.\w+\([^()]*\))+)/)[1];
+  const shape = Object.fromEntries([...chain.matchAll(/\.(\w+)\(([^()]*)\)/g)].map(([, name, value]) => [name, value === "" ? undefined : Number(value)]));
+  assert.deepEqual(shape, { h: 28, px: 9, gap: 6, flex_none: undefined, items_center: undefined, rounded: 7 });
+  for (const on of [false, true]) {
+    const f = fixture({ foreground: "#ffeeee", tabs: "sheet-tabs", active: on ? "files-plus-sessions" : "files" }), box = f.toolbar.render().children[0], { attrs } = box.children[0];
+    assert.equal(box.attrs.h, Number(slot)); assert(Object.hasOwn(box.attrs, "items_center"));
+    for (const [name, value] of Object.entries(shape)) { assert(Object.hasOwn(attrs, name), name); assert.equal(attrs[name], value, name); }
+    for (const name of ["mb", "border_1", "border_color", "font_medium"]) assert.equal(Object.hasOwn(attrs, name), false, name);
+    assert.equal(attrs.text_size, 12.5); assert.equal(attrs.bg, on ? "selected" : undefined); assert.equal(attrs.text_color, on ? "#ffeeee" : "muted");
+    const hovered = element(); attrs.hover(hovered); assert.equal(hovered.attrs.bg, "hover");
   }
 });
 
-test("on Herdr's sheet the Sessions button has no rule and matches the tab row's panel buttons", () => {
-  // Without a rounded tab bar the button keeps the stock sheet shape of Files and Changes.
-  const square = fixture({ active: "files-plus-sessions", foreground: "#ffeeee" });
-  square.toolbar.init({ sheet: true });
-  const squareSlot = square.toolbar.render().children[0], squareButton = squareSlot.children[0];
-  assert.equal(squareSlot.attrs.h, 35); assert.equal(squareButton.attrs.h, 28); assert.equal(squareButton.attrs.rounded, 7);
-  assert.equal(squareButton.attrs.mb, undefined); assert.equal(squareButton.attrs.bg, "selected"); assert.equal(typeof squareButton.attrs.hover, "function");
-  const f = fixture({ hidden: true });
-  f.toolbar.init({ sheet: true, rounded: true });
-  const root = f.toolbar.render(), slot = root.children[0], button = slot.children[0];
-  assert.equal(root.attrs.border_b, undefined);
-  assert.equal(slot.attrs.id, "panel-sessions-slot"); assert.equal(slot.attrs.h, 34);
-  assert.equal(button.attrs.id, "panel-sessions"); assert.equal(button.attrs.h, 30); assert.equal(button.attrs.rounded, 13); assert.equal(button.attrs.text_size, 12.5);
-  button.events.on_click();
-  assert.deepEqual(f.calls, [["layout.select", { stack: "panel-body", child: "files-plus-sessions" }], ["layout.show", { id: "panel" }]]);
-  assert.equal(button.attrs.mb, 4);
-  assert.equal(button.attrs.border_color, "#00000000");
-  const selected = fixture({ active: "files-plus-sessions", foreground: "#ffeeee" });
-  selected.toolbar.init({ sheet: true, rounded: true });
-  const activeButton = selected.toolbar.render().children[0].children[0];
-  assert.equal(activeButton.attrs.rounded, 13);
-  assert.equal(activeButton.attrs.hover, undefined);
-  assert.equal(activeButton.attrs.border_color, "#ffeeee38");
-  assert.equal(activeButton.attrs.bg, "#ffeeee21");
+test("the Sessions button has the shape of the private tab bar's Files and Changes, inside its own block", () => {
+  for (const options of [{}, { active: "files-plus-sessions" }, { hidden: true }, { missing: true }]) {
+    const f = fixture({ foreground: "#ffeeee", ...options }), root = f.toolbar.render(), slot = root.children[0], button = slot.children[0];
+    const on = !options.hidden && options.active === "files-plus-sessions";
+    assert.equal(root.attrs.bg, "chrome"); assert.equal(root.attrs.pr, 12);
+    assert.equal(slot.attrs.id, "panel-sessions-slot"); assert.equal(slot.attrs.h, 34);
+    assert((button.attrs.ml ?? 0) >= 0, "A negative left margin clips the left round corners at the separate mod block boundary");
+    assert.deepEqual(["id", "h", "mb", "px", "gap", "rounded", "border_1", "text_size"].map(key => button.attrs[key]),
+      ["panel-sessions", 30, 4, 8, 6, 13, undefined, 12.5]);
+    assert(Object.hasOwn(button.attrs, "border_1")); assert(Object.hasOwn(slot.attrs, "items_center")); assert(Object.hasOwn(button.attrs, "items_center"));
+    assert.equal(button.children[0].attrs.size, 14);
+    assert.equal(button.attrs.bg, on ? "#ffeeee21" : undefined); assert.equal(button.attrs.border_color, on ? "#ffeeee38" : "#00000000");
+    assert.equal(button.attrs.text_color, on ? "#ffeeee" : "muted");
+    if (on || options.missing) assert.equal(button.attrs.hover, undefined);
+    else { const hovered = element(); button.attrs.hover(hovered); assert.equal(hovered.attrs.bg, "hover"); }
+  }
   // A theme color that is not 6-digit hex falls back to the theme's selection and border.
-  const named = fixture({ active: "files-plus-sessions" });
-  named.toolbar.init({ sheet: true, rounded: true });
-  const namedButton = named.toolbar.render().children[0].children[0];
-  assert.equal(namedButton.attrs.bg, "selected"); assert.equal(namedButton.attrs.border_color, "border");
-  const classic = fixture().toolbar.render();
-  assert.equal(classic.attrs.border_b, 1); assert.equal(classic.children[0].attrs.h, 26);
+  const named = fixture({ active: "files-plus-sessions" }).button();
+  assert.equal(named.attrs.bg, "selected"); assert.equal(named.attrs.border_color, "border");
 });

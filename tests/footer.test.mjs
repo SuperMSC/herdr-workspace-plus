@@ -93,14 +93,13 @@ test("with Hide names on, the visit history shows a tab's auto-title alias as is
   assert.match(find(f.render(), "visit-Back").attributes.tooltip, new RegExp(`/ ${alias} · ${alias} ·`), "the written alias is shown once, not re-aliased");
 });
 
-test("the footer retains local device and zero-agent context without an active space", () => {
+test("the footer keeps its zero-agent context without an active space", () => {
   const f = fixture(), context = text(find(f.render(), "workspace-status-context"));
-  assert.match(context, /This computer/);
   assert.match(context, /0 agents/);
   assert.doesNotMatch(context, /needs you|undefined|null/);
 });
 
-test("device and branch follow the active space while blocked-agent counts remain visible", () => {
+test("the branch follows the active space while blocked-agent counts remain visible, and the sidebar foot names the machine", () => {
   const f = fixture({
     spaces: [
       { active: false, machine: "ignored-host", branch: "ignored-branch" },
@@ -109,14 +108,13 @@ test("device and branch follow the active space while blocked-agent counts remai
     agents: [{ status: "blocked" }, { status: "working" }, { status: "blocked" }, { status: "done" }],
   });
   let context = text(find(f.render(), "workspace-status-context"));
-  assert.match(context, /remote-host/); assert.match(context, /feature\/sessions/);
-  assert.match(context, /4 agents/); assert.match(context, /2 needs you/);
-  assert.doesNotMatch(context, /ignored-host|ignored-branch|This computer/);
+  assert.match(context, /feature\/sessions/); assert.match(context, /4 agents/); assert.match(context, /2 needs you/);
+  assert.doesNotMatch(context, /remote-host|ignored-host|ignored-branch|This computer/);
   f.state.spaces = [{ active: true, machine: null, branch: "main" }];
   f.state.agents = [{ status: "idle" }];
   context = text(find(f.render(), "workspace-status-context"));
-  assert.match(context, /This computer/); assert.match(context, /main/); assert.match(context, /1 agents/);
-  assert.doesNotMatch(context, /remote-host|feature\/sessions|needs you/);
+  assert.match(context, /main/); assert.match(context, /1 agents/);
+  assert.doesNotMatch(context, /feature\/sessions|needs you/);
 });
 
 test("command labels follow the current global binding instead of a hardcoded shortcut", () => {
@@ -201,7 +199,7 @@ test("resource use sits before the command hint and shares the footer's props", 
 
 test('footer context, agent count, commands and the real memory badge share centered 24px controls and a 16px line height',()=>{
  const f=fixture({spaces:[{active:true,machine:'server',branch:'feature/test'}],agents:[{status:'working'}]}),tree=f.render();
- for(const id of ['workspace-status-context','workspace-device','workspace-branch','workspace-agents','workspace-resources','workspace-commands']){
+ for(const id of ['workspace-status-context','workspace-branch','workspace-agents','workspace-resources','workspace-commands']){
   const control=find(tree,id);assert(control,id);assert(Object.hasOwn(control.attributes,'items_center'),id);assert.equal(control.attributes.h,24,id);assert.equal(control.attributes.line_height,'16px',id);
  }
  for(const id of ['workspace-plus-footer','workspace-quota-inline'])assert(Object.hasOwn(find(tree,id).attributes,'items_center'),id);
@@ -209,16 +207,9 @@ test('footer context, agent count, commands and the real memory badge share cent
  const badge=resources.trigger({});assert(Object.hasOwn(badge.attributes,'items_center'));assert.equal(badge.attributes.h,24);assert.equal(badge.attributes.line_height,'16px');
 });
 
-test("on Herdr's sheet the footer drops its rule and the machine name the sidebar foot already shows, and keeps quota and resources", () => {
-  const sheet = fixture({ props: { sheet: true, topInset: 4 }, spaces: [{ active: true, machine: "remote-host", branch: "main" }], agents: [{ status: "blocked" }] });
-  const tree = sheet.render(), context = text(find(tree, "workspace-status-context"));
-  assert.equal(tree.attributes.pt, 4);
-  assert.equal(tree.attributes.border_t, undefined);
-  assert.doesNotMatch(context, /remote-host|This computer/);
-  assert.match(context, /main/); assert.match(context, /1 agents/); assert.match(context, /1 needs you/);
-  assert(find(tree, "fixture-statusbar")); assert(find(tree, "fixture-resources"));
-  assert(find(tree, "workspace-launcher-button")); assert(find(tree, "workspace-commands"));
-  const classic = fixture().render();
-  assert.equal(classic.attributes.border_t, 1);
-  assert.match(text(find(classic, "workspace-status-context")), /This computer/);
+test("the footer follows the inset the layout gives both footers and draws no rule across the picture", () => {
+  const inset = fixture({ props: { topInset: 4 } }).render();
+  assert.equal(inset.attributes.pt, 4); assert.equal(inset.attributes.border_t, undefined);
+  assert.equal(fixture().render().attributes.pt, 0);
+  for (const id of ["fixture-statusbar", "fixture-resources", "workspace-launcher-button", "workspace-commands"]) assert(find(inset, id), id);
 });

@@ -4,8 +4,8 @@ import { constants, closeSync, copyFileSync, lstatSync, mkdirSync, openSync, rea
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { integrateWorkspace, useFullWidthFooter, usePanelFrames, restoreNativeSpaces, useProjectSpaces, useAgentsPlus, usePaneHeader, useUnifiedSidebar, hasUnifiedSidebar, isSheetLayout, useSheetWorkspace } from "./workspace-layout.mjs";
-import { alignSheetToolbar } from "./configure-toolbar.mjs";
+import { restoreNativeSpaces, useProjectSpaces, useAgentsPlus, usePaneHeader, useUnifiedSidebar, hasUnifiedSidebar, isSheetLayout, useSheetWorkspace, alignLists } from "./workspace-layout.mjs";
+import { withGlass } from "./configure-toolbar.mjs";
 import { DISPLAY_NAME, installedLayoutName } from "./layout-name.mjs";
 
 const packageRoot = dirname(fileURLToPath(import.meta.url));
@@ -100,37 +100,13 @@ export function cloneLayout(source, { sessions = false, projects = false, agents
     return found;
   }
   reveal(layout);
-  if (sessions && isSheetLayout(layout)) {
+  if (sessions) {
+    if (!isSheetLayout(layout)) throw new Error("Sessions needs Herdr's sheet layout, from Herdr 0.1.19 or later. Choose another --layout or use --files-only.");
     const sheet = useSheetWorkspace(layout);
     if (!sheet.integrated) throw new Error("The source layout looks like Herdr's sheet layout but its tabs, panel or work column were changed. Choose another --layout or use --files-only.");
-    return sheet.layout;
+    layout = sheet.layout;
   }
-  if (sessions) {
-    attachSessions(layout, preferred);
-    return usePanelFrames(useFullWidthFooter(integrateWorkspace(layout).layout).layout).layout;
-  }
-  return layout;
-}
-
-function attachSessions(layout, preferred) {
-  const ids = new Set();
-  const visit = (node, callback) => { callback(node); for (const child of node.children ?? []) visit(child, callback); };
-  visit(layout, node => ids.add(node.id));
-  const unique = prefix => { let id = prefix, i = 1; while (ids.has(id)) id = `${prefix}-${i++}`; ids.add(id); return id; };
-  const session = { id: unique("files-plus-sessions"), type: "block", size: { weight: 1 }, min: 200, content: { mod: "sessions-plus" } };
-  let panel;
-  const containsPreferred = node => preferred.has(node) || (node.children ?? []).some(containsPreferred);
-  visit(layout, node => { if (node.id === "panel" && node.type === "column" && containsPreferred(node) && node.children?.some(child => child.id === "panel-body")) panel = node; });
-  if (panel) {
-    const body = panel.children.find(child => child.id === "panel-body");
-    body.size ??= { weight: 1 }; body.min ??= 180;
-    panel.children.push(session);
-  } else {
-    // Custom layouts keep the original block id, geometry and external selection targets.
-    const node = [...preferred][0], content = node.content;
-    node.type = "column"; delete node.content;
-    node.children = [{ id: unique("files-plus-browser"), type: "block", size: { weight: 1 }, min: 160, content }, session];
-  }
+  return alignLists(layout).layout;
 }
 
 export function install({
@@ -181,6 +157,7 @@ export function install({
   const agentFiles = agents ? sourceFiles(agentsSource) : [];
   if (agents && ["main.js", "mod.json", "model.js"].some(file => !agentFiles.includes(file))) throw new Error("Agents Plus source is incomplete.");
   const cloned = cloneLayout(JSON.parse(readFileSync(sourceLayout, "utf8")), { sessions, projects, agents, unifiedSidebar });
+  const notes = [];
   let ownMod = false;
   let ownLayout = false;
   let ownSessions = false;
@@ -215,13 +192,12 @@ export function install({
         copyFileSync(join(agentsSource, file), join(agentsTarget, file), constants.COPYFILE_EXCL);
       }
     }
-    if (sessions) alignSheetToolbar(home, cloned);
-    const serialized = JSON.stringify(cloned, null, 2) + "\n";
+    const serialized = JSON.stringify(sessions && withGlass(home, cloned, notes) || cloned, null, 2) + "\n";
     const layoutFile = openSync(layoutTarget, "wx");
     ownLayout = true;
     try { writeFileSync(layoutFile, serialized); }
     finally { closeSync(layoutFile); }
-    return { home, mod: modTarget, sessions: sessions ? sessionTarget : null, projects: projects ? projectTarget : null, agents: agents ? agentsTarget : null, layout: layoutTarget, layoutName, sourceLayout };
+    return { home, mod: modTarget, sessions: sessions ? sessionTarget : null, projects: projects ? projectTarget : null, agents: agents ? agentsTarget : null, layout: layoutTarget, layoutName, sourceLayout, notes };
   } catch (error) {
     // Never remove a pre-existing target, including one created during installation.
     if (ownLayout) rmSync(layoutTarget);
@@ -239,8 +215,8 @@ function usage() {
     "",
     "Usage: node install.mjs [--home PATH] [--layout NAME] [--files-only] [--project-spaces] [--agents-plus] [--unified-sidebar | --separate-sidebar]",
     "",
-    "Copies mods/files-plus and mods/sessions-plus, and creates layouts/Agent-Workspace.json (legacy names are preserved).",
-    "--files-only omits the Sessions panel. History requires Node.js at runtime.",
+    "Copies mods/files-plus and mods/sessions-plus, and creates layouts/Agent-Workspace.json (legacy names are preserved) in the glass look.",
+    "--files-only omits the Sessions panel and keeps the source layout's own look. History requires Node.js at runtime.",
     "--project-spaces also copies mods/project-spaces and uses it for the layout's Spaces sidebar.",
     "--unified-sidebar installs both sidebar mods and merges a supported two-block sidebar; --separate-sidebar restores its exact saved blocks.",
     "These sidebar flags are opt-in; without them installation keeps the chosen layout structure.",
@@ -278,6 +254,7 @@ function main(argv) {
   if (result.sessions) console.log(`Installed sessions mod: ${result.sessions}`);
   if (result.projects) console.log(`Installed Project Spaces mod: ${result.projects}`);
   if (result.agents) console.log(`Installed Agents Plus mod: ${result.agents}`);
+  for (const note of result.notes) console.log(note);
   console.log(`Next: run herdr-app check on each installed mod, then select the ${result.layoutName} layout.`);
 }
 

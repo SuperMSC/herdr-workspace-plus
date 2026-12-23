@@ -1,46 +1,35 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { glassLayout } from "../configure-glass.mjs";
-import { movingTabs, solidFade } from "../workspace-look.mjs";
-import { TAB_BAR } from "./helpers/tab-bar.mjs";
+import { configureToolbar } from "../configure-toolbar.mjs";
+import { cloneLayout } from "../install.mjs";
+import { glassLayout, glassTabs, movingTabs } from "../workspace-look.mjs";
+import { SHEET_FOOTER_HEIGHT, useSheetWorkspace } from "../workspace-layout.mjs";
+import { all, find, sheetMain } from "./helpers/sheet-main.mjs";
+import { PRIVATE_TABS, SHEET_TABS, TAB_BAR } from "./helpers/tab-bar.mjs";
 import { glassFixture } from "./helpers/ui-function.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
-const all = node => [node, ...(node.children ?? []).flatMap(all)];
-const find = (node, id) => all(node).find(item => item.id === id);
 const solid = /^#[\da-f]{6}$/i, seeThrough = /^#[\da-f]{8}$/i;
-
-// The installed layout once configure-toolbar.mjs has rounded it, trimmed to what the glass version reads.
-function roundedSheet() {
-  const corners = { radii: [12, 12, 12, 12], outside: "chrome" };
-  const gap = px => ({ sheet: { background: "chrome", corners: null, gap: px, divider: null },
-    main: { background: "chrome", content: { pane: { gap: px, border: { width: 1, color: "border" }, corners } } },
-    panel: { background: "background", corners, padding: 0 } });
-  return { id: "root", type: "row", background: "chrome", colors: { accent: "#a7b4c6" },
-    options: { pane_gaps: { kind: "choice", default: "4", choices: ["off", "4", "8"].map(value => ({ value, label: value })), set: { 4: gap(4), 8: gap(8) } } },
-    children: [
-      { id: "tabs", type: "block", content: { mod: "agent-workspace-tabs" } },
-      { id: "sheet", type: "row", background: "background", corners, children: [
-        { id: "main", type: "block", content: { tab: "active", pane: { gap: 1, veil: 0.15, header: { content: { mod: "files-plus", props: { role: "pane-header", sheet: true } }, height: 28 } } } },
-        { id: "panel", type: "column", children: [] },
-      ] },
-      { id: "status", type: "block", content: { mod: "sessions-plus", props: { role: "footer", sheet: true } } },
-    ] };
-}
+const plainSheet = (options = { unifiedSidebar: true }) => cloneLayout(sheetMain(), { sessions: true, ...options });
+const gapsOf = layout => layout.options.pane_gaps;
 
 test("the glass layout keeps every block and turns each pane gap into translucent cards over the bundled picture", () => {
-  const source = roundedSheet(), before = JSON.stringify(source), layout = glassLayout(source);
+  const source = plainSheet(), before = JSON.stringify(source), layout = glassLayout(source);
   assert.equal(JSON.stringify(source), before, "the source is not mutated");
-  assert.deepEqual(layout.children, source.children);
-  assert.deepEqual(Object.keys(layout.options.pane_gaps.set), ["4", "8"]);
-  for (const [px, patch] of Object.entries(layout.options.pane_gaps.set)) {
+  assert.deepEqual(all(layout).map(node => node.id), all(source).map(node => node.id));
+  const gaps = gapsOf(layout);
+  assert.deepEqual(Object.keys(gaps.set), ["4", "8"]);
+  for (const [px, patch] of Object.entries(gaps.set)) {
     const pane = patch.main.content.pane;
     assert.equal(patch.sheet.gap, Number(px)); assert.equal(pane.gap, Number(px));
+    // The window's edge gets the same gap, on the left while the sidebar is hidden.
+    for (const id of ["sheet-left-margin", "sheet-right-margin"]) assert.deepEqual(patch[id], { size: { px: Number(px) } });
     for (const card of [pane, patch.panel]) {
       // Herdr ignores corner cuts over a picture and squares them off, so none may be left.
       assert.equal(card.corners, null); assert.equal(card.radius, 14);
@@ -48,143 +37,281 @@ test("the glass layout keeps every block and turns each pane gap into translucen
     }
   }
   // "Off" has no cards; leaving it selectable would show the panes without any fill.
-  assert.deepEqual(layout.options.pane_gaps.choices.map(choice => choice.value), ["4", "8"]);
-  assert.equal(layout.options.pane_gaps.default, "8");
+  assert.deepEqual(gaps.choices.map(choice => choice.value), ["4", "8"]);
+  assert.equal(gaps.default, "8");
   assert.equal(layout.terminal_opacity, 0);
-  // The mods act on this option only, so the original layout keeps its still look.
-  assert.deepEqual([layout.options.motion.kind, layout.options.motion.default, source.options.motion], ["switch", true, undefined]);
+  // The mods and the tab bar move only where this option is on.
+  assert.deepEqual([layout.options.motion.kind, layout.options.motion.default], ["switch", true]);
   for (const file of [layout.background.image, layout.preview]) assert(existsSync(join(repo, file)), file);
-  // Only the chrome is see-through. Menus, dialogs and inverse text read the other colors as solid.
+  // Nothing paints between the picture and the cards. Menus, dialogs and inverse text read the other colors as solid.
+  for (const name of ["chrome", "canvas"]) assert.match(layout.colors[name], /^#[\da-f]{6}00$/i, name);
   for (const name of ["background", "surface", "popover", "muted", "dim"]) assert.match(layout.colors[name], solid, name);
-  assert.equal(layout.colors.accent, "#a7b4c6");
+  // The mods' glass.js draws the sidebar card and each card's lit edge with these.
+  for (const name of ["glass_side", "glass_rim"]) assert.match(layout.colors[name], seeThrough, name);
+  assert.equal(glassLayout({ ...source, colors: { accent: "#a7b4c6" } }).colors.accent, "#a7b4c6");
+});
+
+test("the glass layout has a compact terminal and level footers, and keeps your own header height and padding", () => {
+  const source = plainSheet(), layout = glassLayout(source);
+  assert.equal(find(layout, "main").content.pane.header.height, 28);
+  assert.deepEqual(layout.terminal_padding, [6, 2]);
+  assert.deepEqual(glassLayout({ ...source, terminal_padding: [6, 4] }).terminal_padding, [6, 2]);
+  const custom = plainSheet();
+  find(custom, "main").content.pane.header.height = 34; custom.terminal_padding = [9, 4];
+  assert.equal(find(glassLayout(custom), "main").content.pane.header.height, 34);
+  assert.deepEqual(glassLayout(custom).terminal_padding, [9, 4]);
+  // The sidebar's foot becomes this pack's, without Herdr's rule across the picture.
+  assert.deepEqual(find(layout, "sidebar-footer").content, { mod: "sessions-plus", props: { role: "sidebar-footer", topInset: 4 } });
+  for (const id of ["sidebar-footer", "status"]) {
+    assert.equal(find(layout, id).content.props.topInset, 4);
+    assert.equal(find(layout, id).size.px, SHEET_FOOTER_HEIGHT + 4);
+    assert.equal(find(useSheetWorkspace(layout).layout, id).size.px, SHEET_FOOTER_HEIGHT + 4);
+  }
+  // The unified sidebar is one card, level with the panel's; separate lists keep the panel's padding.
+  assert.equal(find(layout, "sidebar-lists").padding, undefined);
+  assert.deepEqual(find(glassLayout(plainSheet({ projects: true, agents: true })), "sidebar-lists").padding, [1, 0]);
+});
+
+test("the glass layout keeps your own picture, and replaces a plain color", () => {
+  const background = value => glassLayout({ ...plainSheet(), background: value }).background;
+  assert.deepEqual(background({ image: "pictures/mine.jpg", fit: "contain" }), { image: "pictures/mine.jpg", fit: "contain" });
+  assert.deepEqual(background("#101014"), background("chrome")); assert.match(background("chrome").image, /graphite\.jpg$/);
 });
 
 test("the glass layout stays dark in the light appearance", () => {
-  const theme = value => glassLayout({ ...roundedSheet(), theme: value }).theme;
-  assert.equal(glassLayout(roundedSheet()).theme, "graphite");
+  const theme = value => glassLayout({ ...plainSheet(), theme: value }).theme;
+  assert.equal(glassLayout(plainSheet()).theme, "graphite");
   assert.equal(theme("paper"), "graphite");
   assert.equal(theme({ light: "paper", dark: "ink" }), "ink");
-  assert.equal(theme("workspace-frosted"), "workspace-frosted");
+  assert.equal(theme("my-theme"), "my-theme");
 });
 
-test("a layout without the private rounded tabs has no glass version", () => {
-  const native = roundedSheet();
-  find(native, "tabs").content.mod = "sheet-tabs";
-  assert.equal(glassLayout(native), null);
+test("a sheet this pack does not know has no glass version", () => {
+  const changes = {
+    "another pane header": layout => { find(layout, "main").content.pane.header.content.mod = "sheet-pane"; },
+    "no pane gaps": layout => { delete layout.options; },
+    "another 4 pt gap": layout => { gapsOf(layout).set[4].sheet.gap = 5; },
+    "square panes": layout => { delete gapsOf(layout).set[4].main.content.pane.corners; },
+    "a square panel": layout => { delete gapsOf(layout).set[4].panel.corners; },
+    // Herdr rejects an option with one choice, which is all that is left here without "Off".
+    "one gap": layout => { gapsOf(layout).choices.pop(); delete gapsOf(layout).set[8]; },
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const layout = plainSheet(); change(layout);
+    assert.equal(glassLayout(layout), null, name);
+  }
 });
 
-test("a custom pane gap gets cards too, and a single remaining gap has no glass version", () => {
-  const custom = roundedSheet(), gaps = custom.options.pane_gaps;
+test("a pane gap you added gets cards too", () => {
+  const custom = plainSheet(), gaps = gapsOf(custom);
   gaps.set["20"] = { sheet: { gap: 20 } }; gaps.choices.push({ value: "20", label: "20" });
-  const patch = glassLayout(custom).options.pane_gaps.set["20"];
+  const patch = gapsOf(glassLayout(custom)).set["20"];
   assert.equal(patch.panel.radius, 14); assert.match(patch.panel.background, seeThrough); assert.match(patch.main.content.pane.background, seeThrough);
-  // Herdr rejects an option with one choice, which is all that is left here without "Off".
-  const single = roundedSheet(); single.options.pane_gaps.choices.pop(); delete single.options.pane_gaps.set["8"];
-  assert.equal(glassLayout(single), null);
 });
 
-const ROUNDED = "// Agent Workspace: rounded tabs v3.\n", CARD_MODS = ["files-plus", "sessions-plus", "project-spaces"];
-const FADE = "Background.linear_gradient(90, `${t.chrome}00`, t.chrome)", BAR = "mods/agent-workspace-tabs/main.js";
-// As configure-toolbar.mjs wrote it before there was a glass layout.
-const OLD_BAR = TAB_BAR.replace("${t.chrome.slice(0, 7)}00", "${t.chrome}00");
-function home(t, layout = roundedSheet()) {
+const BUTTON = "workspace-plus-sessions-button";
+// What configure-toolbar.mjs made of a layout before the glass look was the only one.
+function roundedSheet() {
+  const layout = plainSheet(), gaps = gapsOf(layout), radii = [12, 12, 12, 12];
+  gaps.default = "4";
+  for (const [px, patch] of Object.entries(gaps.set)) {
+    patch.main.content.pane.corners.radii = radii; patch.panel.corners.radii = radii;
+    for (const id of ["sheet-left-margin", "sheet-right-margin"]) patch[id] = { size: { px: Number(px) } };
+  }
+  find(layout, "main").content.pane.header.height = 28; layout.terminal_padding = [6, 2]; find(layout, "sidebar-lists").padding = 0;
+  find(layout, "sidebar-footer").content = { mod: "sessions-plus", props: { role: "sidebar-footer" } };
+  for (const id of ["sidebar-footer", "status"]) { const bar = find(layout, id); bar.content.props.topInset = 4; bar.size = { px: SHEET_FOOTER_HEIGHT + 4 }; }
+  find(layout, "tabs").content.mod = "agent-workspace-tabs";
+  // Flags of the earlier looks. The mods no longer read them.
+  for (const id of ["sidebar-footer", "status", BUTTON]) find(layout, id).content.props.sheet = true;
+  find(layout, "main").content.pane.header.content.props.sheet = true; find(layout, BUTTON).content.props.rounded = true;
+  return layout;
+}
+const withoutFlags = layout => JSON.parse(JSON.stringify(layout, (key, value) => ["sheet", "rounded"].includes(key) && value === true ? undefined : value));
+function expected(source = plainSheet()) {
+  const layout = glassLayout(source);
+  find(layout, "tabs").content.mod = "agent-workspace-tabs";
+  return layout;
+}
+
+const FOOTER = "mods/sessions-plus/sidebar-footer.js";
+const CARD_MODS = ["files-plus", "sessions-plus", "project-spaces"], GLASS_BAR = glassTabs(TAB_BAR).code;
+const LAYOUT = "layouts/Agent-Workspace.json", BACKUPS = "layouts/.agent-workspace-backups", TABS = "mods/agent-workspace-tabs", BAR = TABS + "/main.js";
+function home(t, layout, bar = null) {
   const root = mkdtempSync(join(tmpdir(), "herdr-glass-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const write = (path, text) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
-  write("layouts/Agent-Workspace.json", JSON.stringify(layout, null, 2) + "\n");
-  write(BAR, OLD_BAR);
+  const at = path => join(root, path);
+  const write = (path, text) => { mkdirSync(dirname(at(path)), { recursive: true }); writeFileSync(at(path), text); };
+  const save = value => write(LAYOUT, JSON.stringify(value, null, 2) + "\n");
+  save(layout);
+  write("mods/sheet-tabs/main.js", SHEET_TABS); write("mods/sheet-tabs/sidebar.js", "export {};\n");
+  if (bar !== null) for (const [file, text] of [["main.js", bar], ["sidebar.js", ""], ["mod.json", "{}\n"]]) write(`${TABS}/${file}`, text);
   write("keys.json", JSON.stringify({ global: { "cmd-w": "tab.close" }, "layout:Agent-Workspace": { "cmd-alt-p": "mine" } }) + "\n");
-  cpSync(join(repo, "mods/files-plus/glass"), join(root, "mods/files-plus/glass"), { recursive: true });
+  cpSync(join(repo, "mods/files-plus/glass"), at("mods/files-plus/glass"), { recursive: true });
   for (const mod of CARD_MODS) write(`mods/${mod}/glass.js`, "");
-  cpSync(join(repo, "mods/project-spaces/unified.js"), join(root, "mods/project-spaces/unified.js"));
-  const read = path => readFileSync(join(root, path), "utf8");
-  const run = () => execFileSync(process.execPath, [join(repo, "configure-glass.mjs"), "--home", root], { encoding: "utf8", stdio: "pipe" });
-  return { root, read, write, run, layouts: () => readdirSync(join(root, "layouts")).sort() };
+  cpSync(join(repo, FOOTER), at(FOOTER));
+  const read = path => readFileSync(at(path), "utf8");
+  const run = () => execFileSync(process.execPath, [join(repo, "configure-toolbar.mjs"), "--home", root], { encoding: "utf8", stdio: "pipe" });
+  const backups = () => existsSync(at(BACKUPS)) ? readdirSync(at(BACKUPS)).map(name => read(join(BACKUPS, name))) : [];
+  // Everything the script may touch, and that it leaves no temporary folder.
+  const state = () => ({ files: [LAYOUT, "keys.json", BAR].map(path => existsSync(at(path)) && read(path)),
+    folders: ["layouts", "mods"].map(path => readdirSync(at(path)).sort()) });
+  return { at, read, write, save, run, backups, state, layout: () => JSON.parse(read(LAYOUT)) };
 }
-const GLASS = "layouts/Agent-Workspace-Glass.json", BACKUPS = "layouts/.agent-workspace-backups";
 
-test("configure-glass adds a second layout with its own shortcuts and leaves the installed one alone", t => {
-  const f = home(t), installed = f.read("layouts/Agent-Workspace.json");
-  assert.match(f.run(), /Wrote .*Agent-Workspace-Glass\.json/);
-  assert.equal(f.read("layouts/Agent-Workspace.json"), installed);
-  assert.deepEqual(f.layouts(), ["Agent-Workspace-Glass.json", "Agent-Workspace.json"]);
-  assert.deepEqual(JSON.parse(f.read(GLASS)), glassLayout(roundedSheet()));
-  const keys = JSON.parse(f.read("keys.json"));
-  assert.deepEqual(keys["layout:Agent-Workspace"], { "cmd-alt-p": "mine" });
-  assert.equal(Object.values(keys["layout:Agent-Workspace-Glass"]).includes("sessions-plus.launcher"), true);
-  assert.equal(keys["layout:Agent-Workspace-Glass"]["cmd-w"], "sessions-plus.close-tab");
-  // The installed tab bar would turn the see-through chrome into a ten-digit color.
-  assert.notEqual(OLD_BAR, TAB_BAR); assert.equal(f.read(BAR), movingTabs(TAB_BAR));
+test("configure-toolbar turns an installed layout into glass under its own name and keeps the plain version out of the layout list", t => {
+  for (const [source, bar] of [[plainSheet(), null], [plainSheet(), PRIVATE_TABS], [roundedSheet(), TAB_BAR]]) {
+    const f = home(t, source, bar), plain = f.read(LAYOUT), keys = f.read("keys.json");
+    const said = f.run();
+    assert.match(said, /^Gave the glass look to: .*Agent-Workspace\.json\nPrevious version kept in .*Agent-Workspace-20.*\n/);
+    assert.match(said, bar === null ? /\n  Made .*agent-workspace-tabs from this Herdr release's sheet-tabs\.\n$/ : /\n  Updated .*agent-workspace-tabs\/main\.js\.\n$/);
+    assert.deepEqual(withoutFlags(f.layout()), expected()); assert.equal(f.read(BAR), GLASS_BAR);
+    assert.deepEqual(f.backups(), [plain]); assert.equal(f.read("keys.json"), keys);
+    assert.deepEqual(f.state().folders, [[".agent-workspace-backups", "Agent-Workspace.json"], ["agent-workspace-tabs", ...CARD_MODS, "sheet-tabs"].sort()]);
 
-  const files = ["keys.json", GLASS, BAR], bytes = files.map(f.read);
-  assert.match(f.run(), /Already up to date/);
-  assert.deepEqual(files.map(f.read), bytes);
-  assert.equal(existsSync(join(f.root, BACKUPS)), false);
+    // From then on the layout is yours: a rerun only brings the tab bar up to date.
+    f.save({ ...f.layout(), background: { image: "pictures/mine.jpg" }, terminal_padding: [6, 18] });
+    const edited = f.read(LAYOUT);
+    assert.match(f.run(), /^Already has the glass look: .*Agent-Workspace\.json\n$/);
+    f.write(BAR, TAB_BAR);
+    assert.match(f.run(), /^Already has the glass look: .*\n  Updated .*main\.js\.\n$/);
+    assert.equal(f.read(BAR), GLASS_BAR); assert.equal(f.read(LAYOUT), edited); assert.deepEqual(f.backups(), [plain]);
+  }
 });
 
-test("configure-glass adds motion to the tab bar once, and only when the bar still loads with it", t => {
-  const f = home(t), motion = () => JSON.parse(f.read(GLASS)).options.motion.description;
+test("a tab bar moved out of the mods folder is rebuilt with your panel choices, and the layout stays as it is", t => {
+  const f = home(t, { ...expected(), background: { image: "pictures/mine.jpg" } }), before = f.read(LAYOUT);
+  f.write("mods/sheet-tabs/added-later.js", "export {};\n"); f.write("mods/sheet-tabs/preview.svg", "<svg/>");
+  f.write("data/sheet-tabs/store.json", "Herdr's");
+  assert.match(f.run(), /^Already has the glass look: .*\n  Made .*agent-workspace-tabs from this Herdr release's sheet-tabs\.\n$/);
+  assert.equal(f.read(LAYOUT), before); assert.equal(f.read(BAR), GLASS_BAR);
+  assert.deepEqual(readdirSync(f.at(TABS)).sort(), ["added-later.js", "main.js", "mod.json", "sidebar.js"]);
+  // The first copy starts with the choices made in Herdr's bar, a later one keeps its own.
+  const store = "data/agent-workspace-tabs/store.json";
+  assert.equal(f.read(store), "Herdr's");
+  f.write(store, "mine"); rmSync(f.at(TABS), { recursive: true });
+  f.run();
+  assert.equal(f.read(store), "mine"); assert.equal(f.read(BAR), GLASS_BAR); assert.deepEqual(f.backups(), []);
+  // A layout that points at Herdr's bar again would lose its tabs' fade, so it is linked back.
+  const linked = f.layout(); find(linked, "tabs").content.mod = "sheet-tabs"; f.save(linked);
+  f.run();
+  // Nothing plain was replaced, so there is nothing to keep.
+  assert.equal(f.read(LAYOUT), before); assert.deepEqual(f.backups(), []);
+});
+
+test("the tab bar gets motion only when it still loads with it", t => {
   // Herdr's own bar may come to use the same functions; a name declared twice would stop it from loading.
-  const sharing = TAB_BAR.replace("import { spaces,", "import { agents, layoutOptions, spaces,");
-  const clashing = TAB_BAR.replace("const TAB_HEIGHT", "const breathe = 1;\nconst TAB_HEIGHT");
-  assert.notEqual(sharing, TAB_BAR); assert.notEqual(clashing, TAB_BAR);
-  for (const [bar, moves] of [[sharing, true], [clashing, false], [ROUNDED, false], [TAB_BAR, true]]) {
-    f.write(BAR, bar);
+  const sharing = SHEET_TABS.replace("import { spaces,", "import { agents, layoutOptions, spaces,");
+  const clashing = SHEET_TABS.replace("const TAB_HEIGHT", "const breathe = 1;\nconst TAB_HEIGHT");
+  // One more place that shows a status dot: the bar can be styled, but not told which dot to move.
+  const unknown = SHEET_TABS.replace("    const item = (c, i) => {\n", "    const item = (c, i) => {  \n");
+  for (const source of [sharing, clashing, unknown]) assert.notEqual(source, SHEET_TABS);
+  for (const [source, moves] of [[sharing, true], [clashing, false], [unknown, false], [SHEET_TABS, true]]) {
+    const f = home(t, plainSheet()); f.write("mods/sheet-tabs/main.js", source);
     for (let run = 0; run < 2; run++) {
       assert.equal(/its tabs stay still/.test(f.run()), !moves);
-      assert.equal(f.read(BAR), moves ? movingTabs(bar) : bar);
-      assert.equal(/selected tab/.test(motion()), moves);
+      assert.equal(f.read(BAR).includes("tab-selection-"), moves); assert.match(f.read(BAR), /const TAB_HEIGHT = 34;/);
+      assert.equal(/selected tab/.test(f.layout().options.motion.description), moves);
     }
   }
 });
 
-test("rebuilding an edited glass layout keeps the edited file out of the layout list", t => {
-  const f = home(t); f.run();
-  const edited = f.read(GLASS).replace("#1c2029c4", "#000000c4");
-  f.write(GLASS, edited);
-  assert.match(f.run(), /Previous version kept in/);
-  assert.deepEqual(JSON.parse(f.read(GLASS)), glassLayout(roundedSheet()));
-  assert.deepEqual(readdirSync(join(f.root, BACKUPS)).map(name => f.read(join(BACKUPS, name))), [edited]);
-  assert.deepEqual(f.layouts().filter(name => name.endsWith(".json")), ["Agent-Workspace-Glass.json", "Agent-Workspace.json"]);
-});
-
-test("configure-glass writes nothing when the look or the mods it needs are missing", t => {
-  const native = roundedSheet(); find(native, "tabs").content.mod = "sheet-tabs";
-  const old = home(t, native);
-  // Changing square tabs would stop configure-toolbar.mjs from recognizing and rounding them later.
-  const square = home(t); square.write(BAR, `row.child(${FADE});\n`);
-  const outdated = home(t); rmSync(join(outdated.root, "mods/files-plus"), { recursive: true });
-  // A partial update leaves a mod that still paints its solid background over its card.
-  const partial = home(t); rmSync(join(partial.root, "mods/sessions-plus/glass.js"));
-  // The first glass layout's sidebar knows nothing of the motion switch.
-  const still = home(t); still.write("mods/project-spaces/unified.js", "export default class {}\n");
-  for (const [f, message] of [[old, /Run node configure-toolbar\.mjs first/], [square, /Run node configure-toolbar\.mjs first/],
-    [outdated, /Run node update\.mjs first/], [partial, /Run node update\.mjs first/], [still, /Run node update\.mjs first/]]) {
-    const bar = f.read(BAR);
-    assert.throws(f.run, message);
-    assert.deepEqual(f.layouts(), ["Agent-Workspace.json"]);
-    assert.equal(f.read(BAR), bar);
-    assert.equal(JSON.parse(f.read("keys.json"))["layout:Agent-Workspace-Glass"], undefined);
+test("configure-toolbar leaves everything alone and says why when the look cannot be given", t => {
+  const unpatchable = SHEET_TABS.replace("const TAB_HEIGHT = 35;", "const TAB_HEIGHT = 36;"), edited = PRIVATE_TABS + "// edited\n";
+  assert.notEqual(unpatchable, SHEET_TABS);
+  const rebuild = /Move it out of the mods folder and run node configure-toolbar\.mjs to rebuild it\.\n$/;
+  const missing = /move your previous folder back, or run node update\.mjs --rebuild-layout for Herdr's own look\.\n$/;
+  const outdated = /The installed mods are older than this look\. Run node update\.mjs first\.\n$/;
+  const noSheet = plainSheet(); find(noSheet, "tabs").content.mod = "tabs";
+  const otherButton = plainSheet(); find(otherButton, "work").children[0].children[1].content.mod = "my-button";
+  const otherPart = plainSheet(); find(otherPart, BUTTON).content.props.role = "footer";
+  const otherGaps = plainSheet(); gapsOf(otherGaps).set[4].sheet.gap = 5;
+  const sheetTabs = code => f => f.write("mods/sheet-tabs/main.js", code);
+  for (const [layout, bar, change, ...messages] of [
+    [noSheet, null, () => {}, /no sheet tab row with a Sessions button\. node update\.mjs --rebuild-layout makes one/],
+    [otherButton, null, () => {}, /no sheet tab row with a Sessions button\./],
+    [otherPart, null, () => {}, /no sheet tab row with a Sessions button\./],
+    [otherGaps, null, () => {}, /pane gaps or pane header differ from the sheet this pack knows/],
+    [plainSheet(), null, sheetTabs("// Different version"), /Herdr's sheet-tabs is not a version this pack can adapt\.\n$/],
+    [plainSheet(), null, sheetTabs(unpatchable), /Herdr's tab bar changed in a way this pack cannot patch\.\n$/],
+    [plainSheet(), "// My own mod", () => {}, /agent-workspace-tabs was not made by Agent Workspace\.\n$/],
+    [plainSheet(), edited, () => {}, /differs from this Herdr release's sheet-tabs \(edited, or Herdr was updated\)\. /, rebuild],
+    [expected(), GLASS_BAR, f => rmSync(f.at(TABS + "/sidebar.js")), /agent-workspace-tabs is not a complete mod folder\. /, rebuild],
+    // Without a version to rebuild from, the advice to move the folder would leave the layout without any tabs.
+    [plainSheet(), edited, sheetTabs("// Different version"), /This pack cannot adapt that release's version, so leave it in place\.\n$/],
+    [expected(), GLASS_BAR, f => { rmSync(f.at(TABS + "/sidebar.js")); f.write("mods/sheet-tabs/main.js", "// Different version"); }, /is not a complete mod folder\.\n$/],
+    [expected(), null, sheetTabs("// Different version"), /not a version this pack can adapt\. The layout needs .*agent-workspace-tabs: /, missing],
+    [expected(), null, sheetTabs(unpatchable), /this pack cannot patch\. The layout needs .*agent-workspace-tabs: /, missing],
+    // A partial update leaves a mod that still paints its solid background over its card.
+    [plainSheet(), null, f => rmSync(f.at("mods/files-plus"), { recursive: true }), outdated],
+    [plainSheet(), null, f => rmSync(f.at("mods/sessions-plus/glass.js")), outdated],
+    // The mods of 0.25.0 have the cards, but draw the taller footer when the layout has no flag for the other one.
+    [plainSheet(), null, f => f.write(FOOTER, "if (this.p.sheet) return this.sheetFooter(t, collapsed);\n"), outdated],
+    [plainSheet(), null, f => rmSync(f.at(FOOTER)), outdated],
+    // Writing through a link would change the folder it points to.
+    [plainSheet(), PRIVATE_TABS, f => { renameSync(f.at(TABS), f.at("linked-tabs")); symlinkSync(f.at("linked-tabs"), f.at(TABS)); }, /agent-workspace-tabs is not a complete mod folder\. /, rebuild],
+  ]) {
+    const f = home(t, layout, bar); change(f);
+    const before = f.state(), said = f.run();
+    assert.match(said, /^Left unchanged: .*Agent-Workspace\.json\n/);
+    for (const message of messages) assert.match(said, message);
+    assert.deepEqual(f.state(), before, said);
   }
 });
 
-test("a glass layout that is a symbolic link is left alone", t => {
-  const f = home(t); f.run();
-  const path = join(f.root, GLASS), real = join(f.root, "mine.json");
-  renameSync(path, real); writeFileSync(real, "{}\n"); symlinkSync(real, path);
-  assert.throws(f.run, /Expected a regular file/);
-  assert(lstatSync(path).isSymbolicLink()); assert.equal(readFileSync(real, "utf8"), "{}\n");
+test("the advice for a changed tab bar works", t => {
+  const f = home(t, expected(), PRIVATE_TABS + "// edited\n"), before = f.read(LAYOUT);
+  assert.match(f.run(), /Move it out of the mods folder/);
+  renameSync(f.at(TABS), f.at("old-tabs"));
+  assert.match(f.run(), /\n  Made /);
+  assert.equal(f.read(BAR), GLASS_BAR); assert.equal(f.read(LAYOUT), before);
+  // A bar this pack styled keeps working after Herdr changed its own.
+  f.write("mods/sheet-tabs/main.js", "// Different version");
+  assert.match(f.run(), /^Already has the glass look: .*\n$/);
 });
 
-test("the tab bar fade drops an existing alpha once and leaves other colors alone", () => {
-  const fixed = solidFade(FADE);
-  assert.equal(new Function("t", "Background", "return " + fixed)({ chrome: "#00000000" }, { linear_gradient: (_angle, from) => from }), "#00000000");
-  assert.equal(new Function("t", "Background", "return " + fixed)({ chrome: "#101114" }, { linear_gradient: (_angle, from) => from }), "#10111400");
-  assert.equal(solidFade(fixed), fixed);
+test("a block of your own in the tab row stays, and a linked mods folder works", t => {
+  const source = plainSheet(), row = find(source, "work").children[0], mine = { id: "mine", type: "block", size: { px: 80 }, content: { mod: "my-clock" } };
+  row.children.push(mine);
+  const f = home(t, source);
+  renameSync(f.at("mods"), f.at("linked-mods")); symlinkSync(f.at("linked-mods"), f.at("mods"));
+  assert.match(f.run(), /^Gave the glass look to: /);
+  assert.deepEqual(find(f.layout(), row.id).children.map(node => node.content.mod), ["agent-workspace-tabs", "sessions-plus", "my-clock"]);
+  assert.equal(f.read(BAR), GLASS_BAR); assert(lstatSync(f.at("mods")).isSymbolicLink());
+});
+
+test("a layout that is a symbolic link is left alone", t => {
+  const f = home(t, plainSheet()), real = f.at("mine.json"), before = f.read(LAYOUT);
+  renameSync(f.at(LAYOUT), real); symlinkSync(real, f.at(LAYOUT));
+  assert.throws(f.run, /Expected a regular personal layout file/);
+  assert(lstatSync(f.at(LAYOUT)).isSymbolicLink()); assert.equal(readFileSync(real, "utf8"), before);
+});
+
+test("a layout you save while the look is being written is not overwritten", t => {
+  const f = home(t, plainSheet()), newer = JSON.stringify({ ...plainSheet(), userEdit: true }), { mkdtempSync: original } = fs;
+  let edited = false;
+  fs.mkdtempSync = (prefix, ...rest) => {
+    if (dirname(prefix) === f.at("layouts")) { f.write(LAYOUT, newer); edited = true; }
+    return original(prefix, ...rest);
+  };
+  syncBuiltinESMExports();
+  try { assert.throws(() => configureToolbar(f.at("")), /Agent-Workspace\.json changed\. Retry after your edits\./); }
+  finally { fs.mkdtempSync = original; syncBuiltinESMExports(); }
+  assert(edited); assert.equal(f.read(LAYOUT), newer);
+  assert.deepEqual(f.state().folders[0], [".agent-workspace-backups", "Agent-Workspace.json"]);
+  // The retry it asks for works.
+  assert.equal(configureToolbar(f.at("")).glass, true); assert.equal(f.layout().userEdit, true);
+});
+
+test("the glass tab bar fades overflowing tabs to a valid color on a see-through chrome", () => {
+  const fade = (code, chrome) => new Function("t", "Background", code.match(/const fade = .*/)[0] + "\nreturn fade;")({ chrome }, { linear_gradient: (_angle, from) => from });
+  assert.equal(fade(TAB_BAR, "#00000000"), "#0000000000", "ten digits before the fix");
+  assert.equal(fade(GLASS_BAR, "#00000000"), "#00000000"); assert.equal(fade(GLASS_BAR, "#101114"), "#10111400");
+  assert.deepEqual(glassTabs(GLASS_BAR), { code: GLASS_BAR, motion: true }); assert.equal(movingTabs(GLASS_BAR), GLASS_BAR);
 });
 
 test("the three mods with cards own the same glass helper, and other themes keep their solid fill", () => {
-  const sources = ["files-plus", "sessions-plus", "project-spaces"].map(mod => readFileSync(join(repo, "mods", mod, "glass.js"), "utf8"));
+  const sources = CARD_MODS.map(mod => readFileSync(join(repo, "mods", mod, "glass.js"), "utf8"));
   for (const source of sources) assert.equal(source, sources[0]);
   const { cardFill } = glassFixture();
   assert.equal(cardFill({ background: "#17191d" }), "#17191d");

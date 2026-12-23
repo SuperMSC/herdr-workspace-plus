@@ -641,7 +641,6 @@ export default class ProjectSpaces extends View {
     this.lastProjects = this.unifiedView || st.mode === "project" ? groups : buildGroups(this.lastRows, { ...st, mode: "project" }, { home: this.home });
     this.requestIcons(this.lastProjects, cx);
     const title = st.mode === "project" ? "Projects" : "Spaces", density = projectDensity(shared(DENSITY_KEY));
-    const radius = find(layout(), "workspace-sidebar-surface")?.radius;
     if (this.unifiedView) {
       this.ci = shared("files-plus.sidebar-ci.v1");
       // Follow the layout's selected Pane gaps set, so the frame matches the panes beside it
@@ -650,22 +649,21 @@ export default class ProjectSpaces extends View {
       const size = value => Number.isFinite(value) && value >= 0 ? value : null;
       const gap = size(chosen?.sheet?.gap) ?? size(chosen?.main?.content?.pane?.gap) ?? 0;
       const corner = size(chosen?.panel?.radius) ?? size(chosen?.panel?.corners?.radii?.[0]) ?? size(chosen?.main?.content?.pane?.corners?.radii?.[0]) ?? 12;
-      // On the sheet the bare Files, Changes and Sessions headers are 32pt below the panel's top padding.
-      // Put the sidebar's divider on the same line for every Pane gaps choice, both borders included.
-      const root = layout(), bare = find(root, "panel-body")?.children?.some(child => child.content?.props?.bare === true);
-      const inset = id => {
+      // The Files, Changes and Sessions headers end 32pt below the panel's top padding. Put the
+      // sidebar's divider on the same line for every Pane gaps choice, both borders included.
+      const root = layout(), inset = id => {
         const padding = chosen?.[id] && Object.hasOwn(chosen[id], "padding") ? chosen[id].padding : find(root, id)?.padding;
         return size(Array.isArray(padding) ? padding[0] : padding) ?? 0;
       };
       const edge = size(chosen?.panel?.border?.width) ?? 0;
-      const headerHeight = bare ? Math.max(24, inset("panel") + edge + 32 - inset("sidebar-lists") - (gap > 0 ? 1 : 0)) : undefined;
-      const content = this.unifiedView.render({ framed: gap > 0, headerHeight, groups, fullGroups: groups, state: st, density, query: this.queryText, filter: this.projectFilter, collapsed, snapshots, home: this.home, popupTooltipState: this.tooltipState() }, this, cx);
+      const headerHeight = Math.max(24, inset("panel") + edge + 32 - inset("sidebar-lists") - (gap > 0 ? 1 : 0));
+      const content = this.unifiedView.render({ headerHeight, groups, fullGroups: groups, state: st, density, query: this.queryText, filter: this.projectFilter, collapsed, snapshots, home: this.home, popupTooltipState: this.tooltipState() }, this, cx);
       // Inset only the list, leaving the traffic lights and footer in place.
       if (gap) return v_flex().id("workspace-project-frame").size_full().min_w(0).min_h(0).bg(t.chrome)
         .px(collapsed ? Math.min(4, gap) : gap)
         .child(content.bg(t.glass_side || t.background).rounded(corner).border_1().border_color(t.border).overflow_hidden()
           .when(Boolean(t.glass_rim), el => el.relative().child(rim(t, corner))));
-      return Number.isFinite(radius) ? content.rounded_t(radius).overflow_hidden() : content;
+      return content;
     }
     const filteredGroups = filterProjectGroups(groups, { query: this.queryText, filter: this.projectFilter });
     const button = (id, icon, tip, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6)
@@ -681,7 +679,7 @@ export default class ProjectSpaces extends View {
         .hover(s => s.bg(t.hover).text_color(t.foreground)).on_click(() => run("space.new"))
         .child(svg(chrome("plus")).size(12)).child(machines().some(m => m.layout === "loading") ? "Loading…" : "New space"));
     }
-    return v_flex().size_full().min_h(0).rounded_t(Number.isFinite(radius) ? radius : 0).overflow_hidden().bg(t.chrome).text_size(TYPE.md).text_color(t.dim)
+    return v_flex().size_full().min_h(0).overflow_hidden().bg(t.chrome).text_size(TYPE.md).text_color(t.dim)
       .child(h_flex().id(this.tooltipKey("space-toolbar")).h(31).pl(16).pr(10).gap(2).items_center().text_size(TYPE.sm)
         .when(!collapsed, el => el.child(div().flex_1().child(title)).child(button("space-view", "layers", "Group, sort and display", () => this.viewMenu())))
         .when(collapsed, el => el.px(0).justify_center())

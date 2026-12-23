@@ -47,6 +47,7 @@ export default class TabBar {
   }
 }
 `;
-/** The private copy configure-toolbar.mjs makes of it. */
-export const TAB_BAR = roundedTabs("// Agent Workspace: sheet-tabs with the outer margin delegated to Sessions.\n" +
-  SHEET_TABS.replace("const right = compact ? 4 : 12;", "const right = w?.buttons ? (compact ? 4 : 12) : 0;"));
+/** The square private copy that earlier versions made of it, and the same bar with this pack's tab shapes. */
+export const PRIVATE_TABS = "// Agent Workspace: sheet-tabs with the outer margin delegated to Sessions.\n" +
+  SHEET_TABS.replace("const right = compact ? 4 : 12;", "const right = w?.buttons ? (compact ? 4 : 12) : 0;");
+export const TAB_BAR = roundedTabs(PRIVATE_TABS);

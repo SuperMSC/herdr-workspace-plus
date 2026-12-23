@@ -1,55 +1,79 @@
-// Keep the private tabs' native sizing, scrolling, drag handling and per-space panel memory.
-import { WORKSPACE_TABS, SHEET_FOOTER_HEIGHT } from "./workspace-layout.mjs";
+// The glass look: Herdr's sheet as translucent cards over a bundled picture, and a private tab bar that fits them.
+// The tab bar keeps Herdr's sizing, scrolling, drag handling and per-space panel memory.
+import { spawnSync } from "node:child_process";
+import { alignLists, SHEET_FOOTER_HEIGHT } from "./workspace-layout.mjs";
 
-const marker = "// Agent Workspace: rounded tabs v3.";
-const motionMarker = "// Agent Workspace: tab motion v1.";
-export const hasRoundedTabs = source => source.includes(marker);
-export class UnsupportedTabs extends Error {}
+export const PICTURE = "mods/files-plus/glass/graphite.jpg";
+const colors = {
+  // Nothing may paint between the picture and the cards.
+  chrome: "#00000000", canvas: "#00000000",
+  // Dialogs, menus and inverse text still need solid colors; only the cards are glass.
+  // Like graphite's own: surface equals background, and popovers are one step lighter.
+  background: "#1c2029", surface: "#1c2029", popover: "#2a2e37",
+  raised: "#ffffff1a", hover: "#ffffff12", selected: "#ffffff1f", border: "#ffffff21", input: "#ffffff33",
+  muted: "#bcc3d0", dim: "#959dac",
+  // Read by the mods' glass.js: the sidebar card's fill and the lit top edge of a card.
+  glass_side: "#2a313d80", glass_rim: "#ffffff47",
+};
+// Herdr ignores the opaque corners cut over a picture, so the cards round themselves.
+const card = { radius: 14, corners: null, border: { width: 1, color: "border" }, shadow: "lg" };
+
 const find = (node, id) => node.id === id ? node : node.children?.map(child => find(child, id)).find(Boolean);
 
-export function roundedLayout(original) {
-  const layout = structuredClone(original);
-  const options = layout.options, gaps = options?.pane_gaps;
-  if (find(layout, "tabs")?.content?.mod !== WORKSPACE_TABS ||
-      find(layout, "main")?.content?.pane?.header?.content?.mod !== "files-plus" ||
-      !gaps?.set?.["4"]?.main?.content?.pane?.corners || !gaps.set["4"].panel?.corners ||
-      gaps.set["4"].sheet?.gap !== 4) return null;
-  gaps.default = "4";
+/** Whether a layout has the glass look. The mods' glass.js goes by the same color. */
+export const isGlass = layout => Boolean(layout.colors?.glass_side);
+
+/** A sheet layout in the glass look, or null when it differs from the sheet this pack knows. */
+export function glassLayout(original) {
+  const layout = structuredClone(original), gaps = layout.options?.pane_gaps, known = gaps?.set?.["4"];
+  const header = find(layout, "main")?.content?.pane?.header;
+  if (header?.content?.mod !== "files-plus" || known?.sheet?.gap !== 4 || !known.main?.content?.pane?.corners || !known.panel?.corners) return null;
+  // "Off" joins the panes into one opaque sheet, which has no cards to make glass. Herdr rejects an option with one choice.
+  gaps.choices = gaps.choices.filter(choice => gaps.set[choice.value]);
+  if (gaps.choices.length < 2) return null;
+  gaps.default = gaps.set["8"] ? "8" : "4";
   for (const patch of Object.values(gaps.set)) {
-    if (patch.main?.content?.pane?.corners) patch.main.content.pane.corners.radii = [12, 12, 12, 12];
-    if (patch.panel?.corners) patch.panel.corners.radii = [12, 12, 12, 12];
     // The left spacer is visible only when the sidebar is hidden.
     for (const id of ["sheet-left-margin", "sheet-right-margin"]) {
       const spacer = find(layout, id);
       if (spacer?.type === "row" && !spacer.children?.length && Number.isFinite(patch.sheet?.gap))
         patch[id] = { ...patch[id], size: { px: patch.sheet.gap } };
     }
+    const content = (patch.main ??= {}).content ??= {};
+    content.pane = { ...content.pane, ...card, background: "#1c2029c4", focus: { width: 1, color: "#ffffff57" } };
+    patch.panel = { ...patch.panel, ...card, background: "#222834a6" };
   }
-  const header = find(layout, "main").content.pane.header;
+  layout.preview = "mods/files-plus/glass/preview.svg";
+  if (!layout.background?.image) layout.background = { image: PICTURE, fit: "cover" };
+  // The cards are dark in both appearances, so the terminal and syntax colors must be dark ones in both.
+  const theme = layout.theme?.dark ?? layout.theme;
+  layout.theme = typeof theme === "string" && theme !== "paper" ? theme : "graphite";
+  layout.colors = { ...layout.colors, ...colors };
+  // The pane's card shows through its terminal instead of being painted a second time.
+  layout.terminal_opacity = 0;
+  layout.options.motion = { kind: "switch", label: "Motion", description: "Slide the selected tab, and pulse agents that need you.", default: true };
+
   if ([32, 36].includes(header.height)) header.height = 28;
   // Keep custom grid padding. The stock sheet used 18pt and the first compact version used 4pt.
   const padding = layout.terminal_padding;
-  if (Array.isArray(padding) && padding[0] === 6 && [18, 4].includes(padding[1]))
-    padding[1] = 2;
-  const lists = find(layout, "sidebar-lists");
-  if (lists?.children?.some(node => node.content?.mod === "project-spaces" && node.content.props?.unified))
-    lists.padding = 0;
+  if (Array.isArray(padding) && padding[0] === 6 && [18, 4].includes(padding[1])) padding[1] = 2;
   const footer = find(layout, "sidebar-footer");
   if (footer?.content?.mod === "sheet-side" && footer.content.props?.part === "foot")
-    footer.content = { mod: "sessions-plus", props: { role: "sidebar-footer", sheet: true } };
+    footer.content = { mod: "sessions-plus", props: { role: "sidebar-footer" } };
   // Keep the 32pt status controls in place and extend the chrome above both footers.
   const status = find(layout, "work")?.children?.find(child => child.content?.props?.role === "footer");
   for (const bar of [footer, status]) {
-    if (bar?.content?.mod !== "sessions-plus" || !bar.content.props?.sheet) continue;
+    if (bar?.content?.mod !== "sessions-plus") continue;
     bar.content.props.topInset = 4;
     bar.size = { px: SHEET_FOOTER_HEIGHT + bar.content.props.topInset };
   }
-  return layout;
+  return alignLists(layout).layout;
 }
 
-// Herdr's tab bar fades its overflow to chrome + "00". A glass layout's chrome already has an alpha,
-// so the two extra digits would make an invalid color.
-export const solidFade = source => source.replaceAll("`${t.chrome}00`", "`${t.chrome.slice(0, 7)}00`");
+const marker = "// Agent Workspace: rounded tabs v3.";
+const motionMarker = "// Agent Workspace: tab motion v1.";
+export const hasRoundedTabs = source => source.includes(marker);
+export class UnsupportedTabs extends Error {}
 
 function replaceOnce(source, anchor, replacement) {
   if (source.split(anchor).length !== 2) throw new UnsupportedTabs("Unsupported tab bar near " + anchor);
@@ -111,11 +135,11 @@ function programTile(t, program, status, active) {
         .border_1().border_color(on ? t.foreground.slice(0, 7) + "38" : "#00000000")`);
   change('.text_size(12.5).when(on, el => el.bg(t.selected))', '.text_size(12.5).when(on, el => el.bg(t.foreground.slice(0, 7) + "21").font_medium())');
   change('.hover(s => s.bg(t.hover)).on_mouse_down("left", stop)\n        .on_click((_e, cx) => this.choosePanel', '.when(!on, el => el.hover(s => s.bg(t.hover))).on_mouse_down("left", stop)\n        .on_click((_e, cx) => this.choosePanel');
-  return solidFade(source);
+  return source;
 }
 
 // Add motion to the rounded bar: one selection slides to the tab you switch to, and the dots of the other tabs
-// breathe while an agent in them needs you. Only layouts whose motion option is on show either.
+// breathe while an agent in them needs you, both only while the layout's motion option is on.
 // The imports are aliased because Herdr's own bar may start to use the same functions.
 export function movingTabs(original) {
   if (original.includes(motionMarker)) return original;
@@ -173,3 +197,17 @@ function tabMotion(view, cx, space, tabs, active, pad) {
         .child(tab);`);
   return source;
 }
+
+/** The private tab bar in the glass look, and whether its tabs can move. */
+export function glassTabs(original) {
+  // Herdr fades overflowing tabs to chrome + "00". The glass chrome already has an alpha, so the two extra digits
+  // would make an invalid color.
+  const solid = roundedTabs(original).replaceAll("`${t.chrome}00`", "`${t.chrome.slice(0, 7)}00`");
+  try {
+    const code = movingTabs(solid);
+    if (code === solid || parses(code)) return { code, motion: true };
+  } catch (error) { if (!(error instanceof UnsupportedTabs)) throw error; }
+  return { code: solid, motion: false };
+}
+// Without running it: a bar that does not load would leave the layout without tabs.
+const parses = code => spawnSync(process.execPath, ["--input-type=module", "--check", "-"], { input: code }).status === 0;

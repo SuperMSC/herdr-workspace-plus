@@ -31,8 +31,7 @@ export default class FilesPlus extends View {
   }
 
   render(cx) {
-    const content = privacyGuard("Files & Changes", this.p) || this.role.render(cx);
-    return Number.isFinite(this.p.panelRadius) && !this.p.overlay ? content.rounded(this.p.panelRadius).overflow_hidden() : content;
+    return privacyGuard("Files & Changes", this.p) || this.role.render(cx);
   }
   close(cx) { return this.role?.close?.(cx); }
 }
