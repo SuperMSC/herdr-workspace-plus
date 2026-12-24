@@ -22,7 +22,7 @@ function symbols(source) {
     if (!/^[a-z0-9-]+$/.test(icon)) return false;
     if (icons.has(icon)) return icons.get(icon) !== null;
     const path = theme.iconDefinitions[icon]?.iconPath;
-    const text = path?.endsWith(".svg") ? readFileSync(join(source, "src", path), "utf8") : null;
+    const text = path?.endsWith(".svg") ? readFileSync(join(source, "src", path), "utf8").replaceAll("\r\n", "\n") : null;
     icons.set(icon, text && (text.length <= LIMIT || KEEP.has(icon)) ? text : null);
     return icons.get(icon) !== null;
   };
