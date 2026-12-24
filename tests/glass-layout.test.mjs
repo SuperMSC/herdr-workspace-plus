@@ -179,6 +179,28 @@ test("configure-toolbar turns an installed layout into glass under its own name 
   }
 });
 
+test("the old statistics group disappears from Look without touching other options or preferences", t => {
+  const old = expected(), keys = ["status_stats", "usage_stats", "stats_claude", "stats_codex", "stats_agy"];
+  const wanted = structuredClone(old);
+  for (const key of keys) old.options[key] = { kind: "switch", default: false, label: key };
+  const f = home(t, old, GLASS_BAR), before = f.read(LAYOUT);
+  const settings = '{"layouts":{"Agent-Workspace":{"motion":true}}}';
+  f.write("settings.json", settings);
+  f.run(); f.run();
+  assert.deepEqual(f.layout(), wanted);
+  assert.equal(f.read("settings.json"), settings);
+  assert.deepEqual(f.backups(), [before]);
+});
+
+test("a custom switch with a similar name stays in Look", t => {
+  const layout = expected();
+  layout.options.usage_stats = { kind: "switch", label: "My switch", default: true };
+  const f = home(t, layout, GLASS_BAR);
+  f.run();
+  assert.deepEqual(f.layout(), layout);
+  assert.deepEqual(f.backups(), []);
+});
+
 test("a tab bar moved out of the mods folder is rebuilt with your panel choices, and the layout stays as it is", t => {
   const f = home(t, { ...expected(), background: { image: "pictures/mine.jpg" } }), before = f.read(LAYOUT);
   f.write("mods/sheet-tabs/added-later.js", "export {};\n"); f.write("mods/sheet-tabs/preview.svg", "<svg/>");

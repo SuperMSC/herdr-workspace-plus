@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PROVIDERS } from "./model.js";
-import { claudeRecord, codexRecord, freshState, retentionStart, summarize, withAccountUsage } from "./usage-model.js";
+import { TOKEN_PROVIDERS, claudeRecord, codexRecord, freshState, retentionStart, summarize, withAccountUsage } from "./usage-model.js";
 import { codexAccountUsage } from "./quota.mjs";
 import { PRICING_DATE } from "./usage-pricing.js";
 import { scan } from "./history.mjs";
@@ -126,14 +126,23 @@ export function projectRoots() {
   };
 }
 
+function selectedProviders(options) {
+  return TOKEN_PROVIDERS.filter(id => options.providers === undefined || (Array.isArray(options.providers) && options.providers.includes(id)));
+}
+
 export function collectUsage(options = {}) {
   const now = Number.isFinite(options.now) ? options.now : Date.now(), home = options.home || homedir();
   const defaults = { claude: process.env.CLAUDE_CONFIG_DIR || join(home, ".claude"), codex: process.env.CODEX_HOME || join(home, ".codex"), agy: join(home, ".gemini", "antigravity-cli") };
   const stores = { ...defaults, ...(options.stores ?? {}) }, since = retentionStart(now), deadline = Date.now() + (options.budget ?? BUDGET);
   const state = { warnings: new Set(), visited: 0, limited: false };
-  const dir = options.cache === false ? null : cacheDir(options.appHome);
+  const providers = selectedProviders(options);
+  const dir = options.cache === false || !providers.length ? null : cacheDir(options.appHome);
   const cached = loadCache(dir), next = {}, files = [];
-  for (const provider of ["claude", "codex"]) {
+  // Keep a disabled CLI's incremental read position without adding its events to the totals.
+  for (const [path, entry] of Object.entries(cached)) {
+    if (TOKEN_PROVIDERS.includes(entry?.provider) && !providers.includes(entry.provider) && entry.mtimeMs >= since) next[path] = entry;
+  }
+  for (const provider of providers) {
     const store = resolve(stores[provider]);
     for (const file of discover(provider, store, since, state)) {
       const prior = cached[file.path];
@@ -156,7 +165,7 @@ export function collectUsage(options = {}) {
   }
   saveCache(dir, next);
   const titles = new Map();
-  try { for (const row of scan({ home, stores }).rows) titles.set(`${row.provider}:${row.id}`, row.title); }
+  try { for (const row of scan({ home, stores, providers }).rows) titles.set(`${row.provider}:${row.id}`, row.title); }
   catch { state.warnings.add("Session titles could not be read; sessions are shown by ID."); }
   if (state.limited) state.warnings.add("Partial read: the time or file limit was reached. Refresh to continue from where it stopped.");
   return { ...summarize(files, { now, limited: state.limited, warnings: [...state.warnings], projectOf: projectRoots(), titles }), pricingDate: PRICING_DATE, cached: Boolean(dir) };
@@ -165,7 +174,7 @@ export function collectUsage(options = {}) {
 /** Local logs, then Codex's account-wide daily tokens over them. Without that reading, Codex stays local-only. */
 export async function collectUsageWithAccount(options = {}, { accountUsage = codexAccountUsage } = {}) {
   const result = collectUsage(options);
-  if (options.account === false) return result;
+  if (options.account === false || !selectedProviders(options).includes("codex")) return result;
   let account;
   try { account = await accountUsage({ store: options.stores?.codex }); } catch { account = { state: "unavailable", message: "Codex account usage could not be read." }; }
   if (account?.state === "ok") return withAccountUsage(result, account.days, { now: result.generatedAt });

@@ -2,10 +2,11 @@ import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { appHome, exec, theme, shared, setShared, window, settings, openOverlay, closeOverlay } from "herdr";
+import { appHome, checking, exec, theme, shared, setShared, window, settings, openOverlay, closeOverlay } from "herdr";
+import StatsSettings from "./stats-settings.js";
 import { PROVIDERS, UUID, sessionKey } from "./model.js";
 import { providerIcon } from "./icons.js";
-import { RANGES, TOKEN_PROVIDERS, PLAN_PRICE_KEY, planPrice, planMultiple, planLabel, usageResult, formatTokens, formatUsd, formatCount, shortModel, folderName } from "./usage-model.js";
+import { RANGES, PLAN_PRICE_KEY, planPrice, planMultiple, planLabel, usageProviders, usageResult, formatTokens, formatUsd, formatCount, shortModel, folderName } from "./usage-model.js";
 import { hn } from "./names.js";
 
 export const USAGE_RANGE_KEY = "sessions-plus.usage-range";
@@ -17,9 +18,15 @@ const STALE_AFTER = 300000;
  */
 export default class UsageStats {
   init(p, cx) {
-    this.p = p; this.compact = Boolean(p.compact); this.data = null; this.error = ""; this.loading = false; this.loadedAt = 0; this.metric = "cost";
+    this.p = p; this.compact = Boolean(p.compact); this.metric = "cost";
+    this.reset(usageProviders(StatsSettings.values()));
     if (!this.compact) { this.handle = cx.focus_handle(); this.handle.focus(); }
     this.load(cx);
+  }
+
+  reset(providers) {
+    this.releasePriceEditor();
+    this.providers = providers; this.data = null; this.error = ""; this.loading = false; this.loadedAt = 0;
   }
 
   // "month" was the earlier calendar-month choice; it now means the last 30 days.
@@ -27,19 +34,21 @@ export default class UsageStats {
 
   /** Reads again only when asked or when the last reading is over five minutes old. */
   load(cx, force = false) {
-    if (this.loading || this.closed || window()?.platform !== "macos") return;
+    const providers = this.providers;
+    if (checking() || !providers.length || this.loading || this.closed || window()?.platform !== "macos") return;
     if (!force && this.data && Date.now() - this.loadedAt < STALE_AFTER) return;
     this.loading = true; this.error = ""; cx.notify();
     cx.spawn(async cx => {
       try {
-        const options = { stores: this.p.stores ?? {}, appHome: appHome() };
+        if (this.closed || providers !== this.providers || providers.join() !== usageProviders(StatsSettings.values()).join()) return;
+        const options = { stores: this.p.stores ?? {}, appHome: appHome(), providers };
         const result = await exec(this.p.node || "node", [appHome() + "/mods/sessions-plus/usage-stats.mjs", JSON.stringify(options)], { timeout: 90000 });
         let data;
         try { data = JSON.parse(result.stdout); } catch { throw new Error("Usage statistics need Node.js 22+ on PATH. Set the mod's node prop to its executable if needed."); }
         if (result.code || data.error) throw new Error(data.error || "Could not read usage statistics.");
-        if (!this.closed) { this.data = usageResult(data); this.loadedAt = Date.now(); }
-      } catch (error) { if (!this.closed) this.error = String(error.message ?? error); }
-      finally { this.loading = false; if (!this.closed) cx.notify(); }
+        if (!this.closed && providers === this.providers) { this.data = usageResult(data); this.loadedAt = Date.now(); }
+      } catch (error) { if (!this.closed && providers === this.providers) this.error = String(error.message ?? error); }
+      finally { if (!this.closed && providers === this.providers) { this.loading = false; cx.notify(); } }
     });
   }
 
@@ -222,7 +231,7 @@ export default class UsageStats {
   footer(t) {
     const unpriced = this.data?.unpriced ?? [], account = Boolean(this.data?.account?.codex);
     return div().flex_none().when(this.compact, el => el.pl(2).pr(10)).text_size(TYPE.xs).text_color(t.dim)
-      .tooltip(["Claude Code and Codex logs on this Mac. Cost is an estimate at API list prices, including cache reads and writes, fast mode and long-context rates.",
+      .tooltip([`${this.providerNames()} logs on this Mac. Cost is an estimate at API list prices, including cache reads and writes, fast mode and long-context rates.`,
         account ? "Codex tokens come from your Codex account, which also counts sessions deleted locally; its cost scales them by the average local price per token. Models, projects and sessions are local logs only." : "",
         "Subscription plans are not billed this way.", unpriced.length ? `No listed price: ${unpriced.join(", ")}` : ""].filter(Boolean).join("\n"))
       .child(`Estimated at API list prices (${this.data?.pricingDate ?? "—"}) · ${account ? "local logs + Codex account" : "local logs"} · not a bill`);
@@ -230,36 +239,48 @@ export default class UsageStats {
 
   table(t, title, rows) { return v_flex().flex_none().gap(5).child(div().font_semibold().child(title)).children(rows); }
 
-  render() {
+  providerNames() { return this.providers.map(id => PROVIDERS[id]).join(" and "); }
+
+  render(cx) {
+    const options = StatsSettings.values(), providers = usageProviders(options);
+    if (providers.join() !== this.providers.join()) {
+      this.reset(providers);
+      if (providers.length && !checking()) cx.timer.after(0, cx => this.load(cx));
+    }
     const t = theme(), range = this.range(), view = this.data?.ranges?.[range], days = this.data?.days ?? [];
     const content = v_flex().id(this.compact ? "usage-stats-compact" : "usage-stats").when(this.compact, el => el.w_full().flex_initial()).when(!this.compact, el => el.size_full()).min_h(0).when(this.compact, el => el.pl(8).pt(7).pb(8)).when(!this.compact, el => el.p(14)).gap(8).bg(t.surface).text_color(t.foreground).text_size(TYPE.md)
-      .when(!this.compact, el => el.track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } }))
-      .child(this.header(t, range))
+      .when(!this.compact, el => el.track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } }));
+    if (!providers.length) return content.items_center().justify_center()
+      .child(div().text_size(TYPE.lg).font_semibold().child(options.usage_stats ? "No CLI selected for usage stats" : "Usage stats are off"))
+      .child(div().text_color(t.muted).child("Enable Usage stats and select Claude Code or Codex."))
+      .child(this.button(t, "usage-settings", "Open Settings", true, () => { closeOverlay(this.p.overlay); StatsSettings.open(); }));
+    content.child(this.header(t, range))
       // In the popover the right edge belongs to the scrollbar, as on the Quota page.
       .when(Boolean(this.error), el => el.child(div().flex_none().when(this.compact, el => el.pr(8)).text_size(TYPE.sm).text_color(t.blocked || t.ansi1).child(this.error)))
       .when(Boolean(this.data?.warnings?.length), el => el.child(div().flex_none().when(this.compact, el => el.pr(8)).text_size(TYPE.xs).text_color(t.ansi3).child(this.data.warnings.join("\n"))));
     if (window()?.platform !== "macos") return content.child(div().p(10).text_color(t.muted).child("Usage statistics currently require macOS."));
-    if (!view) return content.child(div().p(10).text_color(t.muted).child(this.loading ? "Reading local Claude Code and Codex logs…" : "No usage data yet."));
-    const cards = TOKEN_PROVIDERS.map(provider => this.card(t, provider, view.providers[provider], days.filter(day => Date.parse(day.date + "T00:00:00") >= view.from - 3600000), view.from, range));
+    if (!view) return content.child(div().p(10).text_color(t.muted).child(this.loading ? `Reading local ${this.providerNames()} logs…` : "No usage data yet."));
+    const scope = providers.length === 1 ? this.providerNames() : "All agents";
+    const cards = providers.map(provider => this.card(t, provider, view.providers[provider], days.filter(day => Date.parse(day.date + "T00:00:00") >= view.from - 3600000), view.from, range));
     if (this.compact) return content
       .child(v_flex().id("usage-cards").flex_initial().min_h(0).gap(9).overflow_y_scrollbar().pr(16)
-        .child(h_flex().flex_none().items_center().gap(6).px(2).child(div().flex_1().text_color(t.muted).child(`${view.label} · all agents`)).child(div().font_semibold().child(formatUsd(view.cost))))
+        .child(h_flex().flex_none().items_center().gap(6).px(2).child(div().flex_1().text_color(t.muted).child(`${view.label} · ${scope}`)).child(div().font_semibold().child(formatUsd(view.cost))))
         .children(cards))
       .child(this.footer(t));
     const colors = this.colors(t), maxProject = Math.max(0, ...view.projects.map(project => project.cost));
-    const models = TOKEN_PROVIDERS.flatMap(provider => view.providers[provider].models.map(model => ({ provider, ...model })));
+    const models = providers.flatMap(provider => view.providers[provider].models.map(model => ({ provider, ...model })));
     const right = (width, value, color = t.muted) => h_flex().w(width).flex_none().justify_end().text_size(TYPE.sm).text_color(color).child(value);
     return content
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("usage-sections").flex_1().min_h(0).gap(14)
         .child(h_flex().id("usage-card-row").flex_none().items_stretch().gap(8).child(v_flex().id("usage-card-total").w(150).flex_none().p(10).gap(4).rounded(8).bg(t.raised)
           .child(div().text_size(TYPE.sm).text_color(t.muted).child(view.label)).child(div().text_size(TYPE.lg).font_semibold().child(formatUsd(view.cost)))
-          .child(div().text_size(TYPE.xs).text_color(t.dim).child("All agents · estimated"))).children(cards))
+          .child(div().text_size(TYPE.xs).text_color(t.dim).child(`${scope} · estimated`))).children(cards))
         .child(v_flex().id("usage-chart").flex_none().gap(6)
           .child(h_flex().items_center().gap(3).child(div().flex_1().font_semibold().child("Last 30 days"))
-            .children(TOKEN_PROVIDERS.map(provider => h_flex().items_center().gap(4).mr(6).child(div().size(8).rounded(2).bg(colors[provider])).child(div().text_size(TYPE.xs).text_color(t.muted).child(PROVIDERS[provider]))))
+            .children(providers.map(provider => h_flex().items_center().gap(4).mr(6).child(div().size(8).rounded(2).bg(colors[provider])).child(div().text_size(TYPE.xs).text_color(t.muted).child(PROVIDERS[provider]))))
             .child(this.button(t, "usage-metric-cost", "Cost", this.metric === "cost", cx => { this.metric = "cost"; cx.notify(); }))
             .child(this.button(t, "usage-metric-tokens", "Tokens", this.metric === "tokens", cx => { this.metric = "tokens"; cx.notify(); })))
-          .child(this.bars(t, days, TOKEN_PROVIDERS, 110, this.metric, view.from, "usage-days"))
+          .child(this.bars(t, days, providers, 110, this.metric, view.from, "usage-days"))
           .child(h_flex().text_size(TYPE.xs).text_color(t.dim).child(div().flex_1().child(days[0]?.date ?? "")).child(div().child(days.at(-1)?.date ?? ""))))
         .child(this.table(t, "Models", [
           h_flex().gap(8).text_size(TYPE.xs).text_color(t.dim).child(div().flex_1().child("Model")).child(right(70, "Requests", t.dim)).child(right(70, "Input", t.dim)).child(right(70, "Output", t.dim)).child(right(80, "Cache read", t.dim)).child(right(80, "Cache write", t.dim)).child(right(80, "Total", t.dim)).child(right(80, "Cost", t.dim)),
@@ -273,7 +294,7 @@ export default class UsageStats {
           ...view.projects.map(project => h_flex().id(`usage-project-${project.cwd}`).gap(8).items_center().py(3).tooltip(hn.path(project.cwd))
             .child(div().w(190).flex_none().min_w(0).truncate().child(hn.name(folderName(project.cwd))))
             .child(h_flex().flex_1().min_w(0).h(6).rounded(3).overflow_hidden().bg(t.raised)
-              .children(TOKEN_PROVIDERS.filter(provider => project.providers[provider] > 0).map(provider => div().h_full().w(`${Math.max(0.5, project.providers[provider] / (maxProject || 1) * 100)}%`).bg(colors[provider]))))
+              .children(providers.filter(provider => project.providers[provider] > 0).map(provider => div().h_full().w(`${Math.max(0.5, project.providers[provider] / (maxProject || 1) * 100)}%`).bg(colors[provider]))))
             .child(right(80, `${formatCount(project.sessions)} sessions`)).child(right(70, formatTokens(project.tokens))).child(right(80, formatUsd(project.cost), t.foreground))),
           ...(view.projects.length ? [] : [div().text_color(t.dim).child("No project usage in this period.")]),
         ]))

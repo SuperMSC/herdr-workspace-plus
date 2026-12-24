@@ -6,6 +6,7 @@ import { VisitHistory, UNREAD_KEY, reconcileUnread, markedAgents } from "./works
 import { INBOX_SETTLED, settledAgent } from "./inbox-model.js";
 import { requestClose } from "./close-guard.js";
 import StatusBar from "./statusbar.js";
+import StatsSettings from "./stats-settings.js";
 import Resources from "./resources.js";
 import Ports from "./ports.js";
 import { argvIdentity, liveKey, NAMES } from "./model.js";
@@ -153,6 +154,7 @@ export default class Footer {
         const command = await nextCommand();
         if (this.disposed) return;
         if (command === "launcher") this.launcher();
+        if (command === "stats-settings") StatsSettings.open();
         if (command === "open-with") this.openWith();
         if (command === "hide-names") namesToggle();
         if (["close-tab", "close-pane", "quit"].includes(command)) requestClose(command);
@@ -216,7 +218,7 @@ export default class Footer {
     if (!folder) return;
     openOverlay({ mod: "files-plus", kind: "dialog", width: 380, height: 460, props: { role: "open-with", folder, on: space?.machine ?? null, space: space?.id ?? null } });
   }
-  close() { this.disposed = true; this.desk?.close(); this.live.close(); this.resources?.close?.(); this.ports?.close?.(); }
+  close() { this.disposed = true; this.desk?.close(); this.live.close(); this.status?.close?.(); this.resources?.close?.(); this.ports?.close?.(); }
 
   updateWorkspaces(items, probed, uncertain) {
     const ready = localLayoutReady(machines());
@@ -324,7 +326,7 @@ export default class Footer {
       .trigger(trigger).content(menu);
   }
 
-  render() {
+  render(cx) {
     const t = theme(), space = spaces().find(item => item.active), list = agents();
     const all = terminals(), live = new Map(all.map(item => [item.address, item]));
     const seen = new Set();
@@ -380,7 +382,7 @@ export default class Footer {
         .when(hasPopover && Boolean(space?.tabs?.length), el => el.child(this.navigation(t)))
         .when(Boolean(space?.branch), el => el.child(label("workspace-branch", "branch", hn.branch(space.branch))))
         .child(agentsControl))
-      .child(div().id("workspace-quota-inline").flex_1().min_w(0).h_full().flex().items_center().child(this.status.render()))
+      .child(div().id("workspace-quota-inline").flex_1().min_w(0).h_full().flex().items_center().child(this.status.render(cx)))
       .when(Boolean(this.ports), el => el.child(div().id("workspace-ports").h(24).line_height("16px").flex_none().flex().items_center().child(this.ports.render())))
       .child(div().id("workspace-resources").h(24).line_height("16px").flex_none().flex().items_center().child(this.resources.render()))
       .child(shortcut("workspace-launcher-button", "Launch", this.launcherLabel()).tooltip("Quick launcher · Search agents, projects and commands").on_click(() => this.launcher()))

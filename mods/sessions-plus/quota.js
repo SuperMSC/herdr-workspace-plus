@@ -1,7 +1,8 @@
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { appHome, exec, theme, shared, setShared, window } from "herdr";
+import { appHome, checking, exec, theme, shared, setShared, window } from "herdr";
+import StatsSettings from "./stats-settings.js";
 import { PROVIDERS } from "./model.js";
 import { providerIcon } from "./icons.js";
 import { percentage, resetLabel, quotaWarning, quotaPace, paceLabel } from "./quota-model.js";
@@ -9,7 +10,7 @@ import { percentage, resetLabel, quotaWarning, quotaPace, paceLabel } from "./qu
 export default class Quota {
   init(p, cx) {
     this.p = p; this.data = {}; this.pending = new Set(); this.started = {}; this.showAgents = false;
-    this.refresh(cx);
+    if (!checking()) this.refresh(cx);
   }
 
   hiddenProviders() {
@@ -18,6 +19,8 @@ export default class Quota {
   }
 
   visibleProviders() {
+    const selected = this.p.statusProviders?.();
+    if (selected) return selected;
     const hidden = this.hiddenProviders();
     return Object.keys(PROVIDERS).filter(provider => !hidden.has(provider));
   }
@@ -32,8 +35,9 @@ export default class Quota {
   }
 
   refresh(cx, automatic = false, onlyProvider = null) {
-    if (window()?.platform !== "macos") return;
-    for (const provider of this.visibleProviders()) {
+    const visible = this.visibleProviders();
+    if (!visible.length || window()?.platform !== "macos") return;
+    for (const provider of visible) {
       if (onlyProvider && provider !== onlyProvider) continue;
       const previous = this.data[provider];
       // Recheck agy on the next poll after installation or unified sign-in.
@@ -64,7 +68,7 @@ export default class Quota {
 
   render() {
     const t = theme(), mode = shared("sessions-plus.quota-mode") === "used" ? "used" : "remaining";
-    const visible = this.visibleProviders(), hidden = this.hiddenProviders();
+    const visible = this.visibleProviders(), managed = this.p.statusProviders?.() != null;
     const available = visible.filter(provider => (["ok", "stale"].includes(this.data[provider]?.state) && this.data[provider]?.windows.length) || quotaWarning(this.data[provider]));
     const loading = visible.some(provider => this.pending.has(provider));
     const remaining = visible.length ? Math.max(0, Math.ceil((Math.min(...visible.map(provider => this.started[provider] ?? 0)) + 60000 - Date.now()) / 1000)) : 0;
@@ -98,15 +102,16 @@ export default class Quota {
       .child(h_flex().px(8).py(7).gap(3).flex_none()
         .child(button("quota-remaining", "Remaining", mode === "remaining", () => setShared("sessions-plus.quota-mode", "remaining")))
         .child(button("quota-used", "Used", mode === "used", () => setShared("sessions-plus.quota-mode", "used")))
+        .when(managed, el => el.child(button("quota-settings", "Settings", false, () => StatsSettings.open()).tooltip("Choose CLIs and usage stats")))
         .child(div().flex_1()).child(button("quota-refresh", svg("mods/sessions-plus/refresh.svg").id("quota-refresh-icon").size(14).flex_none().when(loading, el => el.spin(850)), false, (_e, cx) => { if (!refreshDisabled) this.refresh(cx); })
           .size(24).p(0).rounded(4).flex().items_center().justify_center().flex_none().text_color(loading ? t.accent : t.muted).disabled(refreshDisabled)
           .when(refreshDisabled, el => el.cursor_default().opacity(loading ? 1 : 0.45)).tooltip(refreshHint).accessibility_label("Refresh quota")))
-      .child(h_flex().px(8).pb(4).flex_none().child(button("quota-agents", `Agents ${this.showAgents ? "▴" : "▾"}`, this.showAgents, (_e, cx) => { this.showAgents = !this.showAgents; cx.notify(); })))
-      .when(this.showAgents, el => el.child(v_flex().px(8).pb(5).gap(4).flex_none()
+      .when(!managed, el => el.child(h_flex().px(8).pb(4).flex_none().child(button("quota-agents", `Agents ${this.showAgents ? "▴" : "▾"}`, this.showAgents, (_e, cx) => { this.showAgents = !this.showAgents; cx.notify(); }))))
+      .when(!managed && this.showAgents, el => el.child(v_flex().px(8).pb(5).gap(4).flex_none()
         .child(div().text_size(TYPE.xs).text_color(t.dim).child("Show account quota for"))
         .child(h_flex().gap(4).children(Object.keys(PROVIDERS).map(provider => button(`quota-show-${provider}`,
-          h_flex().items_center().gap(4).child(div().child(hidden.has(provider) ? "○" : "✓")).child(providerIcon(provider, 14)).child(div().min_w(0).truncate().child(provider === "claude" ? "Claude" : PROVIDERS[provider])),
-          !hidden.has(provider), (_e, cx) => this.toggleProvider(provider, cx)).flex_1().min_w(0))))))
+          h_flex().items_center().gap(4).child(div().child(visible.includes(provider) ? "✓" : "○")).child(providerIcon(provider, 14)).child(div().min_w(0).truncate().child(provider === "claude" ? "Claude" : PROVIDERS[provider])),
+          visible.includes(provider), (_e, cx) => this.toggleProvider(provider, cx)).flex_1().min_w(0))))))
       .child(v_flex().id("quota-cards").when(this.p.statusbar, el => el.flex_initial()).when(!this.p.statusbar, el => el.flex_1()).min_h(0).overflow_y_scrollbar().p(8).gap(9).pr(16).children(available.map(card))
         .when(!available.length, el => el.child(div().p(10).text_color(t.muted).child(!visible.length ? "All agents are hidden. Open Agents to show account quota." : loading ? "Reading account quota…" : "No account quota to show."))))
       .child(div().px(10).py(7).text_size(TYPE.xs).text_color(t.dim).flex_none().child(window()?.platform === "macos" ? this.p.statusbar ? "Local accounts · Refreshes every 5 min" : "Local accounts · Refreshes every 5 min while Status is shown" : "Account quota currently requires macOS"));

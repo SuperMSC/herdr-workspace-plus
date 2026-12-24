@@ -9,6 +9,7 @@
     { "title": "Pending prompts", "command": "sessions-plus.prompts", "words": "queue drafts", "group": "Agent Workspace" },
     { "title": "Project commands", "command": "sessions-plus.commands", "words": "run scripts", "group": "Agent Workspace" },
     { "title": "Project presets", "command": "sessions-plus.presets", "words": "workspace", "group": "Agent Workspace" },
+    { "title": "CLI statistics settings", "command": "sessions-plus.stats-settings", "words": "quota usage limits status bar claude codex antigravity", "group": "Agent Workspace" },
     { "title": "Usage stats", "command": "sessions-plus.usage-stats", "words": "tokens cost quota", "group": "Agent Workspace" },
     { "title": "Git overview", "command": "sessions-plus.git-overview", "words": "repositories changes unpushed stash", "group": "Agent Workspace" },
     { "title": "Docker", "command": "sessions-plus.docker", "words": "compose containers logs", "group": "Agent Workspace" },

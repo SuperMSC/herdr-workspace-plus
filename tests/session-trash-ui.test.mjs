@@ -661,6 +661,7 @@ test("Sessions keeps its 32pt header above the context and search", async () => 
 test("the sidebar footer keeps settings and machine selection without a border", () => {
   const calls = [], overlays = [];
   const Footer = viewClass("sidebar-footer", {
+    StatsSettings: { open: () => calls.push("stats-settings") },
     theme: () => ({}), run: name => calls.push(name), updates: () => ({ app: { ready: true } }),
     layout: () => ({ id: "sidebar", size: { px: 260 } }), spaces: () => [{ active: true, machine: "remote" }],
     openOverlay: options => overlays.push(options), div: element, svg: element, h_flex: element,
@@ -672,8 +673,9 @@ test("the sidebar footer keeps settings and machine selection without a border",
   assert.equal(tree.attributes.border_t, undefined);
   assert.match(text(tree), /remote/);
   find(tree, "sheet-settings").events["on_click:"]();
+  find(tree, "sheet-stats-settings").events["on_click:"]();
   find(tree, "sheet-machines").events["on_click:"]();
-  assert.deepEqual(calls, ["app.settings"]);
+  assert.deepEqual(calls, ["app.settings", "stats-settings"]);
   assert.equal(overlays[0].props.menu, "machines");
 });
 test("Hide names covers the machine in the sidebar footer, its tooltip and accessibility label", () => {

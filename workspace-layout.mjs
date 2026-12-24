@@ -97,6 +97,16 @@ export function isSheetLayout(source) {
 
 export const SHEET_FOOTER_HEIGHT = 32;
 
+// Remove only the five switches that earlier builds put in Herdr's Look page.
+export function removeStatsOptions(layout) {
+  const options = layout.options;
+  if (!options || !nodes(layout).some(({ node }) => node.content?.mod === "sessions-plus" && node.content.props?.role === "footer")) return false;
+  const keys = ["status_stats", "usage_stats", "stats_claude", "stats_codex", "stats_agy"];
+  if (!keys.every(key => options[key]?.kind === "switch")) return false;
+  for (const key of keys) delete options[key];
+  return true;
+}
+
 /**
  * Line the header rule of the sidebar's lists up with the panel's, which has 1 px of padding above it.
  * Our separate lists need the same padding. Herdr's own lists bring that pixel along, and the unified
@@ -170,6 +180,7 @@ export function useSheetWorkspace(source) {
     if (bottom >= 0) work.node.children[bottom] = block;
     else work.node.children.push(block);
   }
+  removeStatsOptions(layout);
   return { layout, changed: JSON.stringify(layout) !== before, integrated: true };
 }
 

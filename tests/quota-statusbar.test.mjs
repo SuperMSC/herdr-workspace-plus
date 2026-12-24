@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PROVIDERS } from "../mods/sessions-plus/model.js";
+import { statusProviders, usageProviders } from "../mods/sessions-plus/usage-model.js";
 import { claudeWindows, codexWindows, agyWindows, durationLabel, percentage, resetLabel, quotaWarning, quotaPace, paceLabel } from "../mods/sessions-plus/quota-model.js";
 
 function element() {
@@ -30,11 +31,15 @@ const find = (tree, id) => nodes(tree).find(node => node.attributes.id === id);
 const text = tree => typeof tree === "string" ? tree : (tree?.childNodes ?? []).map(text).join(" ");
 const row = (label, used, resetAt = 1800003600000) => ({ label, used, remaining: 100 - used, resetAt, minutes: label.endsWith("7d") ? 10080 : 300 });
 
-function fixture(state = {}, chrome = "#111214") {
+function fixture(state = {}, chrome = "#111214", options = {}) {
   let now = 1800000000000, notifications = 0;
   const calls = [], tasks = [], timers = [], timeouts = [];
-  const cx = { notify() { notifications++; }, spawn(task) { tasks.push(task(cx)); }, timer: { every(ms, task) { timers.push({ ms, task }); }, after(ms, task) { timeouts.push({ at: now + ms, task }); } } };
+  const cx = { notify() { notifications++; }, spawn(task) { tasks.push(task(cx)); }, timer: {
+    every(ms, task) { const timer = { ms, task }; timers.push(timer); return { cancel() { timers.splice(timers.indexOf(timer), 1); } }; },
+    after(ms, task) { timeouts.push({ at: now + ms, task }); },
+  } };
   const dependencies = {
+    statusProviders, usageProviders, StatsSettings: { values: () => options, open: () => { state.settingsOpened = true; } },
     div: element, svg: element, h_flex: element, v_flex: element,
     Popover: { new: id => element().id(id) },
     theme: () => ({ chrome, dim: "dim", muted: "muted", surface: "surface", selected: "selected", ansi1: "red", ansi3: "yellow", foreground: "white" }),
@@ -47,7 +52,7 @@ function fixture(state = {}, chrome = "#111214") {
   };
   dependencies.Quota = view("quota", dependencies);
   const StatusBar = view("statusbar", dependencies);
-  const bar = new StatusBar(); bar.init({ node: "/fixture/node", stores: { claude: "/fixture/claude" } }, cx);
+  const bar = new StatusBar(); bar.init({ embedded: Object.hasOwn(options, "status_stats"), node: "/fixture/node", stores: { claude: "/fixture/claude" } }, cx);
   return {
     bar, calls, state, timers, cx, render: () => bar.render(cx), notifications: () => notifications,
     click(id) { const control = find(bar.render(cx), id); assert(control, id); control.events.on_click({}, cx); },
@@ -64,6 +69,50 @@ function fixture(state = {}, chrome = "#111214") {
     },
   };
 }
+
+test("the icon panel controls the strip, popover and polling together and restores only selected CLIs", async () => {
+  const options = { status_stats: false, stats_claude: false, stats_codex: true, stats_agy: false, usage_stats: false };
+  const f = fixture({ "sessions-plus.quota-hidden": ["codex"] }, undefined, options);
+  assert.equal(find(f.render(), "quota-statusbar"), undefined);
+  assert.equal(f.timers.length, 0);
+  f.tick(300000); f.bar.quota.refresh(f.cx); assert.equal(f.calls.length, 0);
+  options.status_stats = true;
+  f.render(); f.tick(0); await f.finish();
+  assert.deepEqual(f.calls.map(c => c.provider), ["codex"]);
+  assert(find(f.render(), "quota-status-codex")); assert(find(f.render(), "quota-card-codex"));
+  for (const id of ["quota-agents", "quota-popover-page-stats", "quota-card-claude"]) assert.equal(find(f.render(), id), undefined);
+  f.click("quota-settings"); assert.equal(f.state.settingsOpened, true);
+  options.usage_stats = true;
+  assert(find(f.render(), "quota-popover-page-stats"));
+  options.stats_agy = true; f.render(); f.tick(0); await f.finish();
+  assert.deepEqual(f.calls.map(c => c.provider), ["codex", "agy"]);
+  options.stats_codex = false;
+  assert(find(f.render(), "quota-card-agy")); assert.equal(find(f.render(), "quota-card-codex"), undefined);
+  assert.equal(find(f.render(), "quota-popover-page-stats"), undefined);
+  assert.doesNotMatch(find(f.render(), "quota-status-refresh").attributes.tooltip, /Codex/);
+  f.open(true); options.stats_agy = false;
+  assert.equal(find(f.render(), "quota-status-popover"), undefined);
+  assert.equal(f.timers.length, 0); assert.equal(f.bar.open, false);
+  f.tick(300000); assert.equal(f.calls.length, 2);
+  options.stats_codex = true; f.render(); f.tick(0); await f.finish();
+  assert.deepEqual(f.calls.map(c => c.provider), ["codex", "agy", "codex"]);
+  assert.equal(f.timers.length, 2);
+  options.status_stats = false;
+  assert.equal(find(f.render(), "quota-status-trigger"), undefined);
+  assert.equal(f.timers.length, 0);
+  assert.deepEqual(f.state["sessions-plus.quota-hidden"], ["codex"]);
+});
+
+test("turning off the footer while a quota read is pending never reopens it or starts another read", async () => {
+  const options = { status_stats: true, stats_claude: true, stats_codex: false, stats_agy: false };
+  const f = fixture({}, undefined, options);
+  assert.deepEqual(f.calls.map(c => c.provider), ["claude"]);
+  options.status_stats = false; f.render(); await f.finish();
+  assert.equal(find(f.render(), "quota-statusbar"), undefined);
+  options.status_stats = true; f.render(); f.tick(0);
+  assert.equal(f.calls.length, 1, "re-enabling respects the cooldown");
+  assert(find(f.render(), "quota-card-claude"));
+});
 
 test("status bar shows only available unhidden accounts and keeps an empty Status control accessible", async () => {
   const f = fixture({ "sessions-plus.quota-hidden": ["codex"] });

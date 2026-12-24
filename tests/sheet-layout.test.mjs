@@ -11,6 +11,7 @@ import { all, find, sheetMain } from "./helpers/sheet-main.mjs";
 import { SHEET_TABS } from "./helpers/tab-bar.mjs";
 
 const mods = node => all(node).filter(item => item.content?.mod).map(item => [item.id, item.content.mod, item.content.props?.role ?? item.content.props?.part ?? null]);
+const statsKeys = ["status_stats", "usage_stats", "stats_claude", "stats_codex", "stats_agy"];
 
 test("only Herdr's sheet layout is recognized as one", () => {
   assert.equal(isSheetLayout(sheetMain()), true);
@@ -165,6 +166,7 @@ test("cloning Herdr's sheet main gives the Agent Workspace on the sheet", () => 
 
 test("cloning the sheet main without Sessions keeps Herdr's tabs and the bottom margin", () => {
   const layout = cloneLayout(sheetMain(), { sessions: false });
+  assert.equal(layout.options.status_stats, undefined);
   assert.equal(find(layout, "tabs").content.mod, "sheet-tabs");
   assert(find(layout, "work-bottom"));
   assert.equal(all(layout).some(node => node.content?.mod === "sessions-plus"), false);
@@ -206,6 +208,17 @@ function oldLayout() {
   return { id: "root", type: "column", theme: "ink", agent_workspace_unified_sidebar: sheet.agent_workspace_unified_sidebar,
     children: [{ id: "sidebar", type: "column", children: [{ id: "sidebar-lists", type: "column", children: [find(sheet, "spaces")] }] }] };
 }
+
+test("rebuilding never puts stats back in native Settings", t => {
+  const f = rebuildFixture(t, oldLayout());
+  writeFileSync(join(f.home, "shared.json"), JSON.stringify({ "sessions-plus.quota-hidden": ["claude", "agy"] }));
+  f.rebuild();
+  const layout = f.read();
+  for (const key of statsKeys) assert.equal(layout.options[key], undefined);
+  writeFileSync(join(f.home, "shared.json"), "{}");
+  assert.equal(f.rebuild().layoutUpdated, false);
+  assert.deepEqual(f.read(), layout);
+});
 
 test("--rebuild-layout gives an old layout the glass look, keeps its choices and theme, and backs it up out of the layout list", t => {
   const f = rebuildFixture(t, oldLayout()), result = f.rebuild();

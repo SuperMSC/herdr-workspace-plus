@@ -1,6 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme, run, updates, layout, spaces, openOverlay } from "herdr";
+import StatsSettings from "./stats-settings.js";
 import { TYPE } from "./type-scale.js";
 import { hn } from "./names.js";
 
@@ -29,7 +30,11 @@ export default class SidebarFooter {
         .when(collapsed, el => el.w(22)).child(icon(machine ? "server" : "monitor", 15))
         .when(!collapsed, el => el.min_w(0).h(28).px(8).gap(9).text_size(TYPE.md).text_color(t.muted)
           .child(div().min_w(0).truncate().child(label)).child(icon("chevron-down", 13))))
-      .child(button("settings", "Settings", () => run("app.settings")).relative().w(collapsed ? 22 : 26).flex_none()
-        .child(icon("settings", 15)).when(Boolean(pending), el => el.child(div().absolute().top(3).right(3).size(5).rounded_full().bg(t.accent))));
+      .child(h_flex().flex_none().items_center().gap(2)
+        .when(!collapsed, el => el.child(
+          button("stats-settings", "CLI statistics settings", () => StatsSettings.open()).w(26)
+            .child(svg("mods/sessions-plus/stats-settings.svg").size(16))))
+        .child(button("settings", "Settings", () => run("app.settings")).relative().w(collapsed ? 22 : 26).flex_none()
+          .child(icon("settings", 15)).when(Boolean(pending), el => el.child(div().absolute().top(3).right(3).size(5).rounded_full().bg(t.accent)))));
   }
 }

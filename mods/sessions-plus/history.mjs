@@ -182,6 +182,7 @@ export function scan(options = {}) {
   const stores = { ...defaults, ...options.stores }, warnings = new Set(), rows = [], tools = {};
   let limited = false;
   for (const [provider, reader] of Object.entries({ claude, codex, agy })) {
+    if (Array.isArray(options.providers) && !options.providers.includes(provider)) continue;
     const store = resolve(stores[provider]);
     const state = { warnings, visited: 0, limited: false };
     tools[provider] = executable(provider, home);

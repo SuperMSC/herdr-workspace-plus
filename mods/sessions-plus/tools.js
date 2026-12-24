@@ -49,7 +49,7 @@ export default class WorkspaceTools {
       ["launcher", "Quick launcher", "Find agents, projects and saved commands."],
       ["docker", "Docker", "Local Compose projects, resources, mounts and logs."],
       ["git-overview", "Git overview", "Pending changes, unpushed commits, stash and conflicts across repositories."],
-      ["usage-stats", "Usage stats", "Claude Code and Codex tokens and estimated cost for the last 7 days and the last 30 days."],
+      ["usage-stats", "Usage stats", "Tokens and estimated cost for selected CLIs over the last 7 or 30 days. Enable in CLI statistics settings."],
       ["deliverables", "Deliverables", "Files and links to read, review and archive."],
       ["screen-picker", "Screen picker", "Pick paths and links from the captured terminal.", !this.p.target],
       ["presets", "Project presets", "Review and launch a saved workspace."],

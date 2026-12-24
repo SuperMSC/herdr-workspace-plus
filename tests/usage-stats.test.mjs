@@ -149,7 +149,7 @@ test("ranges, daily buckets and projects; only Claude Code and Codex are reporte
   assert.deepEqual([formatUsd(0), formatUsd(0.004), formatUsd(12.345), formatUsd(1968.5), formatCount(1234567)], ["$0", "<$0.01", "$12.35", "$1,969", "1,234,567"]);
 });
 
-test("the reader resumes appended logs from its private cache and ignores a partial last line", () => {
+test("the reader resumes appended logs from its private cache and ignores a partial last line", async () => {
   const root = mkdtempSync(join(tmpdir(), "usage-stats-test-"));
   try {
     const claudeStore = join(root, "claude"), codexStore = join(root, "codex"), appHome = join(root, "herdr");
@@ -177,6 +177,23 @@ test("the reader resumes appended logs from its private cache and ignores a part
     const cache = join(appHome, "data", "usage-stats", "cache-v1.json");
     assert.equal(statSync(cache).mode & 0o777, 0o600); assert.equal(statSync(join(appHome, "data", "usage-stats")).mode & 0o777, 0o700);
     assert.doesNotMatch(readFileSync(cache, "utf8"), /Stats work|Indexed title|base_instructions/);
+    let queries = 0;
+    const claudeOnly = await collectUsageWithAccount({ ...options, providers: ["claude"] }, { accountUsage: () => { queries++; } });
+    assert.equal(queries, 0);
+    for (const range of ["7d", "30d"]) {
+      const view = claudeOnly.ranges[range];
+      assert.equal(view.cost, first.ranges[range].providers.claude.cost);
+      assert.equal(view.providers.codex.requests, 0);
+      assert(view.sessions.every(s => s.provider === "claude"));
+      assert(view.projects.every(p => !p.providers.codex));
+    }
+    assert(claudeOnly.days.every(day => !day.providers.codex));
+    assert(JSON.parse(readFileSync(cache, "utf8")).files[rollout], "keep the hidden CLI's cache offset");
+    const codexOnly = collectUsage({ ...options, providers: ["codex"] });
+    assert.equal(codexOnly.ranges["7d"].providers.claude.requests, 0);
+    assert.equal(codexOnly.ranges["7d"].sessions[0].title, "Indexed title");
+    const neither = await collectUsageWithAccount({ ...options, providers: ["agy"] }, { accountUsage: () => { queries++; } });
+    assert.equal(queries, 0); assert.deepEqual(neither.ranges["7d"].sessions, []);
 
     const partial = `{"timestamp":"${at(22)}","type":"token_usage_record","payload":{"response_id":"resp_3",`;
     appendFileSync(rollout, line(usageRecord("resp_2", "t1", { input_tokens: 2000, cached_input_tokens: 1000, output_tokens: 20 })) + partial);
@@ -242,7 +259,7 @@ function uiFixture(data = sample()) {
   const calls = [], overlays = [], tasks = [], state = {};
   const cx = { notify() {}, stop_propagation() {}, focus_handle: () => ({ focus() {} }), timer: { every() {}, after() {} }, spawn(task) { tasks.push(task(cx)); } };
   globalThis.window = { viewport_size: () => ({ width: 1200, height: 900 }) };
-  const deps = { ...usageModel, div: element, svg: element, h_flex: element, v_flex: element, Popover: { new: id => element().id(id) },
+  const deps = { ...usageModel, StatsSettings: { values: () => ({ status_stats: true, usage_stats: true, stats_claude: true, stats_codex: true }) }, div: element, svg: element, h_flex: element, v_flex: element, Popover: { new: id => element().id(id) },
     theme: () => ({ surface: "surface", selected: "selected", foreground: "white", muted: "muted", dim: "dim", accent: "accent", ansi3: "yellow", border: "border", raised: "raised", hover: "hover" }),
     window: () => ({ platform: "macos" }), appHome: () => "/fixture/herdr", settings: () => ({ zoom: 1 }),
     shared: key => state[key], setShared: (key, value) => { state[key] = value; }, USAGE_RANGE_KEY: "sessions-plus.usage-range",
@@ -257,7 +274,7 @@ function statsBar(f) {
   deps.UsageStats = view("usage-stats", deps);
   deps.Quota = class { init() { this.data = {}; this.pending = new Set(); this.started = {}; } visibleProviders() { return []; } refresh() {} render() { return element().id("quota-body"); } };
   Object.assign(deps, { durationLabel: () => "", percentage: () => "", resetLabel: () => "", quotaWarning: () => "", quotaPace: () => null, paceLabel: () => "" });
-  const StatusBar = view("statusbar", deps), bar = new StatusBar(); bar.init({ node: "/fixture/node", stores: { claude: "/c" } }, f.cx);
+  const StatusBar = view("statusbar", deps), bar = new StatusBar(); bar.init({ embedded: true, node: "/fixture/node", stores: { claude: "/c" } }, f.cx);
   return bar;
 }
 
@@ -315,6 +332,111 @@ test("Stats reserves space only while waiting for the first result and fits a zo
   assert.equal(find(other.render(failed.cx), "quota-status-popover").slots.content.attributes.min_h, undefined);
 });
 
+function settingsFixture() {
+  const f = uiFixture(), name = "Agent-Workspace";
+  f.state.layout = name;
+  const Panel = view("stats-settings", f.deps), panel = new Panel();
+  f.deps.StatsSettings = Panel;
+  panel.init({ overlay: "settings" }, f.cx);
+  const render = () => panel.render(f.cx);
+  return { ...f, panel, values: Panel.values, render, open: () => Panel.open(),
+    async click(id) { find(render(), id).events.on_click({}, f.cx); await f.settle(); } };
+}
+
+test("the icon panel and footer use only shared preferences for the active layout", async () => {
+  const f = settingsFixture();
+  f.open(); assert.equal(f.overlays[0].props.role, "stats-settings");
+  const tree = f.render();
+  for (const id of ["claude", "codex", "agy"]) {
+    const tile = find(tree, "stats-setting-stats_" + id);
+    assert(find(tile, "icon-" + id)); assert.match(tile.attributes.accessibility_label, /off$/);
+  }
+  assert.match(text(tree), /0 of 3 selected/);
+  assert.deepEqual(f.state, { layout: "Agent-Workspace" });
+  const bar = statsBar(f);
+  assert.equal(find(bar.render(f.cx), "quota-statusbar"), undefined);
+  await f.click("stats-setting-status_stats");
+  assert.deepEqual(usageModel.statusProviders(f.values()), []);
+  assert.match(text(f.render()), /Select a CLI/);
+  await f.click("stats-setting-stats_agy");
+  await f.click("stats-setting-usage_stats");
+  assert.deepEqual(usageModel.usageProviders(f.values()), []);
+  assert.match(text(f.render()), /Select Claude Code or Codex/);
+  await f.click("stats-setting-stats_codex");
+  assert.deepEqual(usageModel.statusProviders(f.values()), ["codex", "agy"]);
+  assert(find(bar.render(f.cx), "quota-popover-page-stats"));
+  assert.deepEqual(view("stats-settings", f.deps).values(), f.values(), "reopening restores choices");
+  assert.deepEqual(usageModel.usageProviders(f.values()), ["codex"]);
+  assert.match(text(f.render()), /2 of 3 selected/);
+  assert.match(find(f.render(), "stats-setting-stats_codex").attributes.accessibility_label, /on$/);
+  await f.click("stats-reset");
+  assert.deepEqual(f.values(), { status_stats: false, usage_stats: false, stats_claude: false, stats_codex: false, stats_agy: false });
+  assert.equal(find(bar.render(f.cx), "quota-statusbar"), undefined);
+  assert.equal(find(f.render(), "stats-native-settings"), undefined);
+  assert.deepEqual(f.state, { layout: "Agent-Workspace", "sessions-plus.stats.v1:Agent-Workspace": {} });
+});
+
+test("the icon panel ignores unknown keys, malformed preferences and writes after a layout change", async () => {
+  const f = settingsFixture();
+  f.panel.save("motion", f.cx);
+  assert.deepEqual(f.state, { layout: "Agent-Workspace" });
+  f.state["sessions-plus.stats.v1:Agent-Workspace"] = { status_stats: "on", usage_stats: 1, stats_agy: true };
+  assert.deepEqual(usageModel.statusProviders(f.values()), []);
+  assert.deepEqual(usageModel.usageProviders(f.values()), []);
+  f.state.layout = "other";
+  f.panel.save("stats_codex", f.cx);
+  assert.equal(f.state["sessions-plus.stats.v1:other"], undefined);
+  assert.equal(f.values().stats_agy, false);
+  f.state.layout = "Agent-Workspace";
+  assert.equal(f.values().stats_agy, true);
+  assert.equal(f.values().stats_codex, false);
+});
+
+test("usage is opt-in for the popover and the full dialog, including queued reads and live changes", async () => {
+  const options = { status_stats: true, usage_stats: false };
+  const f = uiFixture();
+  f.deps.StatsSettings.values = () => options;
+  const bar = statsBar(f);
+  assert.equal(find(bar.render(f.cx), "quota-popover-pages"), undefined);
+  bar.showPage("stats", f.cx);
+  assert.equal(bar.page, "quota"); assert.equal(f.calls.length, 0);
+  const Stats = view("usage-stats", f.deps), dialog = new Stats();
+  dialog.init({}, f.cx);
+  assert(find(dialog.render(f.cx), "usage-settings"));
+  dialog.load(f.cx, true); assert.equal(f.calls.length, 0);
+  options.usage_stats = true; options.stats_claude = true; options.stats_codex = false;
+  assert(find(bar.render(f.cx), "quota-popover-page-stats"));
+  bar.showPage("stats", f.cx); await f.settle();
+  assert.deepEqual(JSON.parse(f.calls[0].args[1]).providers, ["claude"]);
+  assert(find(bar.render(f.cx), "usage-card-claude")); assert.equal(find(bar.render(f.cx), "usage-card-codex"), undefined);
+  options.usage_stats = false;
+  const tree = bar.render(f.cx);
+  assert(find(tree, "quota-body")); assert.equal(bar.stats, null);
+  assert.equal(find(tree, "usage-stats-compact"), undefined);
+  options.usage_stats = true; options.stats_claude = false;
+  assert.equal(find(bar.render(f.cx), "quota-popover-page-stats"), undefined);
+  options.stats_codex = true;
+  const queue = [], cx = { ...f.cx, spawn: fn => queue.push(fn) };
+  bar.showPage("stats", cx);
+  options.usage_stats = false; bar.render(cx);
+  await queue[0](cx);
+  assert.equal(f.calls.length, 1);
+});
+
+test("a disabled or replaced dialog read cannot repopulate usage from a previous selection", async () => {
+  const options = { status_stats: true, usage_stats: true, stats_claude: false, stats_codex: true }, f = uiFixture();
+  f.deps.StatsSettings.values = () => options;
+  let finish;
+  f.deps.exec = () => new Promise(resolve => { finish = resolve; });
+  const Stats = view("usage-stats", f.deps), stats = new Stats();
+  stats.init({}, f.cx);
+  options.usage_stats = false;
+  assert(find(stats.render(f.cx), "usage-settings"));
+  finish({ code: 0, stdout: JSON.stringify(sample()) }); await f.settle();
+  assert.equal(stats.data, null); assert.equal(stats.loading, false);
+  assert.equal(find(stats.render(f.cx), "usage-card-codex"), undefined);
+});
+
 test("the quota popover gains a Stats page that reads usage once and opens the full dialog", async () => {
   const f = uiFixture(), bar = statsBar(f);
   let tree = bar.render(f.cx);
@@ -322,7 +444,7 @@ test("the quota popover gains a Stats page that reads usage once and opens the f
   find(tree, "quota-popover-page-stats").events.on_click({}, f.cx); await f.settle();
   assert.equal(f.calls.length, 1);
   assert.equal(f.calls[0].args[0], "/fixture/herdr/mods/sessions-plus/usage-stats.mjs");
-  assert.deepEqual(JSON.parse(f.calls[0].args[1]), { stores: { claude: "/c" }, appHome: "/fixture/herdr" });
+  assert.deepEqual(JSON.parse(f.calls[0].args[1]), { stores: { claude: "/c" }, appHome: "/fixture/herdr", providers: ["claude", "codex"] });
   tree = bar.render(f.cx);
   assert(find(tree, "usage-stats-compact")); assert.equal(find(tree, "quota-body"), undefined);
   assert.match(text(find(tree, "usage-card-claude")), /Claude Code/);

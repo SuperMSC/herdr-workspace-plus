@@ -227,7 +227,8 @@ function commanded(options = {}) {
 test("every command palette entry is answered by the footer", async () => {
   const manifest = JSON.parse(readFileSync(new URL("../mods/sessions-plus/mod.json", import.meta.url), "utf8"));
   assert.equal(new Set(manifest.palette.map(item => item.command)).size, manifest.palette.length);
-  const f = commanded({ props: { node: "/bin/node" }, extra: { namesToggle: () => f.calls.push(["names"]) } });
+  const f = commanded({ props: { node: "/bin/node" }, extra: { namesToggle: () => f.calls.push(["names"]),
+    StatsSettings: { open: () => f.calls.push(["overlay", { props: { role: "stats-settings" } }]) } } });
   for (const { title, command, group } of manifest.palette) {
     assert(title && group); assert.match(command, /^sessions-plus\.[a-z-]+$/);
     const before = f.calls.length; await f.send(command.slice("sessions-plus.".length));
@@ -235,7 +236,7 @@ test("every command palette entry is answered by the footer", async () => {
   }
   const roles = Object.fromEntries(f.calls.filter(([kind]) => kind === "overlay").map(([, spec]) => [spec.props.role, spec.props]));
   assert.deepEqual(roles.notes, { role: "notes", context: { root: "/repo", on: null }, node: "/bin/node", stores: undefined });
-  for (const role of ["live-agents", "recap", "prompt-queue", "commands", "presets", "usage-stats", "git-overview", "docker"]) assert(roles[role], role);
+  for (const role of ["live-agents", "recap", "prompt-queue", "commands", "presets", "stats-settings", "usage-stats", "git-overview", "docker"]) assert(roles[role], role);
 });
 
 test("the switch command opens the switcher on the previous agent, then moves it, and a stale one is replaced", async () => {

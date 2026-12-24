@@ -9,6 +9,16 @@ export const TOKEN_PROVIDERS = ["claude", "codex"];
 export const RANGES = { "7d": "Last 7 days", "30d": "Last 30 days" };
 export const PLAN_PRICE_KEY = "sessions-plus.plan-price.v1";
 export const CHART_DAYS = 30;
+
+export function statusProviders(options) {
+  return options.status_stats ? Object.keys(PROVIDERS).filter(id => options[`stats_${id}`] === true) : [];
+}
+
+// The standalone Usage stats dialog is available independently of the footer.
+export function usageProviders(options) {
+  return options.usage_stats === true ? TOKEN_PROVIDERS.filter(id => options[`stats_${id}`] === true) : [];
+}
+
 const TURN_MODELS = 64;
 const num = value => Number.isFinite(value) && value > 0 ? value : 0;
 const time = value => { const ms = typeof value === "number" ? value : Date.parse(value); return Number.isFinite(ms) ? ms : null; };

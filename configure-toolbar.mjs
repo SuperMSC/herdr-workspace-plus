@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { installedLayoutName } from "./layout-name.mjs";
-import { WORKSPACE_TABS } from "./workspace-layout.mjs";
+import { removeStatsOptions, WORKSPACE_TABS } from "./workspace-layout.mjs";
 import { glassLayout, glassTabs, hasRoundedTabs, isGlass, PICTURE, UnsupportedTabs } from "./workspace-look.mjs";
 
 const CARD_MODS = ["files-plus", "sessions-plus", "project-spaces"];
@@ -128,7 +128,7 @@ function modsAreGlass(home) {
     existsSync(footer) && !readFileSync(footer, "utf8").includes("this.p.sheet");
 }
 
-/** Give the installed layout the glass look. Returns its path, whether it has the look and changed, and the plain version's backup. */
+/** Give the installed layout the glass look and retire the native statistics switches. */
 export function configureToolbar(home, notes = []) {
   const layouts = join(home, "layouts"), path = join(layouts, installedLayoutName(layouts) + ".json");
   if (!info(path)?.isFile()) throw new Error(`Expected a regular personal layout file: ${path}`);
@@ -136,8 +136,9 @@ export function configureToolbar(home, notes = []) {
   let next = null, backup = null;
   if (modsAreGlass(home)) next = withGlass(home, layout, notes);
   else notes.push("The installed mods are older than this look. Run node update.mjs first.");
+  const statsChanged = next && removeStatsOptions(next);
   const changed = next !== null && JSON.stringify(next) !== JSON.stringify(layout);
-  if (changed && !isGlass(layout)) {
+  if (changed && (!isGlass(layout) || statsChanged)) {
     // A hidden folder: Herdr lists every layouts/*.json as a layout, but not files in dot folders.
     backup = join(layouts, ".agent-workspace-backups", `${basename(path, ".json")}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
     mkdirSync(dirname(backup), { recursive: true });

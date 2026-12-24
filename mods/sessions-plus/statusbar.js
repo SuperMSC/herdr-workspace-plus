@@ -7,6 +7,8 @@ import { providerIcon } from "./icons.js";
 import { durationLabel, percentage, resetLabel, quotaWarning, quotaPace, paceLabel } from "./quota-model.js";
 import Quota from "./quota.js";
 import UsageStats from "./usage-stats.js";
+import StatsSettings from "./stats-settings.js";
+import { statusProviders, usageProviders } from "./usage-model.js";
 
 // The popover may grow to the window height less a margin, so every quota window shows without scrolling
 // when the window is tall enough; without a viewport reading it falls back to 760px.
@@ -17,12 +19,46 @@ export default class StatusBar {
   init(p, cx) {
     this.p = p; this.open = false; this.page = "quota"; this.embedded = Boolean(p.embedded);
     this.quota = new Quota();
-    this.quota.init({ ...p, statusbar: true }, cx);
-    if (!checking()) cx.timer.every(300000, cx => this.quota.refresh(cx, true));
-    if (!checking()) cx.timer.every(30000, cx => cx.notify());
+    // Standalone status bars on legacy layouts still have their own Agents picker.
+    const selected = this.embedded ? () => statusProviders(StatsSettings.values()) : null;
+    this.selected = selected?.();
+    this.quota.init({ ...p, statusbar: true, statusProviders: selected }, cx);
+    this.poll(cx);
+  }
+
+  poll(cx) {
+    if (checking() || this.selected?.length === 0 || this.timers) return;
+    this.timers = [cx.timer.every(300000, cx => this.quota.refresh(cx, true)), cx.timer.every(30000, cx => cx.notify())];
+  }
+
+  close() {
+    for (const task of this.timers ?? []) task?.cancel();
+    this.timers = null;
+    this.stats?.close(); this.stats = null;
+    this.page = "quota"; this.open = false;
+  }
+
+  // Herdr keeps the instance when a statistics preference changes. Do not notify from render.
+  syncOptions(options, cx) {
+    const previous = this.selected;
+    this.selected = this.embedded ? statusProviders(options) : null;
+    if (this.selected?.length === 0) {
+      if (previous?.length !== 0) this.close();
+      return;
+    }
+    const added = this.selected?.filter(id => !previous?.includes(id)) ?? [];
+    if (added.length && !checking()) cx.timer.after(0, cx => {
+      this.poll(cx);
+      for (const id of added) this.quota.refresh(cx, false, id);
+    });
+    if (this.stats && this.stats.providers.join() !== usageProviders(options).join()) {
+      this.stats.close(); this.stats = null; this.page = "quota";
+    }
   }
 
   showPage(page, cx) {
+    const options = StatsSettings.values();
+    if ((this.embedded && !statusProviders(options).length) || (page === "stats" && !usageProviders(options).length)) return;
     this.page = page;
     if (page === "stats") {
       if (!this.stats) { this.stats = new UsageStats(); this.stats.init({ compact: true, node: this.p.node, stores: this.p.stores, onOpenDetails: cx => { this.open = false; cx?.notify(); } }, cx); }
@@ -95,7 +131,11 @@ export default class StatusBar {
       .when(item.extra > 0, el => el.child(div().text_color(t.dim).child(`+${item.extra}`)));
   }
 
-  render() {
+  render(cx) {
+    const options = StatsSettings.values();
+    this.syncOptions(options, cx);
+    if (this.selected?.length === 0) return div();
+    const hasStats = usageProviders(options).length > 0;
     const t = theme(), mode = shared("sessions-plus.quota-mode") === "used" ? "used" : "remaining";
     const [r, g, b] = (t.chrome?.match(/[\da-f]{2}/gi) ?? []).map(hex => parseInt(hex, 16));
     const orange = 0.299 * r + 0.587 * g + 0.114 * b > 128 ? "#a34800" : "#ffa34d";
@@ -159,11 +199,11 @@ export default class StatusBar {
         }))
         // Reserve that same height until Stats can lay out its own cards.
         .when(this.page === "stats" && this.stats?.loading && !this.stats.data, el => el.min_h(Math.min(this.quotaHeight ?? STATS_FALLBACK_H, available)))
-        .child(h_flex().id("quota-popover-pages").flex_none().px(8).pt(7).gap(3)
+        .when(hasStats, el => el.child(h_flex().id("quota-popover-pages").flex_none().px(8).pt(7).gap(3)
           .children([["quota", "Quota", "Account quota windows"], ["stats", "Stats", "Usage for the last 7 days and the last 30 days"]].map(([page, label, hint]) => div().id(`quota-popover-page-${page}`).px(9).py(4).rounded(5)
             .bg(this.page === page ? t.selected : t.surface).text_color(this.page === page ? t.foreground : t.muted).cursor_pointer().hover(el => el.bg(t.hover)).tooltip(hint)
-            .on_click((_event, cx) => this.showPage(page, cx)).child(label))))
-        .child(v_flex().flex_initial().min_h(0).child(this.page === "stats" && this.stats ? this.stats.render() : this.quota.render())));
+            .on_click((_event, cx) => this.showPage(page, cx)).child(label)))))
+        .child(v_flex().flex_initial().min_h(0).child(this.page === "stats" && this.stats ? this.stats.render(cx) : this.quota.render())));
     return h_flex().id("quota-statusbar").on_size_change(size("width")).size_full().min_w(0).px(6).gap(4).items_center().bg(t.chrome).when(!this.embedded, el => el.border_t(1).border_color(t.border)).text_size(TYPE.sm).line_height("16px")
       .child(div().id("quota-status-mode").on_size_change(size("modeWidth")).h(24).line_height("16px").px(4).flex_none().flex().items_center().rounded(5).text_color(t.dim)
         .cursor_pointer().hover(el => el.bg(t.hover)).tooltip("Click to switch between remaining and used quota")

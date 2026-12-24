@@ -1,0 +1,81 @@
+import { div, svg } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { checking, closeOverlay, openOverlay, setShared, settings, shared, theme } from "herdr";
+import { PROVIDERS } from "./model.js";
+import { providerIcon } from "./icons.js";
+import { dialogScroll } from "./dialog-scroll.js";
+import { TYPE } from "./type-scale.js";
+
+const keys = ["status_stats", "usage_stats", ...Object.keys(PROVIDERS).map(id => `stats_${id}`)];
+const storageKey = layout => `sessions-plus.stats.v1:${layout}`;
+
+export default class StatsSettings {
+  static open() {
+    const size = globalThis.window?.viewport_size?.() ?? { width: 900, height: 700 };
+    const zoom = Number(settings().zoom) || 1;
+    openOverlay({ mod: "sessions-plus", kind: "dialog", props: { role: "stats-settings" },
+      width: Math.min(542, size.width / zoom * .94), height: Math.min(370, size.height / zoom * .92) });
+  }
+
+  init(p, cx) {
+    this.p = p; this.layout = shared("layout");
+    this.handle = cx.focus_handle(); this.handle.focus();
+  }
+
+  static values() {
+    const saved = shared(storageKey(shared("layout")));
+    return Object.fromEntries(keys.map(key => [key, saved?.[key] === true]));
+  }
+
+  save(key, cx) {
+    if (checking() || !this.layout || this.layout !== shared("layout") || (key !== null && !keys.includes(key))) return;
+    const active = StatsSettings.values();
+    if (key !== null) active[key] = !active[key];
+    setShared(storageKey(this.layout), key === null ? {} : active);
+    cx.notify();
+  }
+
+  render() {
+    const t = theme(), active = StatsSettings.values(), providers = Object.keys(PROVIDERS);
+    const enabled = providers.filter(id => active[`stats_${id}`]);
+    const ready = Boolean(this.layout) && this.layout === shared("layout");
+    const edit = (el, key, label) => el.id(`stats-setting-${key}`).accessibility_label(`${label}, ${active[key] ? "on" : "off"}`)
+      .when(ready, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click((_event, cx) => this.save(key, cx)));
+    const row = (key, label, hint) => edit(h_flex().flex_none().items_center().gap(12).px(10).py(10).rounded(8), key, label)
+      .child(v_flex().flex_1().min_w(0).gap(3).child(div().font_medium().child(label))
+        .child(div().text_size(TYPE.sm).text_color(t.muted).child(hint)))
+      .child(h_flex().w(34).h(20).flex_none().p(2).rounded(10).items_center().bg(active[key] ? t.accent : t.border)
+        .when(active[key], el => el.justify_end()).child(div().size(16).rounded(8).bg(active[key] ? t.accent_foreground : t.muted)));
+    const tile = id => {
+      const key = `stats_${id}`, on = active[key], label = PROVIDERS[id];
+      return edit(v_flex().flex_1().min_w(114).gap(5).p(10).rounded(9).border_1()
+        .border_color(on ? t.accent : t.border).bg(on ? t.selected : t.raised), key, label)
+        .child(h_flex().items_center().justify_between().mb(3).child(providerIcon(id, 23))
+          .child(div().size(16).rounded(8).border_1().border_color(on ? t.accent : t.muted).flex().items_center().justify_center()
+            .when(on, el => el.bg(t.accent).text_color(t.accent_foreground).child(svg("mods/workspace-chrome/check.svg").size(12)))))
+        .child(div().font_medium().truncate().child(label))
+        .child(div().text_size(TYPE.sm).text_color(t.muted).child(id === "agy" ? "Quota only" : "Quota and usage"));
+    };
+    const note = !ready ? "The layout changed. Reopen CLI statistics."
+      : active.usage_stats && !enabled.some(id => id !== "agy") ? "Select Claude Code or Codex for usage."
+      : active.status_stats && !enabled.length ? "Select a CLI to show its quota." : "Changes save automatically for this layout.";
+    return v_flex().id("stats-settings").size_full().min_h(0).p(14).gap(10).bg(t.surface).text_size(TYPE.md).text_color(t.foreground)
+      .track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } })
+      .child(h_flex().flex_none().items_center().px(4).gap(9)
+        .child(svg("mods/sessions-plus/stats-settings.svg").size(17).text_color(t.accent))
+        .child(div().flex_1().text_size(TYPE.lg).font_semibold().child("CLI statistics"))
+        .child(div().id("stats-reset").px(9).py(4).rounded(6).border_1().border_color(t.border).text_size(TYPE.sm).text_color(t.muted)
+          .tooltip("Turn off all five switches").child("Reset all")
+          .when(!ready || !keys.some(k => active[k]), el => el.disabled(true).opacity(.55))
+          .when(ready && keys.some(k => active[k]), el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click((_e, cx) => this.save(null, cx)))))
+      .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("stats-settings-options").flex_1().min_h(0).gap(10)
+        .child(v_flex().flex_none().p(2).rounded(10).border_1().border_color(t.border).bg(t.raised)
+          .child(row("status_stats", "Status bar stats", "Show quota and reset times in the status bar."))
+          .child(div().mx(10).h(1).bg(t.border))
+          .child(row("usage_stats", "Usage stats", "Show token counts and estimated cost for 7 or 30 days.")))
+        .child(h_flex().flex_none().items_center().px(4).pt(4).text_color(t.muted).text_size(TYPE.sm)
+          .child(div().flex_1().font_semibold().child("CLIs")).child(div().child(`${enabled.length} of ${providers.length} selected`)))
+        .child(h_flex().flex_none().flex_wrap().gap(8).children(providers.map(tile)))))
+      .child(div().flex_none().px(4).text_size(TYPE.sm).text_color(t.muted).child(note));
+  }
+}
