@@ -213,3 +213,36 @@ test("the footer follows the inset the layout gives both footers and draws no ru
   assert.equal(fixture().render().attributes.pt, 0);
   for (const id of ["fixture-statusbar", "fixture-resources", "workspace-launcher-button", "workspace-commands"]) assert(find(inset, id), id);
 });
+
+function commanded(options = {}) {
+  const tasks = [], queue = [], waiting = []; let ticks = [];
+  const f = fixture({ ...options, extra: { nextCommand: () => queue.length ? Promise.resolve(queue.shift()) : new Promise(done => waiting.push(done)), closeOverlay: id => f.calls.push(["close", id]), projectContext: () => ({ cwd: "/repo", on: null, space: "s" }),
+    focused: () => ({ cwd: "/repo" }), panes: () => [], requestClose() {}, ...options.extra } });
+  f.footer.close?.(); f.footer.disposed = false;
+  f.footer.init(options.props ?? {}, { notify() {}, spawn: task => tasks.push(task), timer: { every: (_ms, tick) => ticks.push(tick) } });
+  void tasks.at(-1)({ notify() {} });
+  return { ...f, async send(command) { waiting.length ? waiting.shift()(command) : queue.push(command); await new Promise(resolve => setImmediate(resolve)); } };
+}
+
+test("every command palette entry is answered by the footer", async () => {
+  const manifest = JSON.parse(readFileSync(new URL("../mods/sessions-plus/mod.json", import.meta.url), "utf8"));
+  assert.equal(new Set(manifest.palette.map(item => item.command)).size, manifest.palette.length);
+  const f = commanded({ props: { node: "/bin/node" }, extra: { namesToggle: () => f.calls.push(["names"]) } });
+  for (const { title, command, group } of manifest.palette) {
+    assert(title && group); assert.match(command, /^sessions-plus\.[a-z-]+$/);
+    const before = f.calls.length; await f.send(command.slice("sessions-plus.".length));
+    assert.equal(f.calls.length, before + 1, command);
+  }
+  const roles = Object.fromEntries(f.calls.filter(([kind]) => kind === "overlay").map(([, spec]) => [spec.props.role, spec.props]));
+  assert.deepEqual(roles.notes, { role: "notes", context: { root: "/repo", on: null }, node: "/bin/node", stores: undefined });
+  for (const role of ["live-agents", "recap", "prompt-queue", "commands", "presets", "usage-stats", "git-overview", "docker"]) assert(roles[role], role);
+});
+
+test("the switch command opens the switcher on the previous agent, then moves it, and a stale one is replaced", async () => {
+  const f = commanded({ agents: [{ focused: true }, {}, {}] }), overlays = () => f.calls.filter(([kind]) => kind === "overlay").map(([, spec]) => spec.props), key = "sessions-plus.switcher.v1";
+  await f.send("switch-agent"); assert.equal(overlays().length, 1); assert.equal(overlays()[0].role, "switcher"); assert.equal(overlays()[0].owner, f.state.values[key].owner);
+  assert.equal(f.state.values[key].index, 1); await f.send("switch-agent"); assert.equal(f.state.values[key].index, 2); await f.send("switch-agent-back"); assert.equal(f.state.values[key].index, 1);
+  assert.equal(overlays().length, 1);
+  f.state.values[key] = { ...f.state.values[key], owner: "an earlier run" }; await f.send("switch-agent-back"); assert.equal(overlays().length, 2); assert.equal(f.state.values[key].index, 2);
+  const alone = commanded({ agents: [{ focused: true }] }); await alone.send("switch-agent"); assert.deepEqual(alone.calls, []);
+});

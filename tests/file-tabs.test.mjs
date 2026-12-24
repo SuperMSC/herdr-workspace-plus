@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { validRelative } from "../mods/files-plus/library-model.js";
+import { fileIconPath } from "../mods/files-plus/icon-model.js";
 
 function fixture({ deferred = false, remote = false } = {}) {
   const spaceId = remote ? "server/s" : "s", machine = remote ? "server" : null;
@@ -15,7 +16,7 @@ function fixture({ deferred = false, remote = false } = {}) {
     return name;
   };
   const deps = { machines: () => state.machines, spaces: () => state.spaces, panes: () => state.panes, focused: () => state.focus,
-    shared: key => values[key], setShared: (key, value) => { values[key] = value; writes++; }, validRelative,
+    shared: key => values[key], setShared: (key, value) => { values[key] = value; writes++; }, validRelative, fileIconPath,
     Date: { now: () => now }, run(name, args) { commands.push({ name, args }); if (failure) throw failure;
       if (name === "tab.new") { if (deferred) pending.push(args); else create(args); }
       if (name === "tab.select") { const pane = state.panes.find(p => p.tab === args.id), space = state.spaces.find(s => s.tabs.some(t => t.id === args.id)); activate(args.id, pane.pane, space.id); }
@@ -23,9 +24,9 @@ function fixture({ deferred = false, remote = false } = {}) {
       return null;
     } };
   const source = readFileSync(new URL("../mods/files-plus/file-tabs.js", import.meta.url), "utf8").replace(/^import .*;\n/gm, "").replaceAll("export ", "");
-  const api = new Function(...Object.keys(deps), source + "\nreturn {openFileTab,projectContext,FILE_TABS_KEY};")(...Object.values(deps));
+  const api = new Function(...Object.keys(deps), source + "\nreturn {openFileTab,iconTabs,settleFileTab,projectContext,FILE_TABS_KEY};")(...Object.values(deps));
   const companionSource = readFileSync(new URL("../mods/sessions-plus/project-context.js", import.meta.url), "utf8").replace(/^import .*;\n/gm, "").replaceAll("export ", "");
-  const { validRelative: _unused, ...companionDeps } = deps;
+  const { validRelative: _unused, fileIconPath: _icon, ...companionDeps } = deps;
   const companion = new Function(...Object.keys(companionDeps), companionSource + "\nreturn projectContext;")(...Object.values(companionDeps));
   const originalContext = api.projectContext;
   api.projectContext = () => { const expected = originalContext(); assert.deepEqual(companion(), expected, "Sessions and Files must agree without cross-mod imports"); return expected; };
@@ -146,5 +147,32 @@ test("reuse focuses the recorded preview pane when its tab also contains a termi
 test("empty app state resolves safely without publishing or creating a tab", () => {
   const f = fixture(); f.state.spaces = []; f.state.panes = []; f.state.focus = null;
   assert.deepEqual(f.projectContext(), { cwd: undefined, on: null, space: undefined });
-  assert.equal(f.writes(), 0); assert.equal(f.open(), null); assert.equal(f.commands.length, 0);
+  assert.equal(f.writes(), 0); assert.equal(f.open(), false); assert.equal(f.commands.length, 0);
+});
+
+test("a tab opened without a timer is registered by its own preview, with its icon and the line asked for", () => {
+  const f = fixture({ deferred: true });
+  assert.equal(f.openFileTab({ root: "/actual", path: "src/file.py", space: "s", line: 12, column: 3 }), null);
+  const request = f.data().pending.s;
+  assert.deepEqual(request.goto, { line: 12, column: 3, at: 10000 }); assert.equal(f.timers.length, 0);
+  assert.equal(f.commands[0].args.props.goto, undefined, "props survive a restart, so the line is not in them");
+  f.create(f.pending[0]);
+  f.settleFileTab("another-preview", f.cx); assert.deepEqual(f.data().tabs, {});
+  f.settleFileTab(request.previewId, f.cx);
+  const row = f.data().tabs["file-1"];
+  assert.deepEqual(row.goto, { line: 12, column: 3, at: 10000 }); assert.equal(row.icon, "mods/files-plus/icons/types/python.svg");
+  assert.deepEqual(f.data().pending, {});
+  // An open tab is reused and only gets the new line.
+  f.advance(50);
+  assert.equal(f.openFileTab({ root: "/actual", path: "src/file.py", space: "s", line: 40 }), "file-1");
+  assert.deepEqual(f.data().tabs["file-1"].goto, { line: 40, column: null, at: 10050 });
+  assert.equal(f.commands.filter(item => item.name === "tab.new").length, 1);
+});
+
+test("tabs from an earlier version get their icon together, once, and a missing space is told apart from a waiting tab", () => {
+  const f = fixture(); f.open("a.py"); f.open("b.json");
+  const value = f.data(); value.tabs = Object.fromEntries(Object.entries(value.tabs).map(([id, { icon: _icon, ...row }]) => [id, row]));
+  const writes = f.writes(); f.iconTabs(); f.iconTabs(); assert.equal(f.writes(), writes + 1);
+  assert.deepEqual(Object.values(f.data().tabs).map(row => row.icon), ["mods/files-plus/icons/types/python.svg", "mods/files-plus/icons/types/brackets-yellow.svg"]);
+  f.state.spaces = []; assert.equal(f.openFileTab({ root: "/actual", path: "c.py" }), false);
 });

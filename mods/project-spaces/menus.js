@@ -6,6 +6,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, closeOverlay, openOverlay, theme, shared, setShared, spaces } from "herdr";
 import { RECENT_LIMIT_KEY, recentLimit, STATE_KEY, DENSITY_KEY, DENSITIES, ICONS_KEY, ICONS_REFRESH_KEY, projectDensity, MODES, SORTS, PALETTE, normalizeState, assignSpace, setGroupColor, stepGroup, ungroup, foldAll } from "./model.js";
+import { PICKER_WIDTH, PICKER_HEIGHT } from "./icon-picker.js";
 import { beginMenuTooltip, endMenuTooltip } from "./menu-tooltip.js";
 import { DIRECTORY_PINS_KEY, normalizeDirectoryPins, setDirectoryPin } from "./directory-pins.js";
 import { hn } from "./names.js";
@@ -39,6 +40,10 @@ export function openPrompt(props) {
   openOverlay({ mod: MOD, kind: "dialog", width: 400, height: 214, props: { role: "prompt", ...props } });
 }
 
+function iconItem(key, name) {
+  return { label: "Project icon…", icon: "folder", act: () => openOverlay({ mod: MOD, kind: "dialog", width: PICKER_WIDTH, height: PICKER_HEIGHT, props: { role: "icon-picker", key, name } }) };
+}
+
 /** Open a menu role at the pointer, sized to its rows. */
 export function openMenu(role, props, rows, tooltipScope = null) {
   const tooltipToken = tooltipScope ? beginMenuTooltip(tooltipScope) : null;
@@ -64,6 +69,7 @@ function spaceItems(p) {
     items.push({ label: "Project notes", icon: "file-text", act: () => openOverlay({ mod: "sessions-plus", kind: "dialog", width: 800, height: 680, props: { role: "notes", project: { root: folder, on: s.machine ?? null }, initial: "project" } }) });
     items.push({ label: "Project commands", icon: "terminal", act: () => openOverlay({ mod: "sessions-plus", kind: "dialog", width: 820, height: 680, props: { role: "commands", context: { root: folder, on: s.machine ?? null } } }) });
   }
+  if (p.solo) items.push(iconItem(p.key, p.groups?.find(g => g.key === p.key)?.name ?? s.name));
   if (p.git) {
     items.push({ label: "New worktree", icon: "git-branch", act: () => openOverlay({ mod: "worktree", kind: "dialog", width: 440, height: 260, props: { space: s.id, action: "new" } }) });
     items.push({ label: "Open worktree", icon: "git-branch", act: () => openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: s.id, action: "open" } }) });
@@ -98,6 +104,7 @@ function groupItems(p) {
     items.push({ label: "Project commands", icon: "terminal", act: () => openOverlay({ mod: "sessions-plus", kind: "dialog", width: 820, height: 680, props: { role: "commands", context: { root: g.folder, on: g.machine ?? null } } }) });
   }
   items.push({ label: "Rename project…", icon: "square-pen", act: () => openPrompt({ action: "rename-group", key: g.key, value: g.name, title: "Rename project" }) });
+  items.push(iconItem(g.key, g.name));
   items.push({ swatches: true, key: g.key });
   if (p.sort === "manual") {
     items.push({ separator: true });

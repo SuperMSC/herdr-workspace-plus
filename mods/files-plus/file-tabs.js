@@ -1,6 +1,8 @@
 import { spaces, panes, machines, focused, shared, setShared, run } from "herdr";
 import { validRelative } from "./library-model.js";
+import { fileIconPath } from "./icon-model.js";
 
+// Each row also carries `icon`, which the tab bar and the sidebar draw: they cannot import this mod.
 export const FILE_TABS_KEY = "files-plus.file-tabs.v1";
 const TTL = 3000, RETRIES = 20;
 const snapshot = () => ({ spaces: spaces(), panes: panes(), machines: machines(), focus: focused() });
@@ -22,7 +24,7 @@ function retain(row, state) {
 }
 function clean(value, state) {
   return {
-    tabs: Object.fromEntries(Object.values(value.tabs || {}).filter(row => retain(row, state)).map(row => [row.tab, row])),
+    tabs: Object.fromEntries(Object.values(value.tabs || {}).filter(row => retain(row, state)).map(row => [row.tab, row.icon ? row : { ...row, icon: fileIconPath(row.path) }])),
     pending: Object.fromEntries(Object.entries(value.pending || {}).filter(([space, row]) => pendingLive(row) && row.space === space && state.spaces.some(item => item.id === space))),
   };
 }
@@ -59,11 +61,13 @@ function discover(request, cx, attempt = 0) {
   const added = candidates(current, state);
   if (added.length === 1) {
     const { tab, pane } = added[0];
-    value.tabs[tab] = { tab, pane, space: request.space, root: request.root, path: request.path, on: request.on, previewId: request.previewId, spaceMachine: request.spaceMachine };
+    value.tabs[tab] = { tab, pane, space: request.space, root: request.root, path: request.path, icon: fileIconPath(request.path), on: request.on, previewId: request.previewId, spaceMachine: request.spaceMachine, ...(request.goto ? { goto: request.goto } : {}) };
     delete value.pending[request.space]; save(value); drain(current.queue, cx);
     return tab;
   }
-  if (attempt >= RETRIES || !cx?.timer?.after) {
+  // A link handler has no timer: the new preview registers itself with settleFileTab.
+  if (!cx?.timer?.after) return null;
+  if (attempt >= RETRIES) {
     delete value.pending[request.space]; save(value); drain(current.queue, cx);
     return null;
   }
@@ -72,10 +76,11 @@ function discover(request, cx, attempt = 0) {
 }
 function openIn(spaceId, target, cx) {
   const state = snapshot(), space = state.spaces.find(item => item.id === spaceId);
-  if (!space) return null;
+  if (!space) return false;
   const value = clean(stored(), state);
   const existing = Object.values(value.tabs).find(row => row.space === spaceId && live(row, state) && sameFile(row, target));
   if (existing) {
+    if (target.goto) value.tabs[existing.tab] = { ...existing, goto: target.goto };
     save(value); run("tab.select", { id: existing.tab }); run("pane.focus", { pane: existing.pane });
     return existing.tab;
   }
@@ -98,8 +103,23 @@ function openIn(spaceId, target, cx) {
   return discover(request, cx);
 }
 
-export function openFileTab({ root, path, on = null }, cx) {
+/** Tabs opened by an earlier version have no icon yet; those not shown since then cannot add their own. */
+export function iconTabs() {
+  const value = stored(), rows = Object.values(value.tabs || {});
+  if (rows.some(row => validRelative(row?.path) && !row.icon)) save({ ...value, tabs: Object.fromEntries(rows.map(row => [row.tab, row.icon || !validRelative(row.path) ? row : { ...row, icon: fileIconPath(row.path) }])) });
+}
+
+/** Register the preview that asks, if the request that made it is still waiting. */
+export function settleFileTab(previewId, cx) {
+  const request = Object.values(stored().pending || {}).find(row => row?.previewId === previewId);
+  if (request && pendingLive(request)) discover(request, cx);
+}
+
+/** `space` is where the file was asked for (default: the shown space). A `line` is shown once, in a new or an open tab.
+ *  Returns the tab, null while it is being made, or false when there is no space to open it in. */
+export function openFileTab({ root, path, on = null, space: from = null, line = null, column = null }, cx) {
   if (typeof root !== "string" || !root || /[\x00-\x1f\x7f]/.test(root) || !validRelative(path) || /^[A-Za-z]:[\\/]/.test(path) || (on !== null && typeof on !== "string")) throw new Error("A project folder and relative file path are required.");
-  const state = snapshot(), space = state.spaces.find(item => item.id === state.focus?.space) || state.spaces.find(item => item.active);
-  return openIn(space?.id, { root, path, on }, cx);
+  const state = snapshot(), space = state.spaces.find(item => item.id === (from ?? state.focus?.space)) || state.spaces.find(item => item.active);
+  const goto = Number.isSafeInteger(line) && line > 0 ? { line, column: Number.isSafeInteger(column) && column > 0 ? column : null, at: Date.now() } : null;
+  return openIn(space?.id, { root, path, on, ...(goto ? { goto } : {}) }, cx);
 }

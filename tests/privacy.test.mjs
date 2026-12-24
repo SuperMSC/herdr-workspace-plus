@@ -54,3 +54,15 @@ test("Tools places every feature in a bounded scrolling list without launching a
   assert.equal(overlays.length, 1);
   assert.equal(overlays[0].props.role, "docker");
 });
+
+test("Tools shows and flips the Mac switches, with staying awake off until it is asked for", () => {
+  const values = new Map(), overlays = [];
+  const deps={globalThis:{window:{viewport_size:()=>({width:1200,height:900})}},div:element,h_flex:element,v_flex:element,theme:()=>({}),openOverlay:s=>overlays.push(s),closeOverlay(){},settings:()=>({zoom:1}),privacyToggle(){},shared:key=>values.get(key),setShared:(key,value)=>values.set(key,value),AUTO_TITLES_ENABLED:"titles",AUTO_RESUME_ENABLED:"resume"};
+  const source=readFileSync(new URL("../mods/sessions-plus/tools.js",import.meta.url),"utf8").replace(/^import .*;\n/gm,"").replace("export default class","return class");
+  const Tools=uiFunction(...Object.keys(deps),source)(...Object.values(deps)),view=new Tools();view.init({}, {focus_handle:()=>({focus(){}})});
+  const chip=id=>flat(view.render()).find(node=>typeof node==="object"&&node.attrs.id==="tool-"+id),label=id=>chip(id).childNodes[0];
+  assert.deepEqual(["keep-awake","dock-badge","terminal-links"].map(label),["Keep Mac awake · Off","Dock badge · On","Terminal paths open here · On"]);
+  for(const id of ["keep-awake","dock-badge","terminal-links"])chip(id).events.on_click();
+  assert.deepEqual([...values],[["agent-workspace.keep-awake.v1",true],["agent-workspace.dock-badge.v1",false],["agent-workspace.terminal-links.v1",false]]);
+  assert.deepEqual(["keep-awake","dock-badge","terminal-links"].map(label),["Keep Mac awake · On","Dock badge · Off","Terminal paths open here · Off"]);assert.equal(overlays.length,0);
+});

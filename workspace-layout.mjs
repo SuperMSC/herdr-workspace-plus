@@ -238,7 +238,7 @@ export function useUnifiedSidebar(source, on = true) {
   }
   const children = container.children;
   if (Array.isArray(children) && children.length === 1 && sidebarBlock(children[0], "project-spaces") && children[0].content.props?.unified === true && matches(children[0].id).length === 1) {
-    if (!on) throw new Error("This unified sidebar has no original-block metadata, so a precise separate-sidebar restore is unavailable.");
+    if (!on) throw new Error("This unified sidebar has no original-block metadata, so a precise separate-sidebar restore is unavailable. Herdr drops that record when it saves the layout itself. Run node update.mjs --rebuild-layout --separate-sidebar instead.");
     return result(false, true);
   }
   const pair = sidebarPair(children);

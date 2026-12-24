@@ -25,6 +25,18 @@ https://github.com/lobehub/lobe-icons
 Copyright (c) 2023 LobeHub. MIT License; see mods/sessions-plus/icons/LICENSE.
 Brand names and marks identify the corresponding tools; no endorsement is implied.
 
-The original pictograms in mods/files-plus/icons/ and the background picture and
+The file type icons in mods/files-plus/icons/types/ and the lookup table in
+mods/files-plus/icon-types.js come from Symbols:
+https://github.com/miguelsolorio/vscode-symbols
+MIT License; see mods/files-plus/licenses/vscode-symbols-MIT.txt.
+Marks of languages and tools identify the corresponding file types; no endorsement is implied.
+
+The project icons in mods/project-spaces/icons/project/ come from Lucide:
+https://github.com/lucide-icons/lucide
+ISC License, and MIT License for the icons that derive from Feather; see
+mods/project-spaces/icons/project/LICENSE.
+
+The original folder and action pictograms in mods/files-plus/icons/, the status
+marks in mods/project-spaces/icons/ and mods/agents-plus/icons/, and the background picture and
 thumbnail in mods/files-plus/glass/ are part of Agent Workspace and use this
 repository’s Apache-2.0 license.

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as library from "../mods/files-plus/library-model.js";
 import * as model from "../mods/files-plus/model.js";
+import { fileIconPath } from "../mods/files-plus/icon-model.js";
 
 const FILE_TABS_KEY = "files-plus.file-tabs.v1";
 const source = readFileSync(new URL("../mods/files-plus/file-preview.js", import.meta.url), "utf8")
@@ -22,25 +23,27 @@ function element() {
 }
 const nodes = node => !node || typeof node !== "object" ? [] : [node, ...node.childNodes.flatMap(nodes)];
 const find = (tree, id) => nodes(tree).find(node => node.attrs.id === id);
-function harness({ props = {}, storedPath, tabName = "old.py", registered = true, header = false, theme = {} } = {}) {
+function harness({ props = {}, stored = {}, storedPath, tabName = "old.py", registered = true, header = false, theme = {} } = {}) {
   const p = { root: "/captured", path: "src/old.py", on: null, previewId: "preview-1", ...props };
-  const row = { tab: "file-tab", pane: "file-pane", space: "space-1", root: p.root, path: storedPath || p.path, on: p.on, previewId: p.previewId };
+  const row = { tab: "file-tab", pane: "file-pane", space: "space-1", root: p.root, path: storedPath || p.path, on: p.on, previewId: p.previewId, icon: fileIconPath(storedPath || p.path), ...stored };
   const state = { [FILE_TABS_KEY]: { tabs: registered ? { [row.tab]: row } : {}, pending: { other: "preserve" } }, [model.CHANGE_KEY]: { revision: 1 } };
   let allSpaces = [{ id: "space-1", active: true, folder: "/unrelated", tabs: [{ id: "file-tab", active: true, name: tabName }, { id: "terminal-tab", active: false, name: "Terminal" }] }];
   let allPanes = [{ pane: "file-pane", tab: "file-tab", mod: "files-plus", terminal: null }], rendering = false, notifications = 0, stopped = 0;
-  const opens = [], refreshes = [], closures = [], after = [], every = [], writes = [], commands = [], overlays = [];
+  const opens = [], settled = [], jumps = [], refreshes = [], closures = [], after = [], every = [], writes = [], commands = [], overlays = [];
   const cx = { notify() { assert(!rendering, "render must never notify"); notifications++; }, stop_propagation() { stopped++; },
     timer: { after(ms, callback) { after.push({ ms, callback }); }, every(ms, callback) { every.push({ ms, callback }); } } };
-  const deps = { ...library, ...model, FILE_TABS_KEY, DIRTY_KEY: "files-plus.dirty.v1", headerShown: () => header, div: element, h_flex: element, v_flex: element, fileIcon: element,
+  const deps = { ...library, ...model, FILE_TABS_KEY, settleFileTab: id => settled.push(id), DIRTY_KEY: "files-plus.dirty.v1", headerShown: () => header, div: element, h_flex: element, v_flex: element, fileIcon: element,
     iconButton: (id, _icon, label, callback) => element().id(id).tooltip(label).on_click(callback),
-    Preview: class { constructor(options) { this.options = options; } open(root, path, on) { opens.push({ root, path, on }); } refresh() { refreshes.push(true); } close() { closures.push(true); } render() { return element().id("preview-body"); } },
+    Preview: class { constructor(options) { this.options = options; } open(root, path, on) { opens.push({ root, path, on }); } goTo(line, column) { jumps.push([line, column]); } refresh() { refreshes.push(true); } close() { closures.push(true); } render() { return element().id("preview-body"); } },
     theme: () => theme, settings: () => ({ zoom: 1 }), window: () => ({ platform: "macos" }),
     spaces: () => allSpaces, panes: () => allPanes, shared: key => state[key],
     setShared(key, value) { assert(!rendering, "render must never write shared state"); state[key] = value; writes.push(key); },
     run(...args) { assert(!rendering, "render must never run commands"); commands.push(args); }, openOverlay: spec => overlays.push(spec) };
   const FilePreview = uiFunction(...Object.keys(deps), source)(...Object.values(deps)), view = new FilePreview();
   view.init(p, cx);
-  return { view, cx, p, row, state, opens, refreshes, closures, after, every, writes, commands, overlays,
+  // The preview registers itself once, right after it opens.
+  after.splice(0).forEach(item => item.callback(cx)); notifications = 0;
+  return { view, cx, p, row, state, settled, jumps, opens, refreshes, closures, after, every, writes, commands, overlays,
     notifications: () => notifications, stopped: () => stopped,
     setSpaces(value) { allSpaces = value; }, setPanes(value) { allPanes = value; },
     change(action, target = {}, extra = {}) { state[model.CHANGE_KEY] = { revision: (state[model.CHANGE_KEY]?.revision || 0) + 1, action, ...extra, target: { ...model.targetFor(p.root, p.path, false, p.on, "macos"), ...target } }; },
@@ -172,4 +175,16 @@ test("Markdown navigation preserves custom tab names and rejects a foreign or cl
   f.view.close();
   f.view.preview.options.onNavigate({ root: "/captured", path: "ignored.md", on: null });
   assert.equal(f.view.path, "docs/design.md");
+});
+
+test("a requested line is shown once, after render, and not again after a restart", () => {
+  const goto = { line: 12, column: 3, at: Date.now() }, f = harness({ stored: { goto } });
+  assert.deepEqual(f.settled, ["preview-1"]);
+  f.render(); f.render(); assert.deepEqual(f.jumps, []); f.flush();
+  assert.deepEqual(f.jumps, [[12, 3]]);
+  f.render(); f.flush(); assert.equal(f.jumps.length, 1);
+  const state = f.state[FILE_TABS_KEY]; state.tabs["file-tab"] = { ...state.tabs["file-tab"], goto: { line: 40, column: null, at: goto.at + 1 } };
+  f.render(); f.flush(); assert.deepEqual(f.jumps.at(-1), [40, null]);
+  const old = harness({ stored: { goto: { ...goto, at: Date.now() - 60000 } } });
+  old.render(); old.flush(); assert.deepEqual(old.jumps, []);
 });

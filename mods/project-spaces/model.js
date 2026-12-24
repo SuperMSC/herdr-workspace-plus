@@ -5,6 +5,9 @@
 // group, or choosing "Move to project", records a manual assignment that wins over that.
 
 import { clip, tail } from "./text-safe.js";
+import { projectIconId } from "./project-icons-model.js";
+export { PROJECT_ICONS, projectIconId, projectIconFile } from "./project-icons-model.js";
+export { modelName, cacheNote } from "./cache-note.js";
 
 export const STATE_KEY = "project-spaces.v1";
 export const FILTER_KEY = "project-spaces.filter.v1";
@@ -24,6 +27,8 @@ export const STATUS_GROUPS = [
   { id: "working", label: "Working" },
   { id: "idle", label: "Idle" },
 ];
+// The states that ask for a look have a shape of their own, not only a color.
+export const statusIcon = status => status === "blocked" || status === "done" ? `mods/project-spaces/icons/status-${status}.svg` : null;
 export const PALETTE = ["ansi1", "ansi2", "ansi3", "ansi4", "ansi5", "ansi6"];
 const URGENCY = { blocked: 3, done: 2, working: 1, idle: 0 };
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -40,6 +45,7 @@ export function normalizeState(raw) {
     const entry = {};
     if (text(meta.name)) entry.name = text(meta.name);
     if (text(meta.color, 16)) entry.color = text(meta.color, 16);
+    if (projectIconId(meta.icon)) entry.icon = meta.icon;
     if (meta.custom === true) entry.custom = true;
     if (Object.keys(entry).length) groups[key] = entry;
   }
@@ -164,6 +170,7 @@ export function buildGroups(rows, rawState, { home = "" } = {}) {
     group.folder = native?.auto.folder ?? group.rows[0].auto.folder;
     group.machine = native?.auto.machine ?? group.rows[0].auto.machine;
     group.color = groupColor(state, group.key, group.name);
+    group.icon = meta.icon ?? null;
     group.manual = group.rows.filter(r => r.manual).length;
     finish(group);
   }
@@ -241,6 +248,16 @@ export function setGroupColor(rawState, key, color) {
   const meta = { ...state.groups[key] };
   if (color) meta.color = color;
   else delete meta.color;
+  state.groups[key] = meta;
+  return cleanup(state);
+}
+
+/** The icon chosen by hand; null goes back to the project's own icon or its letter. */
+export function setGroupIcon(rawState, key, icon) {
+  const state = normalizeState(rawState);
+  const meta = { ...state.groups[key] };
+  if (projectIconId(icon)) meta.icon = icon;
+  else delete meta.icon;
   state.groups[key] = meta;
   return cleanup(state);
 }

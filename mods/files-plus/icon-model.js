@@ -1,12 +1,21 @@
-// Original bundled pictograms, shared by Files, Search and Changes.
-const groups = {
-  python: ["py", "pyi", "pyw", "ipynb"], javascript: ["js", "jsx", "mjs", "cjs"], typescript: ["ts", "tsx", "mts", "cts"],
-  json: ["json", "jsonc", "jsonl"], markdown: ["md", "mdx", "rst"], shell: ["sh", "bash", "zsh", "fish", "ps1", "bat", "cmd"],
-  database: ["sql", "db", "sqlite", "sqlite3"], image: ["png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "avif", "heic"],
-  table: ["csv", "tsv", "xlsx", "xls", "parquet"], config: ["yaml", "yml", "toml", "ini", "conf", "cfg", "env", "properties"],
-  web: ["html", "htm", "css", "scss", "sass", "vue", "svelte"], archive: ["zip", "gz", "tgz", "7z", "tar", "rar", "bz2", "xz"],
-  code: ["rs", "go", "java", "c", "h", "cpp", "hpp", "cs", "swift", "kt", "rb", "php"], document: ["pdf", "doc", "docx", "rtf", "txt"],
-};
+// Which icon a path gets, shared by Files, Search, Changes, the preview and its tab.
+// File types come from Symbols (icon-types.js); folders are this pack's own, which have an open variant.
+import { TYPE_NAMES, TYPE_EXTENSIONS } from "./icon-types.js";
+
+const index = (...tables) => new Map(tables.flatMap(table => Object.entries(table)
+  .flatMap(([icon, keys]) => keys.split(" ").map(key => [key, icon]))));
+// Later entries win: files Symbols leaves to VS Code's language detection, or does not know.
+const names = index(TYPE_NAMES, {
+  "docker-pink": "compose.yml compose.yaml docker-compose.yml docker-compose.yaml", gear: "makefile gnumakefile justfile procfile jenkinsfile",
+  markdown: "changelog", readme: "readme", robot: "agents.md gemini.md", shell: ".zshrc .zprofile .zshenv .bashrc .bash_profile .profile",
+});
+const extensions = index(TYPE_EXTENSIONS, {
+  php: "php phtml", vue: "vue", perl: "pl pm", clojure: "clj cljs cljc edn", coffeescript: "coffee", "brackets-sky": "less",
+  gear: "ini conf cfg properties service", "brackets-yellow": "jsonc jsonl json5 ndjson geojson", h: "hpp hh hxx",
+  markdown: "markdown mdown rst", csv: "parquet", patch: "diff", database: "duckdb", compressed: "gz tgz bz2 xz zst",
+  text: "log doc docx rtf",
+});
+
 export function iconName(path, directory = false) {
   const name = String(path).split("/").pop().toLowerCase();
   if (directory) {
@@ -20,9 +29,22 @@ export function iconName(path, directory = false) {
     if (["asset", "assets", "image", "images", "img", "static", "public", "media"].includes(name)) return "folder-assets";
     return "folder";
   }
-  if (/^(dockerfile|makefile|justfile|\.env(?:\.|$)|\.gitignore$|\.gitattributes$|\.editorconfig$)/.test(name)) return "config";
-  if (/^(license|notice|copying)([.-]|$)/.test(name)) return "document";
-  if (/^(readme|changelog)(\.md)?$/.test(name)) return "markdown";
-  const ext = name.split(".").pop();
-  return Object.keys(groups).find(group => groups[group].includes(ext)) || "file";
+  return "types/" + fileType(name);
+}
+
+/** For the tab bar and the sidebar, which cannot import this mod: they get the path of the image. */
+export const fileIconPath = path => `mods/files-plus/icons/${iconName(path)}.svg`;
+
+function fileType(name) {
+  if (names.has(name)) return names.get(name);
+  if (/^\.env\./.test(name)) return "gear";
+  if (/^dockerfile\./.test(name)) return "docker";
+  if (/^(license|licence|notice|copying)([.-]|$)/.test(name)) return "license";
+  // The longest extension first: "app.spec.ts" is a test before it is TypeScript.
+  const parts = name.split(".");
+  for (let at = 1; at < parts.length; at++) {
+    const icon = extensions.get(parts.slice(at).join("."));
+    if (icon) return icon;
+  }
+  return "document";
 }

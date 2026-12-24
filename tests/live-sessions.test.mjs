@@ -48,6 +48,15 @@ test("Claude validates the foreground process start in UTC and prefers pid ident
   assert.equal(f.read().title, "Current name");
 });
 
+test("the prompt cache's lifetime comes from the newest reply that wrote to it", t => {
+  const f = fixture(t), wrote = cache_creation => { const reply = assistant(); reply.message.usage.cache_creation = cache_creation; return reply; };
+  const hour = { ephemeral_1h_input_tokens: 900, ephemeral_5m_input_tokens: 0 }, minutes = { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 900 };
+  put(f.transcript, jsonl(wrote(minutes), wrote(hour), wrote({ ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 0 }), { ...wrote(minutes), isSidechain: true }));
+  assert.equal(f.read().context.cacheMs, 3600000);
+  appendFileSync(f.transcript, jsonl(wrote(minutes)));
+  assert.equal(f.read().context.cacheMs, 300000);
+});
+
 test("derived or untyped PID names yield to the transcript title in priority order", t => {
   const f = fixture(t);
   f.writePid({ name: "agent-workspace-80", nameSource: "derived" });

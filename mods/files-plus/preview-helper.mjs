@@ -3,7 +3,7 @@ import { open, mkdir, readdir, lstat, unlink, writeFile } from 'node:fs/promises
 import { resolve, relative, isAbsolute, join, extname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { TEXT_LIMIT, IMAGE_LIMIT, fileKind, lineExcerpt } from './preview-model.js';
+import { TEXT_LIMIT, LINE_LIMIT, IMAGE_LIMIT, fileKind, lineExcerpt } from './preview-model.js';
 const CACHE_AGE = 24 * 60 * 60 * 1000, CACHE_TOTAL = 64 * 1024 * 1024;
 export async function cleanCache(cache, now = Date.now()) {
   const entries = [];
@@ -52,7 +52,7 @@ export async function previewFile({ root, path, appHome, line }) {
     const kind = fileKind(path), signature = `${info.ino}:${info.size}:${info.mtimeMs}`;
     if (kind === 'unsupported') return { kind, signature, error: 'PDF preview is not included. Open this file in its default app.' };
     if (kind === 'image' && info.size > IMAGE_LIMIT) throw new Error('Image preview is limited to 16 MiB');
-    const bytes = Buffer.alloc(Math.min(info.size, kind === 'image' ? IMAGE_LIMIT : line ? 2 * 1024 * 1024 : TEXT_LIMIT));
+    const bytes = Buffer.alloc(Math.min(info.size, kind === 'image' ? IMAGE_LIMIT : line ? LINE_LIMIT : TEXT_LIMIT));
     const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0), content = bytes.subarray(0, bytesRead);
     if (kind !== 'image') {
       if (content.includes(0)) throw new Error('Binary file · no text preview');

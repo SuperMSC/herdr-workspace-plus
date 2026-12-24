@@ -47,6 +47,17 @@ function records(buffer, { cutStart = false, cutEnd = false } = {}) {
   return lines.map(json).filter(record => record && typeof record === "object");
 }
 
+// How long the prompt cache lives after its last use: the newest reply that wrote to it says 5 minutes or 1 hour.
+function cacheLifetime(values, from, id) {
+  for (let index = from; index >= 0; index--) {
+    const record = values[index], written = record.message?.usage?.cache_creation;
+    if (record.type !== "assistant" || record.isSidechain === true || record.sessionId && record.sessionId !== id) continue;
+    if (written?.ephemeral_1h_input_tokens > 0) return 3600000;
+    if (written?.ephemeral_5m_input_tokens > 0) return 300000;
+  }
+  return null;
+}
+
 function claudeContext(values, id) {
   for (let index = values.length - 1; index >= 0; index--) {
     const record = values[index];
@@ -55,7 +66,9 @@ function claudeContext(values, id) {
     const cached = usage?.cache_read_input_tokens ?? 0, created = usage?.cache_creation_input_tokens ?? 0;
     if (![usage?.input_tokens, cached, created].every(safeCount) || !model || model === "<synthetic>" || !Number.isFinite(asOf)) continue;
     const used = usage.input_tokens + cached + created;
-    if (safeCount(used)) return { used, window: claudeWindow(model), model, asOf };
+    if (!safeCount(used)) continue;
+    const cacheMs = cacheLifetime(values, index, id);
+    return { used, window: claudeWindow(model), model, asOf, ...(cacheMs ? { cacheMs } : {}) };
   }
   return null;
 }

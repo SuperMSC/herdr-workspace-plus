@@ -114,15 +114,17 @@ export function update({
   const notes = [];
   let serialized = null, originalLayout = null, layoutUpdated = false, backup = null;
   // Rebuild from the source layout (e.g. Herdr's new main), keeping the installed choices:
-  // Project Spaces, Agents Plus, the unified sidebar, the theme and your own picture.
+  // Project Spaces, Agents Plus, the unified sidebar, the theme, your own picture and the terminal link handlers,
+  // which Herdr adds only the first time it sees a mod with link rules.
   function rebuilt(current) {
     const mods = new Set();
     (function visit(node) { if (node && typeof node === "object") { if (node.content?.mod) mods.add(node.content.mod); for (const child of node.children ?? []) visit(child); } })(current);
     const unified = unifiedSidebar ?? (hasUnifiedSidebar(current) ? true : undefined);
     if (unified !== undefined && (projects === false || agents === false)) throw new Error("--rebuild-layout keeps both sidebar mods of a unified sidebar. Rerun without --rebuild-layout to use --separate-sidebar with --native-spaces or --native-agents.");
-    const cloned = cloneLayout(JSON.parse(readFileSync(join(layouts, `${layout}.json`), "utf8")), {
+    const source = cloneLayout(JSON.parse(readFileSync(join(layouts, `${layout}.json`), "utf8")), {
       sessions, projects: projects ?? mods.has("project-spaces"), agents: agents ?? mods.has("agents-plus"), unifiedSidebar: unified,
     });
+    const cloned = current.link_handlers === undefined ? source : { ...source, link_handlers: current.link_handlers };
     const themed = current.theme !== undefined && !Object.hasOwn(cloned, "theme") ? { ...cloned, theme: current.theme } : cloned;
     const next = sessions ? withGlass(home, themed, notes) : null;
     if (next) return current.background && (isGlass(current) || current.background.image) ? { ...next, background: current.background } : next;
@@ -221,7 +223,7 @@ function usage() {
     "Preserves existing layouts, shared state, and session-trash recovery records.",
     "Creates the Agent Workspace layout only when absent, using --layout (default: main).",
     "--files-only leaves any existing Sessions mod untouched.",
-    "--rebuild-layout rebuilds the existing layout from --layout (default: main) in the glass look, keeping Project Spaces, Agents Plus, the unified sidebar, the theme and your own picture; the old file goes to layouts/.agent-workspace-backups/.",
+    "--rebuild-layout rebuilds the existing layout from --layout (default: main) in the glass look, keeping Project Spaces, Agents Plus, the unified sidebar, the theme, your own picture and the terminal link handlers; the old file goes to layouts/.agent-workspace-backups/.",
     "--project-spaces installs or updates Project Spaces and uses it for the layout's Spaces sidebar.",
     "--native-spaces switches the layout back to Herdr's Spaces; the Project Spaces mod and its state stay.",
     "--agents-plus installs or updates Agents Plus and uses it for the layout's Agents list.",

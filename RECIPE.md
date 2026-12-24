@@ -12,7 +12,7 @@ Agent Workspace is the package and visible layout name. Files Plus and Sessions 
 
 The blocks are translucent cards with 14px corners over a bundled dark picture; see [Glass look](#glass-look). The Files card has 13px body text and a 32px header with the root name, which switches **Explorer / Recent / Pinned**, and 24px expand, folder, search and menu buttons. Inside a deeper folder a 20px breadcrumb row appears below it. File previews open in center tabs; the sidebar always keeps its navigation list.
 
-Tree rows are 28px high, indented 18px per level. 12px chevrons and original 16px full-color file-type/folder pictograms identify items. Files, Search and Changes share the icon resolver; action icons use 14px monochrome SVGs. Git status letters use the theme's status colors. Folders precede files. The tree scrolls; text previews are read-only and use the configured font with syntax colors.
+Tree rows are 28px high, indented 18px per level. 12px chevrons, 16px full-color file-type icons from Symbols and original folder pictograms identify items. Files, Search and Changes share the icon resolver; action icons use 14px monochrome SVGs. Git status letters use the theme's status colors. Folders precede files. The tree scrolls; text previews are read-only and use the configured font with syntax colors.
 
 Both context menus are 252px wide. They show the item name at the top, 30px action rows, 7px separators between groups, and a footer for keyboard hints or errors. The selected row uses `selected`; Trash uses `ansi1`. Preferred menu height is 52px (22px title, 22px hint footer, and 8px outer padding) plus 30px per action row and 7px per separator. Cap it at 85% of viewport height divided by the current zoom. Keep the name and footer visible and let the action-list region scroll when the preferred height does not fit.
 
@@ -50,7 +50,7 @@ Files / Changes show no agent status and install no global shortcuts. The indepe
 
 ## Built from
 
-- One personal mod directory, `mods/files-plus/`, with `main.js`, `mod.json`, its helper modules, and bundled SVG icons.
+- One personal mod directory, `mods/files-plus/`, with `main.js`, `mod.json`, its helper modules, and bundled SVG icons. `link.js` answers clicks on paths in terminals.
 - `main.js` delegates to browser (default), `role: "changes"`, `role: "menu"`, or `role: "dialog"`. Both panels share the menu role. The dialog role handles file prompts/Trash confirmation and immediate Stage/Unstage progress when `action` is `stage` or `unstage`. Overlays open the same mod with a captured `target` and action.
 - The browser, Changes panel, and icons derive from Herdr's Apache-2.0 Files and Changes mods at commit `816d2057d83f0cbd3705926c0231fb12963ae0fb`.
 - GPUI primitives from `gpui-kit`; flex containers, `EditorState`/`Editor`, and `InputState`/`Input` from `gpui-base`.
@@ -235,6 +235,17 @@ Sidebar study: Orca's project/worktree hierarchy, Better Sidebar's combined spac
 
 Project Spaces: keep density in its own shared key, with Detailed/Compact and truthful local/remote paths. Avoid duplicating the same project path on every nested space; mixed manual groups must not claim one folder. Keep complete groups/rows for ordering and drag assignments, and filter only a separate rendered projection. Search may temporarily unfold matching groups without changing stored folds.
 
+## Gallery 0.27 additions
+
+Built from ideas in the Herdr mod gallery; no code was copied.
+
+- **Terminal paths.** `files-plus` declares a `file` link rule and answers in `link.js`. Take only local paths of regular files the preview can show: `link-helper.mjs` opens the file once without blocking, checks its type, size and first 8 KB, and picks the root (the terminal's folder, else the repository, else the file's folder) so that Files and the link share one tab. Return `"pass"` for everything else, including any failure. Open in the clicked terminal's space. Keep the line in the tab's registry row, not in its props, and show it once within 15 seconds, so that a restart does not jump again. Show the lines around it; **Whole file** keeps the cursor there. While the file is being edited, move only the cursor. A handler has no timer: the new preview registers its own tab.
+- **Agent switcher.** The footer is the only listener. It keeps the order of use in memory and writes `{owner, open, items, index}` under `sessions-plus.switcher.v1`; the dialog draws it and commits when Ctrl or Command is let go, not when another modifier is pressed while the list stays open after a quick tap. Give each switch its own `owner`. Identify agents by address and creation time, skip ended ones, and never focus a replacement. The key binding replaces only Herdr's own `tab.next` / `tab.prev`, both or neither, in this layout's section.
+- **Dock badge and staying awake.** `desk.js` runs from the footer's one-second timer. Call `setBadge` only when the text changes. Staying awake is opt-in and never holds a lasting assertion: start `caffeinate -i -t 90` once a minute while a local agent works, so a crash cannot keep the Mac awake.
+- **Model and cache.** `live.mjs` reads the lifetime from the newest main-chain reply that wrote to the cache; nothing is guessed when no reply says so. `cache-note.js` is identical in three mods. Warn only for agents that are not working, from 50K tokens, in the last 40% of the lifetime and at most 10 minutes before it ends.
+- **Icons.** `node tools/icons/build.mjs --symbols PATH --lucide PATH` writes the type icons, `icon-types.js`, the project icons and both licenses from pinned commits; `--check` only compares. Registry rows carry the icon's path, because the tab bar and the sidebar cannot import `files-plus`; both accept only paths under `mods/files-plus/icons/types/`. A project icon is stored as an ID in `project-spaces.v1` and ignored when it is not bundled.
+- **Status.** Blocked and done have shapes of their own wherever the sidebars show a status. Working and idle keep the spinner and the dot.
+
 ## Unified sidebar
 
 Persist the Recently closed display limit under `project-spaces.recent-limit.v1` (10 by default, 0 hides, maximum 50). The footer tracks confirmed local root sessions in memory and keeps up to 50 closed identities in `sessions-plus.recent-closed.v1`. Revalidate the saved session and current running instances before resuming. Keep restart recovery separate. Never persist hover output. Follow changes of focus without overriding search or filters. Scope the Next command to the unified layout. Reuse Git status and the current PR check snapshot without background GitHub calls.
@@ -243,7 +254,7 @@ The unified option reuses Project Spaces grouping, Git metadata, path display, m
 
 Keep native rows paginated and snapshot processing cached. Detailed permits two title lines plus bounded metadata; Compact keeps a small row. Revalidate captured terminal creation identity and ownership before navigation or pinning. Preserve viewed-done behavior, keyboard agent order and screenshot masking. Do not start, close or stop sessions merely to populate the view.
 
-Layout migration is opt-in via --unified-sidebar / --separate-sidebar and records the exact original owned blocks for reversible restoration. Only the recognized standard sidebar pair may be replaced; preserve unrelated layout nodes, keys and settings. Refuse unknown/conflicting shapes instead of deleting user blocks. Default updates preserve the chosen mode. Switching an installed layout gives the same result as installing it that way: the options that only Herdr's own lists read and the lists' top padding follow the lists.
+Layout migration is opt-in via --unified-sidebar / --separate-sidebar and records the exact original owned blocks for reversible restoration. Herdr drops the record when it saves the layout itself; the refusal must then name `--rebuild-layout --separate-sidebar`. Only the recognized standard sidebar pair may be replaced; preserve unrelated layout nodes, keys and settings. Refuse unknown/conflicting shapes instead of deleting user blocks. Default updates preserve the chosen mode. Switching an installed layout gives the same result as installing it that way: the options that only Herdr's own lists read and the lists' top padding follow the lists.
 
 Keep Files / Changes / Sessions in the original top-right window toolbar. Sidebar mode switches use native popovers, while normal/icon controls stay in local centralized helpers with content-sized labels. Action buttons follow the shipped Spaces/chrome pattern: transparent at rest, with theme hover feedback; never paint the Files panel background over sidebar chrome. Keep selected segment feedback distinct from action buttons. Do not import JavaScript from another mod folder or change application-wide semantic tokens to restyle these controls.
 

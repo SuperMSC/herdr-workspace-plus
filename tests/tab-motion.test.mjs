@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { movingTabs, UnsupportedTabs } from "../workspace-look.mjs";
+import { glassTabs, movingTabs, previewTabs, UnsupportedTabs } from "../workspace-look.mjs";
 import { TAB_BAR } from "./helpers/tab-bar.mjs";
 
 const THEME = { foreground: "#ffffff", muted: "#888888", raised: "#111111", chrome: "#00000000", hover: "#222222", blocked: "#ff0000", done: "#00ff00" };
@@ -24,10 +24,10 @@ const plain = node => node.kids ? [node.calls.map(call => call.map(arg => typeof
 // A window with one bar. `tabs` lists [id, extra fields]; a tab with `icon` shows its program's tile.
 function bar(source = movingTabs(TAB_BAR), look = { motion: true }) {
   const state = { now: 1_000_000, look, agents: [], agentReads: 0, space: "s1", tabs: [], selected: null, timers: [], redraws: 0, front: true };
-  const names = { div: element, svg: element, image: element, h_flex: element, theme: () => THEME, inkOn: () => "#000000", run() {},
+  const names = { div: element, svg: element, image: file => element().file(file), sharedState: () => ({ tabs: state.previews ?? {} }), h_flex: element, theme: () => THEME, inkOn: () => "#000000", run() {},
     Background: { linear_gradient: (...args) => args.join() }, Date: { now: () => state.now }, window: () => ({ platform: "macos", active: state.front }),
     spaces: () => [{ id: state.space, active: true, tabs: state.tabs.map(([id, extra]) => ({ id, status: null, active: id === state.selected, ...extra })) }],
-    panes: () => state.tabs.map(([id, extra]) => ({ tab: id, program: extra?.icon ? { icon: extra.icon, tint: true } : null })),
+    panes: () => state.tabs.map(([id, extra]) => ({ tab: id, pane: "pane-" + id, terminal: extra?.terminal ?? null, program: extra?.icon ? { icon: extra.icon, tint: true } : null })),
     appWindow: () => ({ active: state.front }), lookOptions: () => state.look, liveAgents: () => { state.agentReads++; return state.agents; } };
   const body = source.replace(/^import .*;\n/gm, "").replace("export default class", "return class");
   const view = new (new Function(...Object.keys(names), body)(...Object.values(names)))();
@@ -170,4 +170,23 @@ test("the bar is changed once, and a bar that differs in any of the changed line
     assert.throws(() => movingTabs(TAB_BAR.replace(line, "")), UnsupportedTabs, line);
     assert.throws(() => movingTabs(TAB_BAR.replace(line, () => line + "\n" + line)), UnsupportedTabs, line);
   }
+});
+
+test("a file preview's tab shows its file icon, and a terminal, a program or a changed pane does not", () => {
+  const icon = "mods/files-plus/icons/types/python.svg", f = bar(previewTabs(TAB_BAR), {}), row = (tab, extra = {}) => ({ [tab]: { pane: "pane-" + tab, icon, ...extra } });
+  const shown = () => all(f.draw()).filter(node => last(node, "file") === icon).length;
+  f.show("s1", tabs("a", "b"), "a"); assert.equal(shown(), 0);
+  f.state.previews = { ...row("a"), ...row("b") }; assert.equal(shown(), 2);
+  for (const previews of [row("a", { pane: "another" }), row("a", { icon: "data/private.png" }), row("a", { icon: null })]) { f.state.previews = previews; assert.equal(shown(), 0); }
+  f.state.previews = row("a");
+  f.show("s1", [["a", { terminal: "t1" }]], "a"); assert.equal(shown(), 0);
+  f.show("s1", [["a", { icon: "claude.svg" }]], "a"); assert.equal(shown(), 0);
+});
+
+test("preview icons are added once, and a bar without a place for them still gets the rest", () => {
+  const changed = previewTabs(TAB_BAR); assert.equal(previewTabs(changed), changed);
+  const anchor = TAB_BAR.split("\n").find(line => line.includes(".when(!tile && Boolean(program?.icon), el =>"));
+  const other = TAB_BAR.replace(anchor, anchor.replace("!tile &&", "tile === false &&"));
+  assert.throws(() => previewTabs(other), UnsupportedTabs);
+  const result = glassTabs(other); assert.equal(result.motion, true); assert(!result.code.includes("previewIcon"));
 });

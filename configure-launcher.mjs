@@ -53,6 +53,22 @@ export function hideNamesKeys(source, layoutName, layout, platform = process.pla
   return bindLayoutKey(source, layoutName, shortcut, "sessions-plus.hide-names");
 }
 
+// Ctrl+Tab switches agents instead of tabs, which keep their other stock shortcut. Both directions or neither, and only
+// while Herdr's own binding is untouched.
+export function switcherKeys(source, layoutName, layout) {
+  const section = "layout:" + layoutName, wanted = [["ctrl-tab", "tab.next", "sessions-plus.switch-agent"], ["ctrl-shift-tab", "tab.prev", "sessions-plus.switch-agent-back"]];
+  if (!zenFooter(layout)) return { keys: source, changed: false, unavailable: true };
+  if (wanted.every(([shortcut, , action]) => source[section]?.[shortcut] === action)) return { keys: source, changed: false };
+  for (const [shortcut, native, action] of wanted) {
+    const stock = source.global?.[shortcut], own = source[section]?.[shortcut];
+    if (stock && stock !== native || own && own !== action || source.terminal?.[shortcut] || source["mod:sessions-plus"]?.[shortcut])
+      return { keys: source, changed: false, conflict: shortcut };
+  }
+  const keys = structuredClone(source);
+  keys[section] = { ...keys[section], ...Object.fromEntries(wanted.map(([shortcut, , action]) => [shortcut, action])) };
+  return { keys, changed: true };
+}
+
 // Only shadow the stock close actions in this layout. Never replace terminal or user shortcuts.
 export function workspaceKeys(source, layoutName, layout) {
   const keys = structuredClone(source), section = "layout:" + layoutName;
@@ -92,10 +108,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (attention.conflict) console.log("Preserved existing shortcut " + attention.shortcut);
   const openWith = openWithKeys(attention.keys, name, layout);
   const hideNames = hideNamesKeys(openWith.keys, name, layout);
-  const guard = workspaceKeys(hideNames.keys, name, layout);
+  const switcher = switcherKeys(hideNames.keys, name, layout);
+  const guard = workspaceKeys(switcher.keys, name, layout);
   if (guard.added.length) console.log("Close protection enabled for " + guard.added.join(", "));
   if (guard.skipped.length) console.log("Preserved custom bindings for " + guard.skipped.join(", "));
-  if (launcher.changed || zen.changed || attention.changed || openWith.changed || hideNames.changed || guard.added.length) {
+  if (launcher.changed || zen.changed || attention.changed || openWith.changed || hideNames.changed || switcher.changed || guard.added.length) {
     if (readFileSync(path, "utf8") !== before) throw new Error("Keys changed; retry without overwriting them.");
     writeFileSync(path, JSON.stringify(guard.keys, null, 2) + "\n");
   }
@@ -104,6 +121,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (zen.unavailable) console.log("Zen mode requires a Sessions Plus status footer in this layout.");
   else if (zen.conflict) console.log(`Zen shortcut already used in ${zen.conflict}; enter through Launch and exit with herdr-app do layout.show --id ${ZEN_FOOTER}.`);
   else console.log(`Zen mode${zen.changed ? "" : " already bound"}: ${zen.shortcut}`);
+  if (switcher.conflict) console.log(`Preserved existing shortcut ${switcher.conflict}; the agent switcher has no shortcut.`);
+  else if (!switcher.unavailable) console.log(`Agent switcher${switcher.changed ? "" : " already bound"}: ctrl-tab, ctrl-shift-tab`);
   if (openWith.conflict) console.log(`Open with shortcut already used in ${openWith.conflict}; use the project or Files menu.`);
   else if (!openWith.unavailable) console.log(`Open with${openWith.changed ? "" : " already bound"}: ${openWith.shortcut}`);
   if (hideNames.conflict) console.log(`Hide names shortcut already used in ${hideNames.conflict}; use Sessions → Tools → Hide names.`);

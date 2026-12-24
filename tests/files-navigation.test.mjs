@@ -53,7 +53,7 @@ test("breadcrumbs mark every ancestor as a folder", () => {
 });
 
 test("type and folder icons always resolve to bundled assets, including special names", () => {
-  const cases = [["MAIN.PY", false, "python"], ["a.tsx", false, "typescript"], ["a.jsonl", false, "json"], [".env.local", false, "config"], ["tests", true, "folder-test"], [".git", true, "folder-git"], ["src", true, "folder-code"], ["README", false, "markdown"], ["README.md", false, "markdown"], ["CHANGELOG", false, "markdown"], ["CHANGELOG.md", false, "markdown"], ["README.txt", false, "document"], ["README.js", false, "javascript"], ["LICENSE", false, "document"], ["LICENSE.md", false, "document"], ["License-MIT", false, "document"], ["NOTICE", false, "document"], ["COPYING", false, "document"], ["new.unknown", false, "file"]];
+  const cases = [["MAIN.PY", false, "types/python"], ["a.tsx", false, "types/react-ts"], ["a.jsonl", false, "types/brackets-yellow"], [".env.local", false, "types/gear"], ["tests", true, "folder-test"], [".git", true, "folder-git"], ["src", true, "folder-code"], ["README", false, "types/readme"], ["README.md", false, "types/readme"], ["CHANGELOG", false, "types/markdown"], ["CHANGELOG.md", false, "types/markdown"], ["README.txt", false, "types/text"], ["README.js", false, "types/js"], ["LICENSE", false, "types/license"], ["LICENSE.md", false, "types/license"], ["License-MIT", false, "types/license"], ["NOTICE", false, "types/license"], ["COPYING", false, "types/license"], ["app.spec.ts", false, "types/ts-test"], ["new.unknown", false, "types/document"]];
   for (const [path, dir, expected] of cases) { const name = iconName(path, dir); assert.equal(name, expected); assert(existsSync(new URL(`../mods/files-plus/icons/${name}.svg`, import.meta.url))); }
 });
 
@@ -132,7 +132,7 @@ test("folders carry their strongest Git mark, marks map to theme colors, and fol
   const { iconFile } = uiFunction("div", "svg", "image", "iconName", source + "\nreturn { iconFile };")(element, element, element, iconName);
   assert.equal(iconFile("src", true, true), "mods/files-plus/icons/folder-code-open.svg");
   assert.equal(iconFile("scripts", true), "mods/files-plus/icons/folder-scripts.svg");
-  assert.equal(iconFile("a.py", false, true), "mods/files-plus/icons/python.svg");
+  assert.equal(iconFile("a.py", false, true), "mods/files-plus/icons/types/python.svg");
   for (const name of ["folder", "folder-code", "folder-docs", "folder-test", "folder-git", "folder-config", "folder-scripts", "folder-data", "folder-assets"])
     for (const variant of [name, name + "-open"]) assert(existsSync(new URL(`../mods/files-plus/icons/${variant}.svg`, import.meta.url)), variant);
 });

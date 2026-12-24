@@ -1,1 +1,18 @@
-{"place":"none"}
+{
+  "place": "none",
+  "palette": [
+    { "title": "Quick launcher", "command": "sessions-plus.launcher", "words": "launch agents projects sessions search", "group": "Agent Workspace" },
+    { "title": "Agent inbox", "command": "sessions-plus.inbox", "words": "needs you waiting done errors", "group": "Agent Workspace" },
+    { "title": "Recap of all agents", "command": "sessions-plus.recap", "words": "status output reply", "group": "Agent Workspace" },
+    { "title": "Running agents", "command": "sessions-plus.agents", "words": "list live", "group": "Agent Workspace" },
+    { "title": "Notes", "command": "sessions-plus.notes", "words": "project session global", "group": "Agent Workspace" },
+    { "title": "Pending prompts", "command": "sessions-plus.prompts", "words": "queue drafts", "group": "Agent Workspace" },
+    { "title": "Project commands", "command": "sessions-plus.commands", "words": "run scripts", "group": "Agent Workspace" },
+    { "title": "Project presets", "command": "sessions-plus.presets", "words": "workspace", "group": "Agent Workspace" },
+    { "title": "Usage stats", "command": "sessions-plus.usage-stats", "words": "tokens cost quota", "group": "Agent Workspace" },
+    { "title": "Git overview", "command": "sessions-plus.git-overview", "words": "repositories changes unpushed stash", "group": "Agent Workspace" },
+    { "title": "Docker", "command": "sessions-plus.docker", "words": "compose containers logs", "group": "Agent Workspace" },
+    { "title": "Open with…", "command": "sessions-plus.open-with", "words": "editor finder folder", "group": "Agent Workspace" },
+    { "title": "Hide names on or off", "command": "sessions-plus.hide-names", "words": "privacy alias screenshot", "group": "Agent Workspace" }
+  ]
+}

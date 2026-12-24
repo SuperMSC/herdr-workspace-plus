@@ -72,6 +72,7 @@ export function glassLayout(original) {
 
 const marker = "// Agent Workspace: rounded tabs v3.";
 const motionMarker = "// Agent Workspace: tab motion v1.";
+const iconMarker = "// Agent Workspace: preview icons v1.";
 export const hasRoundedTabs = source => source.includes(marker);
 export class UnsupportedTabs extends Error {}
 
@@ -135,6 +136,27 @@ function programTile(t, program, status, active) {
         .border_1().border_color(on ? t.foreground.slice(0, 7) + "38" : "#00000000")`);
   change('.text_size(12.5).when(on, el => el.bg(t.selected))', '.text_size(12.5).when(on, el => el.bg(t.foreground.slice(0, 7) + "21").font_medium())');
   change('.hover(s => s.bg(t.hover)).on_mouse_down("left", stop)\n        .on_click((_e, cx) => this.choosePanel', '.when(!on, el => el.hover(s => s.bg(t.hover))).on_mouse_down("left", stop)\n        .on_click((_e, cx) => this.choosePanel');
+  return source;
+}
+
+// Show a file preview's own icon, which Files Plus keeps next to the tab it opened. Herdr's bar only knows programs.
+export function previewTabs(original) {
+  if (original.includes(iconMarker)) return original;
+  let source = original;
+  const change = (anchor, replacement) => { source = replaceOnce(source, anchor, replacement); };
+  change(marker + "\n", `${marker}
+${iconMarker}
+import { shared as sharedState } from "herdr";
+function previewIcon(tab, panes) {
+  const row = sharedState("files-plus.file-tabs.v1")?.tabs?.[tab], first = panes.find(pane => pane.tab === tab);
+  return row && !first?.terminal && first?.pane === row.pane && /^mods\\/files-plus\\/icons\\/types\\/[a-z0-9-]+\\.svg$/.test(row.icon) ? row.icon : null;
+}
+`);
+  change("      const tile = !squeeze && Boolean(program?.icon);\n", `      const tile = !squeeze && Boolean(program?.icon);
+      const fileIcon = squeeze || program?.icon ? null : previewIcon(c.id, allPanes);
+`);
+  change("        .when(!tile && Boolean(program?.icon), el =>", `        .when(Boolean(fileIcon), el => el.child(image(fileIcon).size(14).flex_none().opacity(c.active ? 1 : 0.6)))
+        .when(!tile && Boolean(program?.icon), el =>`);
   return source;
 }
 
@@ -203,11 +225,19 @@ export function glassTabs(original) {
   // Herdr fades overflowing tabs to chrome + "00". The glass chrome already has an alpha, so the two extra digits
   // would make an invalid color.
   const solid = roundedTabs(original).replaceAll("`${t.chrome}00`", "`${t.chrome.slice(0, 7)}00`");
-  try {
-    const code = movingTabs(solid);
-    if (code === solid || parses(code)) return { code, motion: true };
-  } catch (error) { if (!(error instanceof UnsupportedTabs)) throw error; }
-  return { code: solid, motion: false };
+  let code = solid;
+  // Each addition is left out on its own when Herdr's bar has no place for it.
+  const add = change => {
+    try {
+      const next = change(code);
+      if (next !== code && !parses(next)) return false;
+      code = next;
+      return true;
+    } catch (error) { if (!(error instanceof UnsupportedTabs)) throw error; return false; }
+  };
+  add(previewTabs);
+  const motion = add(movingTabs);
+  return { code, motion };
 }
 // Without running it: a bar that does not load would leave the layout without tabs.
 const parses = code => spawnSync(process.execPath, ["--input-type=module", "--check", "-"], { input: code }).status === 0;

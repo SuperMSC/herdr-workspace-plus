@@ -13,11 +13,12 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, focused, run, exec, theme, shared, setShared, watchFolder, window, layout, layoutOptions, props, home, appHome, checking } from "herdr";
 import {
-  gitAlerts, PALETTE, STATE_KEY, FILTER_KEY, DENSITY_KEY, ICONS_KEY, ICONS_REFRESH_KEY, SIDEBAR_COLUMNS, projectDensity, groupPath, spacePath, echoesName, filterProjectGroups, projectIconRoot, projectMark, projectInitial, normalizeState, buildGroups, targetOrder, moves, assignSpace, moveGroup, toggleFold, prune, sameState,
+  gitAlerts, statusIcon, projectIconFile, PALETTE, STATE_KEY, FILTER_KEY, DENSITY_KEY, ICONS_KEY, ICONS_REFRESH_KEY, SIDEBAR_COLUMNS, projectDensity, groupPath, spacePath, echoesName, filterProjectGroups, projectIconRoot, projectMark, projectInitial, normalizeState, buildGroups, targetOrder, moves, assignSpace, moveGroup, toggleFold, prune, sameState,
 } from "./model.js";
 import { menuTooltipState, menuTooltipKey, endMenuTooltip } from "./menu-tooltip.js";
 import { Menu, openMenu, menuRows } from "./menus.js";
 import Prompt from "./prompt.js";
+import IconPicker from "./icon-picker.js";
 import UnifiedSidebar from "./unified.js";
 import { rim } from "./glass.js";
 
@@ -50,14 +51,16 @@ const chrome = name => `mods/workspace-chrome/${name}.svg`;
 // Changes made outside Herdr: looked for this often, in repos shown, while the window is in front.
 const FALLBACK = 60000;
 
-const glyph = status => (status === "blocked" || status === "done" ? "●" : "·");
 const tone = (t, status) => t[status] ?? t.unknown;
+// "!" and a check mark where a look is asked for, else a dot of the given size.
+const statusMark = (t, status, dot, size = 11) => statusIcon(status) ? svg(statusIcon(status)).size(size).flex_none().text_color(tone(t, status))
+  : div().size(dot).flex_none().rounded(Math.ceil(dot / 2)).bg(tone(t, status));
 const statusLabel = status => ({ blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" }[status] || "Unknown");
 
 export default class ProjectSpaces extends View {
   init(initial, cx) {
     this.p = props() ?? initial ?? {};
-    const Role = this.p.role === "prompt" ? Prompt : ["space-menu", "group-menu", "view-menu"].includes(this.p.role) ? Menu : null;
+    const Role = this.p.role === "prompt" ? Prompt : this.p.role === "icon-picker" ? IconPicker : ["space-menu", "group-menu", "view-menu"].includes(this.p.role) ? Menu : null;
     if (Role) {
       this.role = new Role();
       this.role.init(this.p, cx);
@@ -147,6 +150,12 @@ export default class ProjectSpaces extends View {
   }
 
   projectIcon(group, size = 18) {
+    // An icon chosen by hand comes first, and stays while the automatic ones are off.
+    if (group?.icon) {
+      const mark = projectMark(theme(), group.name, group.color, Boolean(this.unifiedView));
+      return h_flex().size(size).flex_none().rounded(5).bg(mark.background).items_center().justify_center()
+        .child(svg(projectIconFile(group.icon)).size(size > 16 ? 12 : 11).text_color(mark.foreground));
+    }
     if (!this.projectIcons?.size || shared(ICONS_KEY) === false) return null;
     const root = projectIconRoot(group), icon = this.projectIcons?.get(root);
     return icon ? image("data/project-icons/" + icon).size(size).flex_none() : null;
@@ -413,11 +422,14 @@ export default class ProjectSpaces extends View {
   // ---- menus ----
 
   spaceMenu(row) {
+    const key = this.state().assign[row.w.id] ?? row.auto.key;
     const props = {
       space: { id: row.w.id, name: row.w.name, machine: row.w.machine ?? null, folder: row.place || row.w.folder },
       git: row.g ? (row.g.linked ? "linked" : "main") : null,
       auto: { key: row.auto.key, name: row.auto.name, folder: row.auto.folder },
-      key: this.state().assign[row.w.id] ?? row.auto.key,
+      key,
+      // A project of one space has no header of its own to open the project menu from.
+      ...((this.lastProjects ?? []).some(g => g.key === key && g.rows.length === 1) ? { solo: true } : {}),
       groups: (this.lastProjects ?? []).map(g => ({ key: g.key, name: g.name })),
       ...(this.unifiedView ? { unified: true } : {}),
     };
@@ -498,7 +510,7 @@ export default class ProjectSpaces extends View {
       .child(svg(chrome("plus")).size(12));
     const treeTitle = tree ? h_flex().min_w(0).h(18).gap(5).items_center()
       .child(div().min_w(0).truncate().font_semibold().text_size(TYPE.md).line_height("18px").text_color(t.foreground).child(groupName))
-      .when(group.folded && loud && project, el => el.child(div().size(5).flex_none().rounded(3).bg(tone(t, group.status)).when(!this.tooltipState()?.open, el => el.tooltip("Project activity: " + statusLabel(group.status))))) : null;
+      .when(group.folded && loud && project, el => el.child(div().flex_none().child(statusMark(t, group.status, 5)).id("group-status-" + n).when(!this.tooltipState()?.open, el => el.tooltip("Project activity: " + statusLabel(group.status))))) : null;
     const treeSummary = tree ? h_flex().w_full().min_w(0).gap(4).items_center().justify_end()
       .when(project && hovered && Boolean(group.folder), el => el.child(newSpace()))
       .when(!(project && hovered && group.folder), el => el.child(div().flex_1().min_w(0).truncate().text_size(TYPE.sm).text_color(t.dim).text_right().child(treeCount))) : null;
@@ -519,12 +531,12 @@ export default class ProjectSpaces extends View {
       .child(h_flex().w(tree ? 18 : 11).when(tree, el => el.h(18)).flex_none().items_center().justify_center().child(svg(chrome(group.folded ? "chevron-right" : "chevron-down")).size(11).text_color(t.dim)))
       .when(project, el => el.child(projectIcon ? projectIcon.mr(tree ? 3 : 0) : h_flex().size(18).mr(tree ? 3 : 0).flex_none().rounded(5).bg(mark.background).items_center().justify_center()
         .text_size(TYPE.xs).font_bold().text_color(mark.foreground).child(tree ? projectInitial(groupName) : [...groupName][0]?.toUpperCase() ?? "?")))
-      .when(!project, el => el.child(div().size(8).flex_none().rounded(4).bg(tone(t, group.statusGroup))))
+      .when(!project, el => el.child(statusMark(t, group.statusGroup, 8, 12)))
       .child(v_flex().flex_shrink(1).when(tree, el => el.flex_1()).min_w(0).gap(2).child(tree ? treeTitle : div().truncate().font_medium().text_color(t.foreground).child(groupName))
         .when(Boolean(details), el => el.child(div().truncate().text_size(TYPE.xs).text_color(t.dim).when(tree, el => el.line_height("14px")).child(location.short))))
       .when(Boolean(project && (group.machine || location?.mixedMachines)), el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child(location?.mixedMachines ? "Mixed machines" : `@${hn.machine(group.machine)}`)))
       .when(!tree, el => el.child(div().flex_1()))
-      .when(!tree && group.folded && loud && project, el => el.child(div().flex_none().text_color(tone(t, group.status)).child("●")))
+      .when(!tree && group.folded && loud && project, el => el.child(statusMark(t, group.status, 5)))
       .when(!tree && project && hovered && Boolean(group.folder), el => el.child(div().id(`group-new-${n}`).size(22).flex_none().flex().items_center().justify_center().rounded(5)
         .text_color(t.muted).hover(s => s.bg(t.selected).text_color(t.foreground)).when(!this.tooltipState()?.open, el => el.tooltip("New space in this project"))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -559,7 +571,7 @@ export default class ProjectSpaces extends View {
     const sourceMarker = nested
       ? r.g?.linked
         ? svg(chrome("branch")).size(13).flex_none().text_color(t.dim)
-        : div().size(13).flex_none().flex().items_center().justify_center().when(Boolean(w.status) && w.status !== "idle", el => el.child(div().size(6).rounded(3).bg(tone(t, w.status)).when(!this.tooltipState()?.open, el => el.tooltip("Directory activity: " + statusLabel(w.status)))))
+        : div().size(13).flex_none().flex().items_center().justify_center().when(Boolean(w.status) && w.status !== "idle", el => el.child(div().id("space-status-" + w.id).child(statusMark(t, w.status, 6)).when(!this.tooltipState()?.open, el => el.tooltip("Directory activity: " + statusLabel(w.status)))))
       : projectIcon || h_flex().size(18).flex_none().rounded(5).bg(mark.background).items_center().justify_center()
         .text_size(TYPE.xs).font_bold().text_color(mark.foreground).child(tree ? projectInitial(spaceName) : [...spaceName][0]?.toUpperCase() ?? "?");
     const treeMarker = nested ? svg(chrome(r.g?.linked ? "branch" : "folder")).size(14).text_color(t.muted || t.dim) : sourceMarker;
@@ -592,13 +604,13 @@ export default class ProjectSpaces extends View {
           .when(Boolean(alerts), el => el.child(div().id("space-git-" + w.id).flex_none().text_size(TYPE.xs)
             .text_color(alerts.critical ? t.ansi1 : t.ansi3).when(!this.tooltipState()?.open, el => el.tooltip(alerts.tooltip)).child(alerts.text)))
           .when(Boolean(machineBadge), el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child(machineBadge)))
-          .when(tree && (nested && Boolean(w.status) && w.status !== "idle" || !nested && loud), el => el.child(div().size(5).flex_none().rounded(3).bg(tone(t, w.status)).when(!this.tooltipState()?.open, el => el.tooltip("Directory activity: " + statusLabel(w.status)))))
+          .when(tree && (nested && Boolean(w.status) && w.status !== "idle" || !nested && loud), el => el.child(div().id("space-activity-" + w.id).flex_none().child(statusMark(t, w.status, 5)).when(!this.tooltipState()?.open, el => el.tooltip("Directory activity: " + statusLabel(w.status)))))
           .when(!tree, el => el.child(r.g ? this.gitTail(r.g, r, nested ? group.name : "", t)
             : solo && group.name !== w.name ? h_flex().flex_1().min_w(0).justify_end().text_size(TYPE.sm).text_color(t.dim).child(div().min_w(0).truncate().child(groupName))
             : div().flex_1())))
         .when(!tree && Boolean(details), el => el.child(div().truncate().text_size(TYPE.xs).text_color(t.dim).child(relative)))
         .when(Boolean(treeDetails), el => el.child(treeDetails)))
-      .when(!tree && !nested && loud, el => el.child(div().flex_none().text_color(tone(t, w.status)).child("●")))
+      .when(!tree && !nested && loud, el => el.child(statusMark(t, w.status, 5)))
       .when(tree, el => el.child(this.trailingDock("space-" + w.id, pinControl)))
       .when(!tree && Boolean(pinControl), el => el.child(pinControl));
   }
@@ -610,7 +622,7 @@ export default class ProjectSpaces extends View {
       .hover(s => s.bg(t.hover))
       .on_click(() => run("space.select", { id: w.id }))
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(r.i + 1)))
-      .child(div().text_color(tone(t, w.status)).child(glyph(w.status)));
+      .child(statusIcon(w.status) ? statusMark(t, w.status, 5) : div().text_color(tone(t, w.status)).child("·"));
   }
 
   expandSidebar() {

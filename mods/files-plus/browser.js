@@ -5,7 +5,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
 import { checking, spaces, panes, focused, exec, watchFolder, theme, settings, window, openOverlay, shared, setShared } from "herdr";
 
-import { openFileTab, projectContext } from "./file-tabs.js";
+import { iconTabs, openFileTab, projectContext } from "./file-tabs.js";
 import { fileIcon, iconButton } from "./icons.js";
 import { LIBRARY_KEY, LIBRARY_VIEW_KEY, libraryFor, libraryView, updateLibrary, remapLibrary, breadcrumbs, forgetRecent, pathTree, treeRows } from "./library-model.js";
 
@@ -62,6 +62,7 @@ export default class Browser {
     this.entries = new Map(); this.folders = new Set(); this.pending = new Set(); this.marks = {};
     this.refresh(cx);
     if (!checking()) this.refreshTimer = cx.timer.every(10000, cx => this.refresh(cx));
+    if (!checking()) cx.timer.after(0, () => iconTabs());
   }
 
   watch(root, cx) {

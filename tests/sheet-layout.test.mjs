@@ -229,6 +229,8 @@ test("--rebuild-layout gives an old layout the glass look, keeps its choices and
   f.save({ ...rebuilt, background: picture, theme: "graphite", terminal_opacity: 1 });
   f.rebuild();
   assert.deepEqual(f.read(), { ...rebuilt, background: picture, theme: "graphite" });
+  f.save({ ...rebuilt, link_handlers: ["my-viewer", "files-plus"] }); f.rebuild();
+  assert.deepEqual(f.read().link_handlers, ["my-viewer", "files-plus"], "Herdr adds link mods only the first time");
   f.save({ ...rebuilt, background: "#101014" });
   f.rebuild();
   assert.deepEqual(f.read(), { ...rebuilt, background: "#101014" });
@@ -265,6 +267,15 @@ test("switching the sidebar of an installed layout gives the layout you would ge
   f.rebuild({ rebuildLayout: false, unifiedSidebar: false, projects: false, agents: false });
   assert.deepEqual(find(f.read(), "sidebar-lists").children.map(node => node.content.mod), ["sheet-side", "sheet-side"]);
   assert.deepEqual(Object.keys(f.read().options), ["pane_gaps", "sidebar_button"]);
+});
+
+test("--rebuild-layout --separate-sidebar works after Herdr saved the layout without the sidebar record", t => {
+  const f = rebuildFixture(t, oldLayout()); f.rebuild();
+  const { agent_workspace_unified_sidebar: _record, ...saved } = f.read(); f.save({ ...saved, link_handlers: ["files-plus"] });
+  assert.throws(() => f.rebuild({ rebuildLayout: false, unifiedSidebar: false }), /--rebuild-layout --separate-sidebar/);
+  f.rebuild({ unifiedSidebar: false });
+  assert.deepEqual(find(f.read(), "sidebar-lists").children.map(node => node.content.mod), ["project-spaces", "agents-plus"]);
+  assert.deepEqual(f.read().link_handlers, ["files-plus"]);
 });
 
 test("--rebuild-layout keeps separate sidebar mods, and refuses to drop one of a unified sidebar", t => {

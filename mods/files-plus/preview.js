@@ -7,7 +7,7 @@ import { h_flex, v_flex, Editor, EditorState, TextView } from 'gpui-base';
 import { exec, appHome, readTextFile, writeTextFile, theme, settings, shared, setShared } from 'herdr';
 import { editBlocker, textToSave, isDirty, draftAge, DIRTY_KEY } from './editor-model.js';
 import { loadDraft, keepDraft, dropDraft } from './drafts.js';
-import { fileKind, parseDelimited, jsonRows, lineExcerpt, columnExcerpt, markdownForPreview, TEXT_LIMIT, PREVIEW_FONT_KEY, previewFontSize } from './preview-model.js';
+import { fileKind, parseDelimited, jsonRows, lineExcerpt, lineOffset, columnExcerpt, markdownForPreview, TEXT_LIMIT, PREVIEW_FONT_KEY, previewFontSize } from './preview-model.js';
 import FileFind from './file-find.js';
 import { markdownStructure, markdownBlocks, resolveMarkdownLink, HISTORY_LIMIT } from './markdown-model.js';
 import { diagramLook } from './mermaid-model.js';
@@ -36,6 +36,22 @@ export default class Preview {
     if (!this.find) this.find = new FileFind(cx);
     if (!line) cx.timer.after(0, () => this.find?.handle.focus());
     if (path) this.refresh(cx);
+  }
+  /** Show a line asked for from outside. Edits stay open: the cursor goes there instead. */
+  goTo(line, column, cx) {
+    if (!this.editing) { this.open(this.root, this.path, this.on, cx, line, false, column); return; }
+    const at = lineOffset(this.code.value(), line, column);
+    if (at === null || this.blockEditor) return;
+    this.code.set_selected_range({ start: at, end: at }); this.code.focus();
+  }
+  /** From the lines around a match to the whole file, with the cursor on that line. */
+  wholeFile(cx) {
+    const { line, column, code } = this;
+    this.line = null; this.column = null; cx.notify();
+    cx.timer.after(0, () => {
+      const at = this.code === code && code ? lineOffset(code.value(), line, column) : null;
+      if (at !== null) { code.set_selected_range({ start: at, end: at }); code.focus(); }
+    });
   }
   refresh(cx) {
     if (this.editing) { this.checkDisk(cx); return; }
@@ -357,7 +373,7 @@ export default class Preview {
       const label = `Line ${this.line}` + (this.column ? ` · Column ${this.column}` : '');
       return body.child(h_flex().px(10).gap(8).items_center()
         .child(div().text_size(TYPE.sm).text_color(t.muted).child(label))
-        .child(this.button('whole-file', 'Whole file', false, (_e, cx) => { this.line = null; this.column = null; cx.notify(); }, t)))
+        .child(this.button('whole-file', 'Whole file', false, (_e, cx) => this.wholeFile(cx), t)))
         .when(Boolean(this.column && !point), el => el.child(div().px(10).text_color(t.blocked).child('Column outside this line.')))
         .child(v_flex().id('matched-line-preview').flex_1().min_h(0).overflow_scroll().children(excerpt.rows.map(row => {
           const selected = row.line === this.line;

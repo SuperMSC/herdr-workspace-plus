@@ -5,12 +5,16 @@ import { h_flex, v_flex } from "gpui-base";
 import { checking, theme, shared, setShared, spaces, panes, run, openOverlay, settings, window } from "herdr";
 import Preview from "./preview.js";
 import { fileIcon, iconButton } from "./icons.js";
-import { FILE_TABS_KEY } from "./file-tabs.js";
+import { fileIconPath } from "./icon-model.js";
+import { FILE_TABS_KEY, iconTabs, settleFileTab } from "./file-tabs.js";
 import { headerShown } from "./pane-header.js";
 import { DIRTY_KEY } from "./editor-model.js";
 import { LIBRARY_KEY, libraryFor, updateLibrary, validRelative } from "./library-model.js";
 import { CHANGE_KEY, applyPathChange, targetFor, menuSize } from "./model.js";
 import { cardFill } from "./glass.js";
+
+// A clicked line is shown once, and not again when the tab comes back after a restart.
+const GOTO_TTL = 15000;
 
 export default class FilePreview {
   init(p, cx) {
@@ -19,6 +23,7 @@ export default class FilePreview {
     this.path = this.record()?.path || p.path;
     if (typeof this.root !== "string" || !this.root || !validRelative(this.path)) { this.error = "No valid file selected."; return; }
     this.preview.open(this.root, this.path, this.on, cx);
+    if (!checking()) cx.timer.after(0, cx => { if (!this.disposed) { settleFileTab(p.previewId, cx); iconTabs(); cx.notify(); } });
     if (!checking()) cx.timer.every(10000, cx => {
       const row = this.record(), active = spaces().find(space => space.active);
       if (!this.disposed && row && active?.tabs?.some(tab => tab.id === row.tab && tab.active)) this.preview.refresh(cx);
@@ -29,13 +34,17 @@ export default class FilePreview {
     const row = Object.values(shared(FILE_TABS_KEY)?.tabs || {}).find(row => row.previewId === this.p.previewId && row.root === this.root && (row.on ?? null) === this.on);
     return row && panes().some(pane => pane.pane === row.pane && pane.tab === row.tab && pane.mod === "files-plus" && !pane.terminal) ? row : null;
   }
+  goto() {
+    const target = this.record()?.goto;
+    return target && target.at !== this.gone && Number.isSafeInteger(target.line) && Math.abs(Date.now() - target.at) < GOTO_TTL ? target : null;
+  }
   navigated(target) {
     if (this.disposed || target?.root !== this.root || (target.on ?? null) !== this.on || !validRelative(target.path) || target.path === this.path) return;
     const oldName = this.path?.split("/").pop(), row = this.record();
     this.path = target.path;
     if (row) {
       const state = shared(FILE_TABS_KEY);
-      setShared(FILE_TABS_KEY, { ...state, tabs: { ...state.tabs, [row.tab]: { ...row, path: this.path } } });
+      setShared(FILE_TABS_KEY, { ...state, tabs: { ...state.tabs, [row.tab]: { ...row, path: this.path, icon: fileIconPath(this.path) } } });
       const tab = spaces().flatMap(space => space.tabs).find(tab => tab.id === row.tab);
       if (tab?.name === oldName) run("tab.rename", { id: row.tab, name: this.path.split("/").pop() });
     }
@@ -51,7 +60,7 @@ export default class FilePreview {
       const oldName = this.path.split("/").pop(); this.path = next;
       if (row) {
         const state = shared(FILE_TABS_KEY);
-        setShared(FILE_TABS_KEY, { ...state, tabs: { ...state.tabs, [row.tab]: { ...row, path: next } } });
+        setShared(FILE_TABS_KEY, { ...state, tabs: { ...state.tabs, [row.tab]: { ...row, path: next, icon: fileIconPath(next) } } });
         const tab = spaces().flatMap(space => space.tabs).find(tab => tab.id === row.tab);
         if (tab?.name === oldName) run("tab.rename", { id: row.tab, name: next.split("/").pop() });
       }
@@ -69,6 +78,14 @@ export default class FilePreview {
     if (!this.disposed && !this.syncScheduled && shared(CHANGE_KEY)?.revision !== this.lastChange) {
       this.syncScheduled = true;
       cx.timer.after(0, cx => { this.syncScheduled = false; if (!this.disposed) this.sync(cx); });
+    }
+    if (!this.disposed && !this.goingTo && this.goto()) {
+      this.goingTo = true;
+      cx.timer.after(0, cx => {
+        this.goingTo = false;
+        const target = this.disposed ? null : this.goto();
+        if (target) { this.gone = target.at; this.preview.goTo(target.line, target.column, cx); cx.notify(); }
+      });
     }
     const t = theme(), dialog = Boolean(this.p.overlay), pinned = libraryFor(shared(LIBRARY_KEY), this.root, this.on).pinned.includes(this.path);
     return v_flex().id("file-tab-preview").size_full().min_w(0).min_h(0).overflow_hidden().bg(dialog ? t.background : cardFill(t)).text_color(t.foreground).text_size(TYPE.md)

@@ -1,5 +1,7 @@
 // Pure bounded preview parsing shared by the native view and helper tests.
 export const TEXT_LIMIT = 400000;
+// How far into a file a requested line is looked for.
+export const LINE_LIMIT = 2 * 1024 * 1024;
 export const PREVIEW_FONT_KEY = 'files-plus.preview-font-size.v1';
 export function previewFontSize(value) {
   const size = Number(value);
@@ -69,6 +71,17 @@ export function columnExcerpt(text, column, radius = 24) {
   };
 }
 
+/** Where a 1-based line (and column, counted in characters) starts in the text, or null when it has no such line. */
+export function lineOffset(text, line, column = null) {
+  let start = 0;
+  for (let at = 1; at < line; at++) {
+    const next = text.indexOf('\n', start);
+    if (next < 0) return null;
+    start = next + 1;
+  }
+  const end = text.indexOf('\n', start), row = text.slice(start, end < 0 ? text.length : end);
+  return start + Array.from(row).slice(0, Math.max(0, (column ?? 1) - 1)).join('').length;
+}
 export function lineExcerpt(text, line, radius = 8) {
   const lines = text.split('\n'), selected = Math.max(1, Math.min(lines.length, Number(line) || 1));
   const start = Math.max(0, selected - radius - 1), end = Math.min(lines.length, selected + radius);

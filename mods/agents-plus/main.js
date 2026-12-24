@@ -2,6 +2,7 @@ import { TYPE } from "./type-scale.js";
 import { privacyGuard } from "./privacy.js";
 import { hn } from "./names.js";
 import { clip } from "./text-safe.js";
+import { cacheNote } from "./cache-note.js";
 // Agents Plus: Herdr's Agents sidebar (Apache-2.0) with a choice of where pinned agents go:
 // together at the top (Herdr's way), split by space at the top, or at the top of their own
 // group. Parents take their most urgent sub-agent's place. A viewed done agent stays in Done
@@ -20,9 +21,10 @@ function liveContext(entry, terminal, now) {
   const tokens = n => n >= 1000000 ? `${+(n / 1000000).toFixed(2)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
   const s = Math.max(0, Math.floor((now - entry.asOf) / 1000));
   const ago = s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`;
+  const cache = cacheNote(entry, now);
   const tooltip = [`Context ${tokens(entry.used)}${window ? ` of ${tokens(window)}` : ""} tokens`, entry.model || "Unknown model",
-    Number.isFinite(entry.asOf) ? `as of ${ago}` : "", "window table 2026-11-03"].filter(Boolean).join(" · ");
-  return { label: percent === null ? tokens(entry.used) : `${percent}%`, tooltip, level: percent >= 90 ? "strong" : percent >= 80 ? "warn" : null };
+    Number.isFinite(entry.asOf) ? `as of ${ago}` : "", cache?.tooltip, "window table 2026-11-03"].filter(Boolean).join(" · ");
+  return { label: percent === null ? tokens(entry.used) : `${percent}%`, tooltip, level: percent >= 90 ? "strong" : percent >= 80 ? "warn" : null, cache };
 }
 
 const usageBadge = (id, usage, t) => div().id(id).flex_none().text_size(TYPE.xs)
@@ -246,9 +248,10 @@ export default class Agents extends View {
     if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
     if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(TYPE.xs).line_height("14px").font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
     if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(TYPE.xs).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
-    // Idle: a ring; done: a dot.
+    // Idle: a ring; done: a check mark.
     if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
-    return div().size(7).mx(3).flex_none().rounded(4).bg(a.status === "done" ? color : t.dim + "00");
+    if (a.status === "done") return svg("mods/agents-plus/icons/status-done.svg").size(13).flex_none().text_color(color);
+    return div().size(7).mx(3).flex_none().rounded(4).bg(t.dim + "00");
   }
 
   render(cx) {
@@ -417,6 +420,7 @@ export default class Agents extends View {
           .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
           .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${hn.label(more, a.program?.name)}`))))
         .when(Boolean(machine), el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child(hn.machine(machine))))
+        .when(Boolean(usage?.cache?.warn) && a.status !== "working", el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.ansi3).child(usage.cache.label)))
         .when(Boolean(usage), el => el.child(usageBadge("agent-context-" + a.address, usage, t)))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
         .when(this.hovered === a.address, el => el.child(pin))

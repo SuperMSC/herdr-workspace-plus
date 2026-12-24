@@ -1,7 +1,7 @@
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Popover } from "gpui-base";
-import { appHome, home, checking, exec, notify, shared, setShared, focused, spaces, agents, terminals, panes, machines, theme, run, window, keys, nextCommand, openOverlay, layout } from "herdr";
+import { appHome, home, checking, exec, notify, shared, setShared, focused, spaces, agents, terminals, panes, machines, theme, run, window, keys, nextCommand, openOverlay, closeOverlay, layout } from "herdr";
 import { VisitHistory, UNREAD_KEY, reconcileUnread, markedAgents } from "./workspace-model.js";
 import { INBOX_SETTLED, settledAgent } from "./inbox-model.js";
 import { requestClose } from "./close-guard.js";
@@ -14,6 +14,13 @@ import { hn, namesHidden, namesToggle } from "./names.js";
 import { LIVE_KEY, LIVE_LIMITS, updateLive } from "./live-model.js";
 import { trackClosed, RECENT_KEY, TERMINAL_SESSIONS_KEY, AUTO_TITLES_KEY, AUTO_TITLES_ENABLED, AUTO_TITLE_INTERVAL, workspaceTerminals, localLayoutReady, updateTerminalSessions, planAutoTitles, writtenAlias, interruptedSessions, AUTO_RESUME_ENABLED, AUTO_RESUME_KEY, autoResumeState, autoResumeCandidates, markTried } from "./live-model.js";
 import { reconcileZen, ZEN_INTERVAL } from "./zen-model.js";
+import { projectContext } from "./project-context.js";
+import Desk from "./desk.js";
+import { SWITCH_KEY, SWITCH_WIDTH, AgentRecency, startSwitch, stepSwitch, switchable, switchHeight, switchOpen } from "./switcher-model.js";
+
+// Dialogs the command palette opens (mod.json lists them), by command name.
+const PANELS = { notes: ["notes"], commands: ["commands"], presets: ["presets"],
+  prompts: ["prompt-queue"], "usage-stats": ["usage-stats"], "git-overview": ["git-overview"], docker: ["docker"] };
 
 function liveCandidates(items, stores) {
   const candidates = new Map();
@@ -105,6 +112,7 @@ class LiveSessions {
 export default class Footer {
   init(p, cx) {
     this.p = p;
+    this.recency = new AgentRecency();
     this.status = new StatusBar();
     this.status.init({ ...p, embedded: true }, cx);
     this.resources = new Resources();
@@ -116,6 +124,8 @@ export default class Footer {
     cx.spawn(async cx => {
       if (!this.disposed && !checking()) cx.timer.every(ZEN_INTERVAL, cx => {
         if (this.disposed) return;
+        (this.desk ??= new Desk()).tick();
+        this.recency.observe(switchable(agents(), terminals()));
         // Readings pause while the window is inactive; refresh at once when it is active again.
         const active = Boolean(window()?.active);
         if (active && this.wasActive === false) this.live.tick(cx);
@@ -146,6 +156,10 @@ export default class Footer {
         if (command === "open-with") this.openWith();
         if (command === "hide-names") namesToggle();
         if (["close-tab", "close-pane", "quit"].includes(command)) requestClose(command);
+        if (command === "switch-agent" || command === "switch-agent-back") this.switchAgent(command === "switch-agent" ? 1 : -1);
+        if (command === "agents") this.showAgents();
+        if (command === "recap" || command === "inbox") this.showRecap(command === "inbox");
+        if (Object.hasOwn(PANELS, command)) this.openPanel(...PANELS[command]);
         if (command === "back" || command === "forward") {
           this.navigate(this.visits?.entries[this.visits.index + (command === "back" ? -1 : 1)]);
         }
@@ -177,6 +191,24 @@ export default class Footer {
   }
 
   launcher() { openOverlay({ mod: "sessions-plus", kind: "dialog", width: 760, height: 620, props: { role: "launcher", node: this.p.node } }); }
+  openPanel(role, extra = {}) {
+    const context = projectContext();
+    openOverlay({ mod: "sessions-plus", kind: "dialog", width: 900, height: 680,
+      props: { role, context: { root: context.cwd, on: context.on ?? null }, node: this.p.node, stores: this.p.stores, ...extra } });
+  }
+  /** Ctrl+Tab: the first press opens the switcher on the previous agent, each next one moves it. */
+  switchAgent(by) {
+    const now = Date.now(), list = switchable(agents(), terminals()), state = shared(SWITCH_KEY);
+    if (switchOpen(state, this.switchOwner, now)) { setShared(SWITCH_KEY, stepSwitch(state, by, list, now)); return; }
+    if (this.switchOverlay) { try { closeOverlay(this.switchOverlay); } catch { /* It is closed already. */ } }
+    this.recency.observe(list);
+    // One name per switch: a dialog that is still closing, or one an earlier run left open, cannot end this one.
+    this.switchOwner = now.toString(36) + "-" + Math.random().toString(36).slice(2);
+    const next = startSwitch(this.recency.sort(list), by, this.switchOwner, now);
+    if (!next) return;
+    setShared(SWITCH_KEY, next);
+    this.switchOverlay = openOverlay({ mod: "sessions-plus", kind: "dialog", width: SWITCH_WIDTH, height: switchHeight(next.items.length), props: { role: "switcher", owner: this.switchOwner, back: by < 0 } });
+  }
   /** Open with (Files Plus) for the focused pane's folder, else the shown space's folder. */
   openWith() {
     const focus = focused(), space = spaces().find(item => item.id === focus?.space) ?? spaces().find(item => item.active);
@@ -184,7 +216,7 @@ export default class Footer {
     if (!folder) return;
     openOverlay({ mod: "files-plus", kind: "dialog", width: 380, height: 460, props: { role: "open-with", folder, on: space?.machine ?? null, space: space?.id ?? null } });
   }
-  close() { this.disposed = true; this.live.close(); this.resources?.close?.(); this.ports?.close?.(); }
+  close() { this.disposed = true; this.desk?.close(); this.live.close(); this.resources?.close?.(); this.ports?.close?.(); }
 
   updateWorkspaces(items, probed, uncertain) {
     const ready = localLayoutReady(machines());

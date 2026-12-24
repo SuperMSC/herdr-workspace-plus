@@ -3,6 +3,10 @@ import { markedAgents, UNREAD_KEY, reconcileUnread, VisitHistory } from "../../m
 import { dialogScroll } from "../../mods/sessions-plus/dialog-scroll.js";
 import { INBOX_SETTLED, settledAgent } from "../../mods/sessions-plus/inbox-model.js";
 import { TYPE } from "../../mods/files-plus/type-scale.js";
+import { DOCK_BADGE_KEY, KEEP_AWAKE_KEY } from "../../mods/sessions-plus/desk-model.js";
+import * as switcher from "../../mods/sessions-plus/switcher-model.js";
+import { cacheNote } from "../../mods/sessions-plus/cache-note.js";
+import { fileIconPath } from "../../mods/files-plus/icon-model.js";
 import { clip, tail, wellFormed } from "../../mods/sessions-plus/text-safe.js";
 
 // Exercise the real button with each fixture's own GPUI elements.
@@ -30,6 +34,8 @@ export const glassFixture = (div, PathBuilder, Background) =>
 // Mods skip periodic timers during `herdr-app check`; fixtures run as a live window unless they pass their own `checking`.
 export function uiFunction(...parameters) {
   const defaults = { TYPE, dialogScroll, ...glassFixture(), layoutOptions: () => ({}), checking: () => false, markedAgents, UNREAD_KEY, reconcileUnread, VisitHistory, INBOX_SETTLED, settledAgent,
+    // The footer's own helpers; tests of the Dock badge and staying awake pass the real Desk.
+    Desk: class { tick() {} close() {} }, DOCK_BADGE_KEY, KEEP_AWAKE_KEY, ...switcher, fileIconPath, cacheNote, iconTabs() {},
     hn: namesOff.hn, namesHidden: namesOff.namesHidden, namesToggle: namesOff.namesToggle, HIDE_NAMES_KEY: namesOff.HIDE_NAMES_KEY };
   for (const name of parameters.slice(0, -1)) delete defaults[name];
   // text-safe.js helpers (and the aliases some mods import them under), unless the source declares its own.

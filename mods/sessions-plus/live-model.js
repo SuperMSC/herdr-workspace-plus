@@ -1,5 +1,6 @@
 import { observedFlags, storedFlags } from "./revive-model.js";
 import { clip } from "./text-safe.js";
+import { cacheNote } from "./cache-note.js";
 export { AUTO_RESUME_ENABLED, AUTO_RESUME_KEY, REVIVE_LIMITS, launchFlags, resumeFlags, observedFlags, storedFlags, promptState, shellName, shellQuote, shellLine, hereTarget, autoResumeToken, autoResumeState, markTried, autoResumeCandidates } from "./revive-model.js";
 export const LIVE_KEY = "sessions-plus.live.v1";
 export const WINDOW_TABLE_DATE = "2026-11-03";
@@ -255,8 +256,9 @@ export function contextLabel(entry, now = Date.now()) {
   const tokens = count => count >= 1000000 ? `${+(count / 1000000).toFixed(2)}M` : count >= 1000 ? `${Math.round(count / 1000)}K` : String(count);
   const seconds = Math.max(0, Math.floor((now - entry.asOf) / 1000));
   const ago = seconds < 60 ? `${seconds}s ago` : seconds < 3600 ? `${Math.floor(seconds / 60)}m ago` : seconds < 86400 ? `${Math.floor(seconds / 3600)}h ago` : `${Math.floor(seconds / 86400)}d ago`;
+  const cache = cacheNote(entry, now);
   const tooltip = [`Context ${tokens(entry.used)}${entry.window ? ` of ${tokens(entry.window)}` : ""} tokens`, entry.model || "Unknown model",
-    Number.isFinite(entry.asOf) ? `as of ${ago}` : "", `window table ${WINDOW_TABLE_DATE}`].filter(Boolean).join(" · ");
+    Number.isFinite(entry.asOf) ? `as of ${ago}` : "", cache?.tooltip, `window table ${WINDOW_TABLE_DATE}`].filter(Boolean).join(" · ");
   return { label: percent === null ? tokens(entry.used) : `${percent}%`, tooltip, level: percent >= 90 ? "strong" : percent >= 80 ? "warn" : null };
 }
 
@@ -276,7 +278,7 @@ export function updateLive(previous, results, now = Date.now()) {
       if (context.used > window && used <= window) used = (Math.floor(window / 1000) + 1) * 1000;
       if (context.used <= window && used > window) used = Math.floor(window / 1000) * 1000;
     }
-    const value = { provider, id, store, pid, title: title || null, used, window, model: context?.model || null, asOf: context?.asOf ?? null };
+    const value = { provider, id, store, pid, title: title || null, used, window, model: context?.model || null, asOf: context?.asOf ?? null, cacheMs: context?.cacheMs ?? null };
     if (old && Number.isFinite(old.at) && Object.keys(value).every(field => value[field] === old[field])) {
       next[key] = old;
       if (now - old.at >= LIVE_PUBLISH_INTERVAL) due.push(key);

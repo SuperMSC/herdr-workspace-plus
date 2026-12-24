@@ -27,7 +27,7 @@ function harness({on=null,look={},front={active:true}}={}){
  const cx={timer:{after(ms,callback){assert(ms>=0);const timer={at:clock+ms,callback};timers.push(timer);return{cancel(){const index=timers.indexOf(timer);if(index>=0)timers.splice(index,1);}};}},focus_handle:()=>({release(){}}),notify(){assert(!rendering,'render must not notify');notifications.push(1);},stop_propagation(){}};
  class FixtureDate extends Date { static now(){return clock;} }
  const flush=()=>{for(let round=0;round<20;round++){const index=timers.findIndex(timer=>timer.at<=clock);if(index<0)return;timers.splice(index,1)[0].callback(cx);}throw new Error("Fixture timer loop");};
- const deps={...projectModel,layoutOptions:()=>look,checking:()=>true,window:()=>front,ScrollHandle:{new:()=>({scroll_to_item(index){view.scrolled=index;}})},openOverlay:args=>calls.push(["overlay",args]),FILTER_KEY:projectModel.FILTER_KEY,Date:FixtureDate,div:element,svg:element,image:element,h_flex:element,v_flex:element,Input:{new:element},Popover:{new:id=>{const p=element().id(id);p.trigger=value=>p.child(value);p.content=value=>p.attrs.open?p.child(value):p;return p;}},DENSITY_KEY,SIDEBAR_COLUMNS,spacePath,echoesName,DIRECTORY_PINS_KEY,normalizeDirectoryPins,setDirectoryPin,
+ const deps={...projectModel,layoutOptions:()=>look,checking:()=>true,window:()=>front,ScrollHandle:{new:()=>({scroll_to_item(index){view.scrolled=index;}})},openOverlay:args=>calls.push(["overlay",args]),FILTER_KEY:projectModel.FILTER_KEY,Date:FixtureDate,div:element,svg:path=>element().file(path),image:path=>element().file(path),h_flex:element,v_flex:element,Input:{new:element},Popover:{new:id=>{const p=element().id(id);p.trigger=value=>p.child(value);p.content=value=>p.attrs.open?p.child(value):p;return p;}},DENSITY_KEY,SIDEBAR_COLUMNS,spacePath,echoesName,DIRECTORY_PINS_KEY,normalizeDirectoryPins,setDirectoryPin,
   agents:()=>f.snapshots.agents,terminals:()=>f.snapshots.terminals,spaces:()=>f.snapshots.spaces,panes:()=>f.snapshots.panes,focused:()=>f.snapshots.focus,theme:()=>({working:'#147',dim:'#777',idle:'#666',raised:'#111',selected:'#225',border:'#333',hover:'#444',accent:'#5bf',background:'#050',muted:'#888',foreground:'#eee'}),shared:key=>storage.get(key),setShared(key,value){assert(!rendering);storage.set(key,value);},run(...args){assert(!rendering);calls.push(args);},setAgentOrder:value=>orders.push(value),validateUnifiedTarget,
   unifiedRows:input=>{modelCalls++;return unifiedRows(input);}};
  const Class=uiFunction(...Object.keys(deps),source)(...Object.values(deps)),view=new Class();view.init({},cx);
@@ -612,4 +612,18 @@ test("coming back to the window after a while lets the waiting agents breathe ag
     front.active = false; Object.assign(f.snapshots.agents[1], { since: f.now(), seq: 10 });
     assert.equal(breathing(f, collapsed), 1);
   }
+});
+
+test('agents that need you or are done show a shape, a waiting one its model and expiring cache, and a preview tab its file icon',()=>{
+ const f=harness();f.render();const row=f.view.result.rows.find(row=>row.address==='t1'),files=node=>nodes(node).map(item=>item.attrs.file).filter(Boolean);
+ const draw=(kind,patch={},usage=null)=>{const view=Object.create(Object.getPrototypeOf(f.view));Object.assign(view,f.view);view.contextFor=()=>usage;return view[kind]({...row,...patch},...(kind==='entityRow'?[0,f.frame(),f.cx]:[false,f.frame(),f.owner,f.cx]));};
+ for(const status of ['blocked','done'])for(const kind of ['entityRow','railRow'])assert(files(draw(kind,{status})).includes(projectModel.statusIcon(status)));
+ const tab={kind:'tab',tabId:'tab-9',agent:null,program:null,target:{kind:'tab',id:'tab-9'}},icon='mods/files-plus/icons/types/python.svg',previews=value=>f.storage.set('files-plus.file-tabs.v1',{tabs:{'tab-9':{icon:value,pane:'pane-9'}}});
+ previews(icon);assert(!files(draw('entityRow',tab)).includes(icon),'the preview pane is gone');f.snapshots.panes.push({pane:'pane-9',tab:'tab-9',terminal:null});for(const kind of ['entityRow','railRow'])assert(files(draw(kind,tab)).includes(icon));
+ previews('data/private.png');for(const kind of ['entityRow','railRow'])assert(!files(draw(kind,tab)).includes('data/private.png'));
+ const usage={label:'60%',tooltip:'',level:null,model:'Opus 5.6',cache:{label:'cache 8m left',warn:true}},meta=(status,value)=>nodes(draw('entityRow',{status},value)).find(item=>item.attrs.id==='unified-meta-'+row.id);
+ assert.match(meta('idle',usage).childNodes[0],/^cache 8m left · Opus 5\.6/);assert.match(meta('working',usage).childNodes[0],/^Opus 5\.6/);
+ assert.match(meta('idle',{...usage,cache:{label:'cache 50m left',warn:false}}).childNodes[0],/^Opus 5\.6/);
+ for(const status of ['blocked','done']){const rail=nodes(draw('railRow',{status})).find(item=>item.attrs.id==='unified-rail-status-'+row.id);assert.equal(rail.attrs.size,13);assert.equal(rail.childNodes[0].attrs.size,12);}
+ assert.equal(nodes(draw('railRow',{status:'working'})).find(item=>item.attrs.id==='unified-rail-status-'+row.id).attrs.size,8);
 });

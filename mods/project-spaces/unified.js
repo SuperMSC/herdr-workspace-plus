@@ -4,7 +4,7 @@ import { h_flex, v_flex, Input, Popover, ScrollHandle } from "gpui-base";
 import { checking, window, nextCommand, terminalRows, exec, agents, terminals, spaces, panes, focused, theme, run, openOverlay, shared, setShared, setAgentOrder, layoutOptions } from "herdr";
 import { menuTooltipKey } from "./menu-tooltip.js";
 import { hn } from "./names.js";
-import { RECENT_LIMIT_KEY, recentLimit, screenSummary, FILTER_KEY, SIDEBAR_COLUMNS, spacePath, echoesName } from "./model.js";
+import { statusIcon, modelName, cacheNote, RECENT_LIMIT_KEY, recentLimit, screenSummary, FILTER_KEY, SIDEBAR_COLUMNS, spacePath, echoesName } from "./model.js";
 import { DIRECTORY_PINS_KEY, normalizeDirectoryPins, setDirectoryPin } from "./directory-pins.js";
 import { unifiedRows, validateUnifiedTarget, subagentRecords } from "./unified-model.js";
 import { clip } from "./text-safe.js";
@@ -24,6 +24,15 @@ function shownTitle(row, value) {
   return value;
 }
 const statusName = status => ({ blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" }[status] || "Unknown");
+// Files Plus keeps a preview tab's file icon next to the tab. Nothing else in shared state may name an image.
+const PREVIEW_ICON = /^mods\/files-plus\/icons\/types\/[a-z0-9-]+\.svg$/;
+const previewIcon = row => {
+  const tab = row.kind === "tab" ? shared("files-plus.file-tabs.v1")?.tabs?.[row.tabId] : null;
+  if (typeof tab?.icon !== "string" || !PREVIEW_ICON.test(tab.icon)) return null;
+  // The preview may have been closed beside a terminal that keeps the tab open.
+  return panes().some(pane => pane.pane === tab.pane && pane.tab === row.tabId && !pane.terminal) ? tab.icon : null;
+};
+const statusMark = (t, status, dot, size) => statusIcon(status) ? svg(statusIcon(status)).size(size).flex_none().text_color(t[status]) : div().size(dot).flex_none().rounded(Math.ceil(dot / 2)).bg(t[status] || t.dim);
 const BREATHE_MS = 60000, AWAY_MS = 10000;
 
 // Shared registry contract. Mods each keep their own formatter because imports are local.
@@ -34,9 +43,10 @@ function liveContext(entry, terminal, now) {
   const tokens = n => n >= 1000000 ? `${+(n / 1000000).toFixed(2)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
   const s = Math.max(0, Math.floor((now - entry.asOf) / 1000));
   const ago = s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`;
+  const cache = cacheNote(entry, now);
   const tooltip = [`Context ${tokens(entry.used)}${window ? ` of ${tokens(window)}` : ""} tokens`, entry.model || "Unknown model",
-    Number.isFinite(entry.asOf) ? `as of ${ago}` : "", "window table 2026-11-03"].filter(Boolean).join(" · ");
-  return { label: percent === null ? tokens(entry.used) : `${percent}%`, tooltip, level: percent >= 90 ? "strong" : percent >= 80 ? "warn" : null };
+    Number.isFinite(entry.asOf) ? `as of ${ago}` : "", cache?.tooltip, "window table 2026-11-03"].filter(Boolean).join(" · ");
+  return { label: percent === null ? tokens(entry.used) : `${percent}%`, tooltip, level: percent >= 90 ? "strong" : percent >= 80 ? "warn" : null, model: modelName(entry.model), cache };
 }
 
 export default class UnifiedSidebar {
@@ -69,7 +79,7 @@ export default class UnifiedSidebar {
   signature(groups, snapshot, options) {
     // Keep argv bodies out of per-frame cache work; actions revalidate the exact model target.
     return JSON.stringify([
-      groups.map(group => [group.key, group.name, group.color, group.folder, group.machine, group.folded, group.status, group.custom, group.manual, group.header, group.fullCount, group.rows.map(row => [row.w.id, row.w.name, row.w.machine, row.w.active, row.w.status, row.place, row.g?.branch, row.g?.modified, row.g?.conflicts, row.g?.oid, row.g?.ahead, row.g?.behind, row.g?.name, row.g?.linked, (row.w.tabs || []).map(tab => [tab.id, tab.name, tab.named, tab.active, tab.settled, tab.status, tab.changed_at, tab.working_since])])]),
+      groups.map(group => [group.key, group.name, group.color, group.icon, group.folder, group.machine, group.folded, group.status, group.custom, group.manual, group.header, group.fullCount, group.rows.map(row => [row.w.id, row.w.name, row.w.machine, row.w.active, row.w.status, row.place, row.g?.branch, row.g?.modified, row.g?.conflicts, row.g?.oid, row.g?.ahead, row.g?.behind, row.g?.name, row.g?.linked, (row.w.tabs || []).map(tab => [tab.id, tab.name, tab.named, tab.active, tab.settled, tab.status, tab.changed_at, tab.working_since])])]),
       snapshot.spaces.map(space => [space.id, space.name, space.machine, space.folder, space.status, space.active, (space.tabs || []).map(tab => [tab.id, tab.name, tab.named, tab.active, tab.settled, tab.status, tab.changed_at, tab.working_since])]),
       snapshot.agents.map(agent => [agent.address, agent.title, agent.status, agent.pinned, agent.focused, agent.seq, agent.space, agent.tab, agent.pane, agent.program?.key, agent.program?.name, agent.program?.agent, agent.program?.shell, agent.program?.icon, agent.program?.tint]),
       snapshot.terminals.map(terminal => [terminal.address, terminal.created_ms, terminal.pid, terminal.state, terminal.parent, terminal.cwd, terminal.name, terminal.title, terminal.template, terminal.status, terminal.argv?.[0], terminal.program?.key, terminal.program?.name, terminal.program?.agent, terminal.program?.shell, terminal.program?.icon, terminal.program?.tint, terminal.labels?.["herdr.pinned"], terminal.labels?.["herdr.space"], terminal.labels?.["herdr.tab"], terminal.records ? subagentRecords(terminal) : null]),
@@ -333,7 +343,9 @@ export default class UnifiedSidebar {
     const localMetadata = metadata.trim().toLocaleLowerCase() === task.trim().toLocaleLowerCase() || metadata.trim().toLocaleLowerCase() === "unknown" ? "" : metadata;
     const hint = row.status === "working" && this.operations?.get(row.id);
     const operation = hint && hint.created === target?.created_ms && Date.now() - hint.at < 15000 ? hint.operation : "";
-    const contextDetails = agent ? [operation, activity?.label].filter(Boolean).join(" · ") : localMetadata;
+    // A working agent keeps its cache alive; a waiting one loses it, and the next prompt then costs more.
+    const cacheWarning = agent && row.status !== "working" && usage?.cache?.warn ? usage.cache.label : "";
+    const contextDetails = agent ? [operation, cacheWarning, usage?.model, activity?.label].filter(Boolean).join(" · ") : localMetadata;
     const statusColor = disabled || row.status === "idle" ? t.dim : t[row.status] || t.accent;
     const hasDetails = detailed && Boolean(contextDetails), showAgentPin = agent && (this.hovered === row.id || row.pinned && row.section !== "pinned");
     const showStatus = !terminalOnly && knownStatus && (row.status !== "idle" || row.agent === true) && !["space", "group"].includes(row.kind), pinWidth = agent || row.kind === "space" || directoryPin ? SIDEBAR_COLUMNS.pin : 0;
@@ -345,10 +357,11 @@ export default class UnifiedSidebar {
     const folding = div().id("unified-fold-" + row.id).w(18).h(16).flex_none().rounded(4).flex().items_center().justify_center().text_color(t.dim)
       .when(Boolean(row.foldable), el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click((_event, cx) => { cx.stop_propagation(); this.fold(row, cx); }).child(svg(chrome(row.folded ? "chevron-right" : "chevron-down")).size(10)))
       .when(!row.foldable, el => el.child(div().w(1)));
-    let icon = row.kind === "tab" ? svg(chrome("layers")).size(12).flex_none().text_color(t.dim) : div().size(8).flex_none().rounded(4).bg(t[row.status] || t.dim);
+    const file = previewIcon(row);
+    let icon = file ? image(file).size(14).flex_none() : row.kind === "tab" ? svg(chrome("layers")).size(12).flex_none().text_color(t.dim) : div().size(8).flex_none().rounded(4).bg(t[row.status] || t.dim);
     if (row.kind === "space") icon = projectIcon || svg(chrome("folder")).id("unified-directory-icon-" + row.id).size(14).text_color(t.muted || t.dim);
     if (program?.icon) icon = this.programIcon(program, t, 14);
-    const statusGlyph = row.status === "working" ? svg(chrome("spinner")).size(11).text_color(t.working).spin(900) : this.breathing(row, div().size(row.status === "blocked" ? 8 : 7).rounded(4).bg(t[row.status] || t.dim), cx);
+    const statusGlyph = row.status === "working" ? svg(chrome("spinner")).size(11).text_color(t.working).spin(900) : this.breathing(row, div().flex_none().child(statusMark(t, row.status, 7, 13)), cx);
     const statusControl = showStatus ? h_flex().id("unified-status-" + row.id).h(19).gap(4).items_center().justify_end().when(!this.popupTooltipState?.open, el => el.tooltip(ownStatus))
       .child(div().size(13).flex_none().flex().items_center().justify_center().child(statusGlyph))
       .when(statusText, el => el.child(div().id("unified-status-text-" + row.id).flex_none().text_size(TYPE.xs).font_medium().text_color(statusColor).child(ownStatus))) : null;
@@ -358,7 +371,7 @@ export default class UnifiedSidebar {
     const actions = h_flex().id("unified-actions-" + row.id).w(actionWidth).h(19).flex_none().gap(SIDEBAR_COLUMNS.gap).items_center()
       .when(pinWidth > 0, el => el.child(div().id((agent ? "unified-agent-pin-slot-" : "unified-directory-pin-slot-") + row.id).size(pinWidth).flex_none().when(Boolean(pinControl), el => el.child(pinControl))))
       .when(statusWidth > 0, el => el.child(div().id("unified-status-slot-" + row.id).w(statusWidth).h(19).flex_none().flex().items_center().justify_end().when(Boolean(statusControl), el => el.child(statusControl))));
-    const metadataLine = hasDetails ? div().id("unified-meta-" + row.id).min_w(0).truncate().h(13).text_size(TYPE.xs).line_height("13px").text_color(t.dim).when(!this.popupTooltipState?.open, el => el.tooltip(preview ? tooltip : activity?.tooltip || fullDetails)).child(contextDetails) : null;
+    const metadataLine = hasDetails ? div().id("unified-meta-" + row.id).min_w(0).truncate().h(13).text_size(TYPE.xs).line_height("13px").text_color(cacheWarning ? t.ansi3 : t.dim).when(!this.popupTooltipState?.open, el => el.tooltip(preview ? tooltip : activity?.tooltip || fullDetails)).child(contextDetails) : null;
     const selected = /^#[\da-f]{6}/i.test(t.accent) ? t.accent.slice(0, 7) + "21" : t.selected;
     const body = h_flex().id(this.tooltipKey("unified-entity-" + row.id)).relative().min_w(0).min_h(detailed ? 26 : 28).py(detailed ? 3 : 0).when(!detailed, el => el.h(28)).flex_none().pl(4 + depth * TREE_STEP).pr(SIDEBAR_COLUMNS.inset).gap(5).items_start().when(!detailed, el => el.items_center()).rounded(7).when(!this.popupTooltipState?.open, el => el.tooltip(tooltip))
       .bg(row.focused ? selected : "#00000000").text_color(disabled ? t.dim : t.foreground).when(row.kind === "space", el => el.rounded(4)).cursor_pointer().hover(el => el.bg(row.focused ? selected : t.hover))
@@ -419,7 +432,7 @@ export default class UnifiedSidebar {
       .child(div().w(18).h(16).flex_none().flex().items_center().justify_center().when(Boolean(row.foldable), el => el.child(svg(chrome(row.folded ? "chevron-right" : "chevron-down")).size(9))))
       .child(div().w(18).h(16).mr(3).flex_none().flex().items_center().justify_center()
         .when(row.id === "section:pinned", el => el.child(svg(chrome("pin")).size(10)))
-        .when(Boolean(row.status), el => el.child(div().size(5).rounded(3).bg(t[row.status] || t.dim))))
+        .when(Boolean(row.status), el => el.child(statusMark(t, row.status, 5, 11))))
       .child(div().flex_1().font_semibold().child(row.title || row.name || "Workspaces"))
       .when(Boolean(row.count ?? row.childCount), el => el.child(div().id(`unified-section-count-${row.id}`).text_size(TYPE.xs).when(!this.popupTooltipState?.open, el => el.tooltip(countTooltip(row.count ?? row.childCount, "item"))).child(String(row.count ?? row.childCount))));
     if (row.kind === "group") return h_flex().id(this.tooltipKey(`unified-readonly-group-${row.id}`)).relative().w_full().min_w(0).min_h(28).mt(spacing).pl(4 + depth * TREE_STEP).pr(SIDEBAR_COLUMNS.inset).gap(5).flex_none().items_center().bg("#00000000").rounded(4).hover(el => el.bg(t.hover)).children(this.guides(row, t, index))
@@ -442,6 +455,7 @@ export default class UnifiedSidebar {
     const title = label(shownTitle(row, row.title || row.taskTitle) || "Workspace item", 2048);
     const details = [title, this.metadata(row, true, frame.home), row.agent ? statusName(row.status) : "", target.reason, this.contextFor?.(target)?.tooltip].filter(Boolean).join("\n");
     let icon = svg(chrome(target.kind === "space" ? "folder" : target.kind === "tab" ? "layers" : "terminal")).size(16);
+    if (previewIcon(row)) icon = image(previewIcon(row)).size(16);
     if (row.kind === "space" && row.sourceGroup?.rows?.length === 1) icon = owner?.projectIcon?.(row.sourceGroup, 16) || icon;
     if (program?.icon) icon = this.programIcon(program, t, 16);
     return div().id(this.tooltipKey("unified-rail-" + row.id)).w_full().h(32).flex_none().flex().items_center().justify_center()
@@ -454,7 +468,9 @@ export default class UnifiedSidebar {
         .when(!disabled, el => el.hover(el => el.bg(selected ? t.selected : t.hover).text_color(t.foreground)))
         .child(icon)
         .when(selected, el => el.child(div().id("unified-rail-selected-" + row.id).absolute().left(-5).top(8).w(2).h(10).rounded(1).bg(t.accent)))
-        .when(Boolean(row.agent), el => el.child(this.breathing(row, div().id("unified-rail-status-" + row.id).absolute().right(-1).bottom(-1).size(8).rounded(4).border_1().border_color(t.chrome).bg(t[row.status] || t.dim), cx))));
+        .when(Boolean(row.agent), el => el.child(this.breathing(row, statusIcon(row.status)
+          ? div().id("unified-rail-status-" + row.id).absolute().right(-3).bottom(-3).size(13).rounded(7).bg(t.chrome).flex().items_center().justify_center().child(statusMark(t, row.status, 8, 12))
+          : div().id("unified-rail-status-" + row.id).absolute().right(-1).bottom(-1).size(8).rounded(4).border_1().border_color(t.chrome).bg(t[row.status] || t.dim), cx))));
   }
   recentList(t) {
     const limit = recentLimit(shared(RECENT_LIMIT_KEY));

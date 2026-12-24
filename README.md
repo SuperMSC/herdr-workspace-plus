@@ -6,6 +6,20 @@ Native Herdr mods for files, Git changes, saved agent sessions, project navigati
 
 ![Agent Workspace with a Markdown preview and the Changes panel, using sample data](preview.png)
 
+## 0.27.0
+
+For an existing installation, run `node update.mjs`, then `node configure-toolbar.mjs` (file icons in the tab bar) and `node configure-launcher.mjs` (**Ctrl+Tab**).
+
+- **Terminal paths open here.** Cmd-click (Ctrl-click elsewhere) a file path in a local terminal to open it in a preview tab of that space. A path such as `src/a.py:12:3` shows line 12 with eight lines on each side; **Whole file** opens the rest with the cursor on that line. Folders, PDFs, binary files, files the preview cannot show in full and paths on other machines still go to Herdr's usual opener. Turn it off with **Sessions → Tools → Terminal paths open here**. Herdr adds `files-plus` to the layout's `link_handlers` the first time.
+- **Agent switcher.** Hold **Ctrl**, tap **Tab** to step through agents by most recent use, and let go to switch. **Ctrl+Shift+Tab** goes back; arrows, Enter, Esc and a click also work. It takes these keys over from Herdr's next/previous tab in this layout only, and only while they still have Herdr's own binding. Herdr's other tab keys stay: **Cmd+Shift+[ / ]** and **Cmd+1–9** on macOS, see `keys.json` elsewhere. If Ctrl is already up before the list appears, it stays open until you choose. It needs the footer, so it does nothing in Zen mode.
+- **Dock badge** (macOS) shows how many agents need you or report an error. On by default; the switch is in **Tools**.
+- **Keep Mac awake** (macOS) stops idle sleep while an agent on this Mac works, also on battery. **Off by default**; turn it on in **Tools**. The display still turns off and closing the lid still sleeps. The Mac may sleep again at most 90 seconds after the last agent stops.
+- **Model and cache.** Detailed rows of the unified sidebar show each agent's model. When an agent waits with at least 50K tokens of context and its prompt cache is about to end, the row says **cache 8m left** in amber. The lifetime (5 minutes or 1 hour) and the last reply come from the local Claude Code log. Tooltips show the remaining time for every Claude agent; Codex records no lifetime.
+- **Command palette** lists the launcher, inbox, recap, running agents, notes, pending prompts, project commands, presets, usage stats, Git overview, Docker, Open with and Hide names. The footer answers them, so they do nothing in Zen mode or in a layout without it.
+- **File icons** now come from [Symbols](https://github.com/miguelsolorio/vscode-symbols), over 200 of them; folders keep this pack's icons. Preview tabs show the icon of their file in the tab bar and in the sidebar.
+- **Project icons by hand.** Right-click a project, choose **Project icon…**, then pick one of 36 [Lucide](https://lucide.dev) icons and a color. It comes before the icon found in the folder and stays when automatic **Project icons** are off. **Automatic icon** goes back.
+- **Status shapes.** In the sidebar, an exclamation mark means an agent needs you and a check mark means it is done, so the two no longer differ by color alone.
+
 ## 0.26.0
 
 For an existing installation, run `node update.mjs` and then `node configure-toolbar.mjs`.
@@ -195,7 +209,7 @@ The updater installs the current local source, replaces edits inside installed m
 | `--rebuild-layout` | Updater only. Rebuild the installed layout from Herdr's `main`, keeping the sidebar choices, the theme and your own picture. The old file goes to `layouts/.agent-workspace-backups/`. |
 | `--project-spaces` / `--native-spaces` | Enable project grouping or return to native Spaces. |
 | `--agents-plus` / `--native-agents` | Enable configurable agent pin groups or return to native Agents. |
-| `--unified-sidebar` / `--separate-sidebar` | Merge the two supported sidebar blocks or restore their recorded original structure. |
+| `--unified-sidebar` / `--separate-sidebar` | Merge the two supported sidebar blocks or restore their recorded original structure. Herdr drops that record when it saves the layout itself, for example when it adds the terminal link handler of 0.27.0; then use `--rebuild-layout --separate-sidebar`. |
 
 The layout uses `agent-workspace-tabs`, a private copy of Herdr's tab bar. It leaves the outer margin to Sessions, so the three panel buttons have equal spacing and one shape, and starts with your current per-space panel choices. Herdr's own mod stays as it is, and later Herdr updates do not change the copy. To rebuild it from the installed Herdr, move `mods/agent-workspace-tabs` out of the `mods` folder and run `node configure-toolbar.mjs`. The panel choices and the layout stay. If the script reports that it cannot adapt that Herdr version, move the old folder back.
 
@@ -311,4 +325,4 @@ The cards and their lit edge are inspired by [Herdr Glass](https://github.com/no
 
 Run `npm test` and `herdr-app check mods/<mod>` for all four mods. macOS filesystem tests use isolated temporary files and session fixtures. For visual inspection in a running development instance, use `herdr-app status` and `herdr-app shot /path/to/preview.png`. The packaged preview uses sample data; interactive coverage is described in each delivery report. Publish this directory with its preview and recipe under the **herdr-mod** topic if sharing a separate repository.
 
-Apache-2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Base components derive from [Herdr's shipped mods](https://github.com/herdrdev/herdr-app/tree/816d2057d83f0cbd3705926c0231fb12963ae0fb/defaults/mods). Provider icons are loaded from Herdr at runtime; those in the preview picture keep their [MIT notice](mods/sessions-plus/icons/LICENSE).
+Apache-2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Base components derive from [Herdr's shipped mods](https://github.com/herdrdev/herdr-app/tree/816d2057d83f0cbd3705926c0231fb12963ae0fb/defaults/mods). File type icons are from [Symbols](https://github.com/miguelsolorio/vscode-symbols) ([MIT](mods/files-plus/licenses/vscode-symbols-MIT.txt)) and project icons from [Lucide](https://lucide.dev) ([ISC and MIT](mods/project-spaces/icons/project/LICENSE)); maintainers rebuild both with `tools/icons/build.mjs`. Provider icons are loaded from Herdr at runtime; those in the preview picture keep their [MIT notice](mods/sessions-plus/icons/LICENSE).

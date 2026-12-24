@@ -40,7 +40,7 @@ test("unification preserves the Spaces identity and props, gives it the full lis
 
 test("single-block unified layouts are recognized without inventing a restore snapshot", () => {
   const original = useUnifiedSidebar(fixtureLayout()).layout; delete original[UNIFIED_SIDEBAR_META];
-  const result = useUnifiedSidebar(original); assert.equal(result.changed, false); assert(result.unified); assert.equal(result.restorable, false); assert(hasUnifiedSidebar(original)); assert.throws(() => useUnifiedSidebar(original, false), /no original-block metadata/);
+  const result = useUnifiedSidebar(original); assert.equal(result.changed, false); assert(result.unified); assert.equal(result.restorable, false); assert(hasUnifiedSidebar(original)); assert.throws(() => useUnifiedSidebar(original, false), /no original-block metadata.*--rebuild-layout --separate-sidebar/);
 });
 
 for (const problem of ["extra component", "extra nested component", "unknown mod", "duplicate spaces", "duplicate lists", "wrong parent", "duplicate live id", "malformed props", "conflicting flag"]) test(`unknown or ambiguous sidebar refuses without mutation: ${problem}`, () => {

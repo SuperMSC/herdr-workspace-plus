@@ -168,7 +168,8 @@ test("configure-launcher writes only compatible fixture homes and preserves conf
   // Open with is bound on macOS only, beside the launcher and Zen mode.
   const openWith = { ...(process.platform === "darwin" ? { "cmd-shift-o": "sessions-plus.open-with" } : {}),
     // Hide names follows the footer on every platform.
-    [process.platform === "darwin" ? "cmd-shift-h" : "ctrl-shift-h"]: "sessions-plus.hide-names" };
+    [process.platform === "darwin" ? "cmd-shift-h" : "ctrl-shift-h"]: "sessions-plus.hide-names",
+    "ctrl-tab": "sessions-plus.switch-agent", "ctrl-shift-tab": "sessions-plus.switch-agent-back" };
   writeFileSync(layoutFile, layoutText); writeFileSync(keysFile, "{}\n");
   assert.match(configure(), /Zen mode:/);
   assert.deepEqual(keys()[section], { [launchKey]: "sessions-plus.launcher", [zenKey]: toggle, ...openWith });
@@ -210,7 +211,7 @@ test("a Sessions Plus role defers reconciliation, coalesces renders, and stops o
 test("the hidden footer fallback reconciles separately from the live-sessions poll", async () => {
   const tree = fixture(), f = host(tree), tasks = [], timers = new Map();
   let active = true;
-  const Footer = load("sessions-plus/footer", "Footer", { ...f, reconcileZen, ZEN_INTERVAL, AUTO_TITLES_KEY: "titles", privacyEnabled: () => false,
+  const Footer = load("sessions-plus/footer", "Footer", { ...f, agents: () => [], terminals: () => [], reconcileZen, ZEN_INTERVAL, AUTO_TITLES_KEY: "titles", privacyEnabled: () => false,
     window: () => ({ active }), StatusBar: class { init() {} }, Resources: class { init() {} } });
   const footer = new Footer(), cx = { timer: { every(ms, callback) { timers.set(ms, callback); } }, spawn(task) { tasks.push(task); } };
   footer.init({}, cx);
