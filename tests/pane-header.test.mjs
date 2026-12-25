@@ -92,6 +92,19 @@ test("a terminal pane keeps Herdr's header: program name, folder and status", ()
   assert.deepEqual(f.commands, [["pane.focus", { pane: "term-pane" }]]);
 });
 
+test("terminal headers center 14 pt program icons in a 20 pt tile and keep the working spinner at 12 pt", () => {
+  for (const tint of [false, true]) {
+    const { view } = harness({ pane: "term-pane" });
+    Object.assign(view.me().program, { icon: "icons/claude.svg", tint });
+    const tree = view.render(), tile = tree.childNodes[0], icon = tile.childNodes[0];
+    assert.equal(tile.attrs.size, 20);
+    assert.equal(icon.tag, tint ? "svg" : "image");
+    if (tint) assert.equal(icon.attrs.size, 14);
+    else assert.deepEqual([icon.attrs.w, icon.attrs.h], [14, 14]);
+    assert.equal(nodes(tree).find(node => node.attrs.spin).attrs.size, 12);
+  }
+});
+
 test("a lone terminal pane under a tab of the same name shows only its folder and status", () => {
   const lone = harness({ pane: "term-pane", termTab: "claude code" }).view.render();
   assert(!texts(lone).includes("Claude Code")); assert(texts(lone).includes("~/project · main"));

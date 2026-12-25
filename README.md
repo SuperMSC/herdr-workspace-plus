@@ -8,6 +8,7 @@ Native Herdr mods for files, Git changes, saved agent sessions, project navigati
 
 ## Unreleased
 
+- Terminal pane headers now use a 14 pt program icon in a 20 pt rounded tile.
 - Click the sliders beside the Settings gear for [CLI statistics](#footer-quota-and-resources). Choose Claude Code, Codex and Antigravity by icon. Both statistics switches and all three CLIs default to off.
 - To update an existing installation, run `node update.mjs` followed by `node configure-toolbar.mjs`. The second command removes the old statistics group from Look and backs up a changed layout in `layouts/.agent-workspace-backups/`.
 
