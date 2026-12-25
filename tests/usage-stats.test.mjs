@@ -272,7 +272,7 @@ function uiFixture(data = sample()) {
 function statsBar(f) {
   const deps = { ...f.deps };
   deps.UsageStats = view("usage-stats", deps);
-  deps.Quota = class { init() { this.data = {}; this.pending = new Set(); this.started = {}; } visibleProviders() { return []; } refresh() {} render() { return element().id("quota-body"); } };
+  deps.Quota = class { schedule() {} close() {} init() { this.data = {}; this.pending = new Set(); this.started = {}; } visibleProviders() { return []; } refresh() {} render() { return element().id("quota-body"); } };
   Object.assign(deps, { durationLabel: () => "", percentage: () => "", resetLabel: () => "", quotaWarning: () => "", quotaPace: () => null, paceLabel: () => "" });
   const StatusBar = view("statusbar", deps), bar = new StatusBar(); bar.init({ embedded: true, node: "/fixture/node", stores: { claude: "/c" } }, f.cx);
   return bar;
@@ -335,6 +335,12 @@ test("Stats reserves space only while waiting for the first result and fits a zo
 function settingsFixture() {
   const f = uiFixture(), name = "Agent-Workspace";
   f.state.layout = name;
+  f.deps.NumberInput = { new: element };
+  f.deps.InputState = { new: ({ value }) => ({
+    text: value, events: {}, value() { return this.text; }, set_value(v) { this.text = v; },
+    set_min(v) { this.min = v; }, set_max(v) { this.max = v; }, set_step(v) { this.step = v; },
+    on(key, fn) { this.events[key] = fn; }, release() { this.released = true; },
+  }) };
   const Panel = view("stats-settings", f.deps), panel = new Panel();
   f.deps.StatsSettings = Panel;
   panel.init({ overlay: "settings" }, f.cx);
@@ -370,7 +376,7 @@ test("the icon panel and footer use only shared preferences for the active layou
   assert.match(text(f.render()), /2 of 3 selected/);
   assert.match(find(f.render(), "stats-setting-stats_codex").attributes.accessibility_label, /on$/);
   await f.click("stats-reset");
-  assert.deepEqual(f.values(), { status_stats: false, usage_stats: false, stats_claude: false, stats_codex: false, stats_agy: false });
+  assert.deepEqual(f.values(), { status_stats: false, usage_stats: false, stats_claude: false, stats_codex: false, stats_agy: false, intervalMinutes: 15 });
   assert.equal(find(bar.render(f.cx), "quota-statusbar"), undefined);
   assert.equal(find(f.render(), "stats-native-settings"), undefined);
   assert.deepEqual(f.state, { layout: "Agent-Workspace", "sessions-plus.stats.v1:Agent-Workspace": {} });
@@ -444,7 +450,7 @@ test("the quota popover gains a Stats page that reads usage once and opens the f
   find(tree, "quota-popover-page-stats").events.on_click({}, f.cx); await f.settle();
   assert.equal(f.calls.length, 1);
   assert.equal(f.calls[0].args[0], "/fixture/herdr/mods/sessions-plus/usage-stats.mjs");
-  assert.deepEqual(JSON.parse(f.calls[0].args[1]), { stores: { claude: "/c" }, appHome: "/fixture/herdr", providers: ["claude", "codex"] });
+  assert.deepEqual(JSON.parse(f.calls[0].args[1]), { stores: { claude: "/c" }, appHome: "/fixture/herdr", providers: ["claude", "codex"], intervalMinutes: 15 });
   tree = bar.render(f.cx);
   assert(find(tree, "usage-stats-compact")); assert.equal(find(tree, "quota-body"), undefined);
   assert.match(text(find(tree, "usage-card-claude")), /Claude Code/);
@@ -457,7 +463,7 @@ test("the quota popover gains a Stats page that reads usage once and opens the f
   for (const id of ["usage-card-claude", "usage-card-codex"]) { const card = find(tree, id); assert(Object.hasOwn(card.attributes, "flex_none")); assert(!Object.hasOwn(card.attributes, "flex_1")); }
   assert.match(text(find(tree, "usage-priced-claude")), /All models priced/); assert(find(tree, "usage-priced-codex"));
   assert.match(text(find(tree, "usage-fresh-claude")), /excluding cache reads/); assert(find(tree, "usage-fresh-codex"));
-  // Showing the page again within five minutes does not read again.
+  // Showing the page again within 15 minutes does not read again.
   find(tree, "quota-popover-page-quota").events.on_click({}, f.cx); find(bar.render(f.cx), "quota-popover-page-stats").events.on_click({}, f.cx); await f.settle();
   assert.equal(f.calls.length, 1);
   find(bar.render(f.cx), "usage-range-30d").events.on_click({}, f.cx);
@@ -691,4 +697,46 @@ test("a week keeps its own Codex rate only when its priced sample is large enoug
   assert(Math.abs(week.cost - week.account.tokens * week.account.rate) < 1e-9);
   assert.notEqual(week.account.rate, result.ranges["30d"].providers.codex.account.rate);
   assert.deepEqual(usageModel.RATE_SAMPLE, { minTokens: 1000000, minShare: 0.2 });
+});
+
+test("refresh minutes accept input and steps, stay per layout, and reset without enabling statistics", async () => {
+  const f = settingsFixture(), input = f.panel.interval;
+  assert.equal(input.value(), "15");
+  const edit = (text, event) => { input.set_value(text); input.events[event]({}, f.cx); };
+  const step = action => find(f.render(), "stats-interval").childNodes[1].events.on_step(action, f.cx);
+  edit("24", "submit"); step("increment"); assert.equal(f.values().intervalMinutes, 25);
+  step("decrement"); assert.equal(input.value(), "24");
+  edit("0", "blur"); assert.equal(f.values().intervalMinutes, 1);
+  edit("2000", "submit"); assert.equal(f.values().intervalMinutes, 1440);
+  edit("2.5", "submit"); assert.equal(input.value(), "1440");
+  assert.deepEqual(usageModel.statusProviders(f.values()), []);
+  assert.deepEqual(usageModel.usageProviders(f.values()), []);
+  await f.click("stats-reset");
+  assert.equal(input.value(), "15");
+  edit("45", "blur");
+  await f.click("stats-setting-stats_codex");
+  assert.equal(f.values().intervalMinutes, 45);
+  f.state.layout = "other";
+  edit("2", "submit");
+  assert.equal(f.values().intervalMinutes, 15);
+  f.panel.close();
+  assert(input.released);
+  f.state.layout = "Agent-Workspace";
+  assert.equal(f.values().intervalMinutes, 45);
+  assert.equal(f.calls.length, 0);
+});
+
+test("both usage views pass the selected interval to the account reader", async () => {
+  const f = uiFixture();
+  const options = { status_stats: true, usage_stats: true, stats_codex: true, intervalMinutes: 37 };
+  f.deps.StatsSettings.values = () => options;
+  const bar = statsBar(f);
+  bar.showPage("stats", f.cx); await f.settle();
+  bar.stats.loadedAt = Date.now() - 20 * 60000;
+  bar.stats.shown(f.cx); assert.equal(f.calls.length, 1);
+  options.intervalMinutes = 18;
+  bar.stats.shown(f.cx); await f.settle();
+  const Dialog = view("usage-stats", f.deps);
+  new Dialog().init({}, f.cx); await f.settle();
+  assert.deepEqual(f.calls.map(c => JSON.parse(c.args[1]).intervalMinutes), [37, 18, 18]);
 });

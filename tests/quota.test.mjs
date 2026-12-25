@@ -237,7 +237,7 @@ function quotaFixture(state = {}, { deferredSpawn = false } = {}) {
   const source = readFileSync(new URL("../mods/sessions-plus/quota.js", import.meta.url), "utf8")
     .replace(/^import .*;\n/gm, "").replace("export default class", "return class");
   const dependencies = {
-    PROVIDERS, percentage, resetLabel, quotaWarning, quotaPace, paceLabel, div: quotaElement, svg: quotaElement, h_flex: quotaElement, v_flex: quotaElement,
+    StatsSettings: { values: () => ({}) }, PROVIDERS, percentage, resetLabel, quotaWarning, quotaPace, paceLabel, div: quotaElement, svg: quotaElement, h_flex: quotaElement, v_flex: quotaElement,
     Date: class extends Date { static now() { return now; } },
     theme: () => ({ selected: "selected", surface: "surface" }), window: () => ({ platform: "macos" }), appHome: () => "/fixture/herdr",
     shared: key => state[key], setShared: (key, value) => { state[key] = value; },
@@ -295,8 +295,8 @@ test("Status shows cards only after quota arrives and restores each provider's s
 test("hidden providers are skipped by manual refresh, automatic polling, and queued work", async () => {
   const f = quotaFixture(); await f.finish();
   f.click("quota-agents"); f.click("quota-show-claude");
-  f.tick(60000); f.click("quota-refresh"); await f.finish();
-  f.tick(300000); f.refresh(true); await f.finish();
+  f.tick(900000); f.click("quota-refresh"); await f.finish();
+  f.tick(900000); f.refresh(true); await f.finish();
   assert.deepEqual(f.calls.map(call => call.provider), ["claude", "codex", "agy", "codex", "agy", "codex", "agy"]);
   const queued = quotaFixture({}, { deferredSpawn: true });
   queued.click("quota-agents"); queued.click("quota-show-agy"); queued.startQueued();
@@ -305,16 +305,16 @@ test("hidden providers are skipped by manual refresh, automatic polling, and que
   assert.equal(queued.quota.pending.size, 0);
 });
 
-test("showing a provider preserves pending work and the 60-second refresh cooldown", async () => {
+test("showing a provider preserves pending work and the 15-minute refresh cooldown", async () => {
   const f = quotaFixture({ "sessions-plus.quota-hidden": ["codex", "agy"] });
   f.click("quota-agents");
-  f.click("quota-show-claude"); f.tick(60000); f.click("quota-show-claude");
+  f.click("quota-show-claude"); f.tick(900000); f.click("quota-show-claude");
   assert.equal(f.calls.length, 1);
   await f.finish();
   f.click("quota-show-claude"); f.click("quota-show-claude");
   assert.equal(f.calls.length, 2);
   await f.finish();
-  f.click("quota-show-claude"); f.tick(59999); f.click("quota-show-claude");
+  f.click("quota-show-claude"); f.tick(899999); f.click("quota-show-claude");
   assert.equal(f.calls.length, 2);
   f.click("quota-show-claude"); f.tick(1); f.click("quota-show-claude");
   assert.equal(f.calls.length, 3);
@@ -332,7 +332,7 @@ test("in-flight responses cannot reveal hidden cards and an empty Status remains
   assert.equal(quotaText(f.find("quota-agents")), "Agents ▴");
   await f.finish();
   assert.deepEqual(f.providers(), []);
-  f.tick(300000); f.refresh(true); f.click("quota-refresh");
+  f.tick(900000); f.refresh(true); f.click("quota-refresh");
   assert.equal(f.calls.length, 3);
   f.click("quota-agents"); assert.equal(f.find("quota-show-agy"), undefined);
   f.click("quota-agents"); f.click("quota-show-agy");
@@ -372,10 +372,10 @@ test("missing CLI and signed-out providers are omitted while another account rem
   f.click("quota-agents");
   for (const provider of Object.keys(PROVIDERS)) assert(f.find(`quota-show-${provider}`));
   assert.equal(f.find("quota-show-claude").attributes.bg, "selected");
-  f.tick(300000); f.refresh(true); await f.finish();
+  f.tick(900000); f.refresh(true); await f.finish();
   assert.deepEqual(f.calls.map(call => call.provider), ["claude", "codex", "agy", "codex", "agy"]);
   assert.deepEqual(f.providers(), ["codex", "agy"]);
-  f.tick(60000); f.click("quota-refresh"); await f.finish();
+  f.tick(900000); f.click("quota-refresh"); await f.finish();
   assert.deepEqual(f.providers(), ["claude", "codex", "agy"]);
 });
 
@@ -389,7 +389,7 @@ test("initial service failures show each provider's warning without invented rea
 
 test("uninstalling or signing out clears cached cards while temporary failures retain Stale", async () => {
   const f = quotaFixture(); await f.finish();
-  f.tick(60000); f.click("quota-refresh");
+  f.tick(900000); f.click("quota-refresh");
   await f.finish({ claude: { state: "unavailable", windows: [], reason: "missing-cli", message: "Install Claude" },
     codex: { state: "unavailable", windows: [], reason: "signed-out", message: "Sign in to Codex" },
     agy: { state: "unavailable", windows: [], message: "Connection temporarily unavailable" } });
@@ -404,9 +404,9 @@ test("temporary initial quota failures retry automatically while preserving the 
   const f = quotaFixture();
   await f.finish(Object.fromEntries(Object.keys(PROVIDERS).map(provider => [provider, { state: "unavailable", windows: [], message: "Temporary service failure" }])));
   assert.deepEqual(f.providers(), ["claude", "codex", "agy"]);
-  f.tick(59999); f.refresh(true);
+  f.tick(899999); f.refresh(true);
   assert.equal(f.calls.length, 3);
-  f.tick(240001); f.refresh(true);
+  f.tick(1); f.refresh(true);
   assert.deepEqual(f.calls.slice(3).map(call => call.provider), ["claude", "codex", "agy"]);
   await f.finish();
   assert.deepEqual(f.providers(), ["claude", "codex", "agy"]);
@@ -417,7 +417,7 @@ test("an initial exec rejection without cached readings recovers on the next aut
   await f.fail();
   assert.deepEqual(f.providers(), ["claude", "codex", "agy"]);
   assert(Object.values(f.quota.data).every(data => data.state === "unavailable"));
-  f.tick(300000); f.refresh(true);
+  f.tick(900000); f.refresh(true);
   assert.equal(f.calls.length, 6);
   await f.finish();
   assert.deepEqual(f.providers(), ["claude", "codex", "agy"]);
@@ -430,23 +430,23 @@ test("only missing CLI, signed-out, or explicitly blocked versions pause automat
     codex: { state: "unavailable", windows: [], reason: "signed-out" },
     agy: { state: "unavailable", windows: [], blockedVersion: "1.5.30" },
   });
-  f.tick(300000); f.refresh(true);
+  f.tick(900000); f.refresh(true);
   assert.equal(f.calls.length, 3);
   f.click("quota-refresh");
   assert.equal(f.calls.length, 6);
   await f.finish();
-  f.tick(300000); f.refresh(true);
+  f.tick(900000); f.refresh(true);
   assert.equal(f.calls.length, 9);
   await f.finish();
 });
 
 test("an explicitly blocked version also pauses automatic reads when a prior reading remains stale", async () => {
   const f = quotaFixture(); await f.finish();
-  f.tick(60000); f.click("quota-refresh");
+  f.tick(900000); f.click("quota-refresh");
   await f.finish({ agy: { state: "unavailable", windows: [], blockedVersion: "1.5.30", message: "Version paused" } });
   assert.equal(f.quota.data.agy.state, "stale");
   assert.equal(f.quota.data.agy.blockedVersion, "1.5.30");
-  f.tick(300000); f.refresh(true);
+  f.tick(900000); f.refresh(true);
   assert.deepEqual(f.calls.slice(6).map(call => call.provider), ["claude", "codex"]);
   await f.finish();
 });

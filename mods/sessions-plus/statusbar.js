@@ -4,7 +4,7 @@ import { h_flex, v_flex, Popover } from "gpui-base";
 import { checking, settings, theme, shared, setShared } from "herdr";
 import { PROVIDERS } from "./model.js";
 import { providerIcon } from "./icons.js";
-import { durationLabel, percentage, resetLabel, quotaWarning, quotaPace, paceLabel } from "./quota-model.js";
+import { quotaRefresh, durationLabel, percentage, resetLabel, quotaWarning, quotaPace, paceLabel } from "./quota-model.js";
 import Quota from "./quota.js";
 import UsageStats from "./usage-stats.js";
 import StatsSettings from "./stats-settings.js";
@@ -23,17 +23,18 @@ export default class StatusBar {
     const selected = this.embedded ? () => statusProviders(StatsSettings.values()) : null;
     this.selected = selected?.();
     this.quota.init({ ...p, statusbar: true, statusProviders: selected }, cx);
-    this.poll(cx);
+    this.startCountdown(cx);
   }
 
-  poll(cx) {
-    if (checking() || this.selected?.length === 0 || this.timers) return;
-    this.timers = [cx.timer.every(300000, cx => this.quota.refresh(cx, true)), cx.timer.every(30000, cx => cx.notify())];
+  startCountdown(cx) {
+    if (checking() || this.selected?.length === 0 || this.redrawTimer) return;
+    this.redrawTimer = cx.timer.every(30000, cx => cx.notify());
   }
 
   close() {
-    for (const task of this.timers ?? []) task?.cancel();
-    this.timers = null;
+    this.redrawTimer?.cancel();
+    this.quota.close();
+    this.redrawTimer = null;
     this.stats?.close(); this.stats = null;
     this.page = "quota"; this.open = false;
   }
@@ -46,9 +47,10 @@ export default class StatusBar {
       if (previous?.length !== 0) this.close();
       return;
     }
+    this.quota.schedule(cx, true);
     const added = this.selected?.filter(id => !previous?.includes(id)) ?? [];
     if (added.length && !checking()) cx.timer.after(0, cx => {
-      this.poll(cx);
+      this.startCountdown(cx);
       for (const id of added) this.quota.refresh(cx, false, id);
     });
     if (this.stats && this.stats.providers.join() !== usageProviders(options).join()) {
@@ -142,9 +144,7 @@ export default class StatusBar {
     const summaries = this.summaries(mode);
     const visible = this.quota.visibleProviders();
     const loading = visible.some(provider => this.quota.pending.has(provider));
-    const wait = visible.length ? Math.max(0, Math.ceil((Math.min(...visible.map(provider => this.quota.started[provider] ?? 0)) + 60000 - Date.now()) / 1000)) : 0;
-    const refreshDisabled = loading || wait > 0 || !visible.length;
-    const refreshHint = loading ? "Refreshing quota…" : !visible.length ? "Show an account in Agents to refresh" : wait ? `Refresh available in ${wait}s` : "Refresh quota";
+    const { disabled: refreshDisabled, hint: refreshHint } = quotaRefresh(visible, this.quota.pending, this.quota.started, Date.now(), options.intervalMinutes);
     const refreshDetails = visible.flatMap(provider => {
       const data = this.quota.data[provider];
       if (!data) return [];

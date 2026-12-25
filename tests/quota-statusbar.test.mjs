@@ -36,7 +36,10 @@ function fixture(state = {}, chrome = "#111214", options = {}) {
   const calls = [], tasks = [], timers = [], timeouts = [];
   const cx = { notify() { notifications++; }, spawn(task) { tasks.push(task(cx)); }, timer: {
     every(ms, task) { const timer = { ms, task }; timers.push(timer); return { cancel() { timers.splice(timers.indexOf(timer), 1); } }; },
-    after(ms, task) { timeouts.push({ at: now + ms, task }); },
+    after(ms, task) {
+      const timer = { at: now + ms, task }; timeouts.push(timer);
+      return { cancel() { const i = timeouts.indexOf(timer); if (i >= 0) timeouts.splice(i, 1); } };
+    },
   } };
   const dependencies = {
     statusProviders, usageProviders, StatsSettings: { values: () => options, open: () => { state.settingsOpened = true; } },
@@ -54,7 +57,7 @@ function fixture(state = {}, chrome = "#111214", options = {}) {
   const StatusBar = view("statusbar", dependencies);
   const bar = new StatusBar(); bar.init({ embedded: Object.hasOwn(options, "status_stats"), node: "/fixture/node", stores: { claude: "/fixture/claude" } }, cx);
   return {
-    bar, calls, state, timers, cx, render: () => bar.render(cx), notifications: () => notifications,
+    bar, calls, state, timers, timeouts, cx, advance(ms) { now += ms; }, render: () => bar.render(cx), notifications: () => notifications,
     click(id) { const control = find(bar.render(cx), id); assert(control, id); control.events.on_click({}, cx); },
     open(value) { find(bar.render(cx), "quota-status-popover").events.on_open_change(value, cx); },
     tick(ms) {
@@ -75,7 +78,7 @@ test("the icon panel controls the strip, popover and polling together and restor
   const f = fixture({ "sessions-plus.quota-hidden": ["codex"] }, undefined, options);
   assert.equal(find(f.render(), "quota-statusbar"), undefined);
   assert.equal(f.timers.length, 0);
-  f.tick(300000); f.bar.quota.refresh(f.cx); assert.equal(f.calls.length, 0);
+  f.tick(900000); f.bar.quota.refresh(f.cx); assert.equal(f.calls.length, 0);
   options.status_stats = true;
   f.render(); f.tick(0); await f.finish();
   assert.deepEqual(f.calls.map(c => c.provider), ["codex"]);
@@ -93,10 +96,10 @@ test("the icon panel controls the strip, popover and polling together and restor
   f.open(true); options.stats_agy = false;
   assert.equal(find(f.render(), "quota-status-popover"), undefined);
   assert.equal(f.timers.length, 0); assert.equal(f.bar.open, false);
-  f.tick(300000); assert.equal(f.calls.length, 2);
+  f.tick(900000); assert.equal(f.calls.length, 2);
   options.stats_codex = true; f.render(); f.tick(0); await f.finish();
   assert.deepEqual(f.calls.map(c => c.provider), ["codex", "agy", "codex"]);
-  assert.equal(f.timers.length, 2);
+  assert.equal(f.timers.length, 1); assert.equal(f.timeouts.length, 1);
   options.status_stats = false;
   assert.equal(find(f.render(), "quota-status-trigger"), undefined);
   assert.equal(f.timers.length, 0);
@@ -142,7 +145,7 @@ test("agy appears after installation and unified login on the next automatic pol
   for (const reason of ["missing-cli", "signed-out"]) {
     await f.finish({ agy: { state: "unavailable", windows: [], reason } });
     assert.equal(find(f.render(), "quota-status-agy"), undefined);
-    f.tick(300000);
+    f.tick(900000);
   }
   await f.finish({ agy: { windows: [row("5h", 2), row("7d", 60)] } });
   assert.deepEqual(f.calls.map(call => call.provider), ["agy", "agy", "agy"]);
@@ -185,16 +188,17 @@ test("opening and rerendering the Popover reuse the existing in-memory reader an
 
 test("short timer only redraws, automatic quota polling respects hidden agents and cooldown", async () => {
   const f = fixture(); await f.finish();
-  assert.deepEqual(f.timers.map(timer => timer.ms).sort((a, b) => a - b), [30000, 300000]);
+  assert.deepEqual(f.timers.map(timer => timer.ms), [30000]);
+  assert.equal(f.timeouts.length, 1); assert.equal(f.timeouts[0].at, 1800000900000);
   const before = f.notifications();
   f.tick(30000);
   assert.equal(f.calls.length, 3); assert(f.notifications() > before);
   f.click("quota-agents"); f.click("quota-show-agy");
-  f.tick(300000); await f.finish();
+  f.tick(900000); await f.finish();
   assert.deepEqual(f.calls.map(call => call.provider), ["claude", "codex", "agy", "claude", "codex"]);
   f.click("quota-refresh");
   assert.equal(f.calls.length, 5);
-  assert.match(text(find(f.render(), "sessions-quota")), /Refreshes every 5 min/);
+  assert.match(text(find(f.render(), "sessions-quota")), /Refreshes every 15 min/);
   assert.doesNotMatch(text(find(f.render(), "sessions-quota")), /while Status is shown/);
 });
 
@@ -224,7 +228,7 @@ test("compact strip shows window percentages with countdowns, plus mode, refresh
   assert.equal(find(f.render(), "quota-status-codex"), undefined);
   assert.deepEqual(f.state["sessions-plus.quota-hidden"], ["codex"]);
   assert.equal(f.calls.length, 3);
-  f.tick(300000); await f.finish();
+  f.tick(900000); await f.finish();
   assert.equal(f.calls.length, 5);
 });
 
@@ -327,16 +331,17 @@ test("right refresh button starts a real read, spins while pending and re-enable
   assert.equal(icon().attributes.spin, 850);
   await f.finish();
   const firstUpdated = f.bar.quota.data.claude.updatedAt;
-  assert.match(button().attributes.tooltip, /Refresh available in 60s/);
+  assert.match(button().attributes.tooltip, /Refresh available in 15 min/);
   assert.match(button().attributes.tooltip, /Claude Code: updated/);
   assert.equal(icon().attributes.spin, undefined);
   f.click("quota-status-refresh");
   assert.equal(f.calls.length, 1);
-  f.tick(59999);
+  f.tick(300000); f.click("quota-status-refresh");
+  assert.equal(f.calls.length, 1);
+  f.tick(599999);
   assert.equal(button().attributes.disabled, true);
-  const notified = f.notifications();
-  f.tick(1);
-  assert(f.notifications() > notified);
+  assert.match(button().attributes.tooltip, /Refresh available in 1s/);
+  f.advance(1); // Click at the deadline before the automatic timer is delivered.
   assert.equal(button().attributes.disabled, false);
   f.click("quota-status-refresh");
   assert.equal(f.calls.length, 2);
@@ -353,7 +358,7 @@ test("right refresh tooltip reports a failed read instead of claiming a new snap
   const f = fixture({ "sessions-plus.quota-hidden": ["codex", "agy"] });
   await f.finish();
   const firstUpdated = f.bar.quota.data.claude.updatedAt;
-  f.tick(60000); f.click("quota-status-refresh");
+  f.advance(900000); f.click("quota-status-refresh");
   await f.finish({ claude: { state: "unavailable", windows: [], message: "Could not reach Claude usage." } });
   assert.equal(f.bar.quota.data.claude.updatedAt, firstUpdated);
   const tooltip = find(f.render(), "quota-status-refresh").attributes.tooltip;
@@ -366,7 +371,7 @@ test("right refresh tooltip reports a failed read instead of claiming a new snap
 test("failed providers show warning icons beside both readings and update times, then clear on success", async () => {
   const f = fixture({ "sessions-plus.quota-hidden": ["agy"] }); await f.finish();
   const previous = f.bar.quota.data.claude.updatedAt;
-  f.tick(60000); f.click("quota-status-refresh");
+  f.advance(900000); f.click("quota-status-refresh");
   await f.finish({ claude: { state: "unavailable", windows: [], message: "Temporary service failure" } });
   const tree = f.render();
   for (const id of ["quota-status-warning-claude", "quota-warning-claude"]) {
@@ -376,7 +381,7 @@ test("failed providers show warning icons beside both readings and update times,
   assert(!find(tree, "quota-status-warning-codex")); assert(!find(tree, "quota-warning-codex"));
   assert.equal(f.bar.quota.data.claude.updatedAt, previous); assert.match(text(find(tree, "quota-updated-claude")), /Stale/);
   assert(nodes(find(tree, "quota-updated-claude")).includes(find(tree, "quota-warning-claude")));
-  f.tick(60000); f.click("quota-status-refresh"); await f.finish();
+  f.advance(900000); f.click("quota-status-refresh"); await f.finish();
   assert(!find(f.render(), "quota-status-warning-claude")); assert(!find(f.render(), "quota-warning-claude"));
 });
 
@@ -416,9 +421,9 @@ test("quota popup refresh is an accessible icon with pending and cooldown feedba
   assert.equal(find(f.render(), "quota-refresh").attributes.disabled, true);
   await f.finish();
   assert.equal(find(f.render(), "quota-refresh").attributes.accessibility_label, "Refresh quota");
-  assert.match(find(f.render(), "quota-refresh").attributes.tooltip, /60s/);
+  assert.match(find(f.render(), "quota-refresh").attributes.tooltip, /15 min/);
   f.click("quota-refresh"); assert.equal(f.calls.length, 1);
-  f.tick(60000); assert.equal(find(f.render(), "quota-refresh").attributes.disabled, false);
+  f.advance(900000); assert.equal(find(f.render(), "quota-refresh").attributes.disabled, false);
   f.click("quota-refresh"); assert.equal(f.calls.length, 2); await f.finish();
 });
 
@@ -465,8 +470,8 @@ test("quota details keep one full-width progress bar per metered window in eithe
   let tree = f.render();
   let details = nodes(find(tree, "quota-card-claude")).filter(node => Object.hasOwn(node.attributes, "w_full") && node.attributes.h === 5);
   assert.equal(details.length, 2); assert(details.every(node => node.attributes.min_w === undefined));
-  assert.match(text(find(tree, "quota-card-claude")), /Resets in/); assert.match(text(find(tree, "sessions-quota")), /Local accounts · Refreshes every 5 min/);
-  assert.equal(find(tree, "quota-refresh").attributes.tooltip, "Refresh available in 60s");
+  assert.match(text(find(tree, "quota-card-claude")), /Resets in/); assert.match(text(find(tree, "sessions-quota")), /Local accounts · Refreshes every 15 min/);
+  assert.equal(find(tree, "quota-refresh").attributes.tooltip, "Refresh available in 15 min");
   f.click("quota-status-mode"); tree = f.render();
   details = nodes(find(tree, "quota-card-claude")).filter(node => Object.hasOwn(node.attributes, "w_full") && node.attributes.h === 5);
   assert.deepEqual(details.map(node => node.childNodes[0].attributes.w), ["10%", "80%"]); assert.equal(f.calls.length, 1);
@@ -572,4 +577,42 @@ test("the lowest remaining window is drawn in the stronger color and reset count
   const [firstMain, , firstReset] = first.childNodes, [secondMain, , secondReset] = second.childNodes;
   assert.equal(secondMain.attributes.text_color, "white"); assert.notEqual(firstMain.attributes.text_color, "white");
   assert.equal(firstReset.attributes.text_color, dot.attributes.text_color); assert.equal(secondReset.attributes.text_color, dot.attributes.text_color);
+});
+
+test("changing the interval reschedules from the last request and never starts a disabled provider", async () => {
+  const options = { status_stats: true, stats_agy: true, intervalMinutes: 20 };
+  const f = fixture({}, undefined, options);
+  await f.finish();
+  assert.equal(JSON.parse(f.calls[0].args[2]).intervalMinutes, 20);
+  assert.match(text(find(f.render(), "sessions-quota")), /Refreshes every 20 min/);
+  f.tick(5 * 60000);
+  options.intervalMinutes = 8;
+  f.render();
+  assert.equal(f.timeouts.length, 1);
+  assert.match(find(f.render(), "quota-refresh").attributes.tooltip, /in 3 min/);
+  f.tick(3 * 60000 - 1);
+  f.click("quota-status-refresh"); assert.equal(f.calls.length, 1);
+  f.tick(1); await f.finish();
+  assert.equal(f.calls.length, 2);
+  assert.equal(JSON.parse(f.calls[1].args[2]).intervalMinutes, 8);
+  options.intervalMinutes = 30;
+  f.render(); f.tick(20 * 60000);
+  assert.equal(f.calls.length, 2);
+  options.intervalMinutes = 10;
+  f.render(); f.tick(0); await f.finish();
+  assert.equal(f.calls.length, 3);
+  options.status_stats = false;
+  f.render(); options.intervalMinutes = 1;
+  f.render(); f.tick(3600000);
+  assert.equal(f.calls.length, 3);
+  assert.equal(f.timeouts.length, 0);
+});
+
+test("a cached result expires relative to the original attempt even in a new view", async () => {
+  const f = fixture({}, undefined, { status_stats: true, stats_claude: true });
+  await f.finish({ claude: { attemptedAt: 1800000000000 - 14 * 60000 } });
+  assert.match(find(f.render(), "quota-status-refresh").attributes.tooltip, /in 1 min/);
+  f.tick(59999); assert.equal(f.calls.length, 1);
+  f.tick(1); assert.equal(f.calls.length, 2);
+  await f.finish();
 });

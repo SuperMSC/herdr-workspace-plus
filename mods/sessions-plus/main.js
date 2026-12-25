@@ -75,7 +75,6 @@ export default class SessionsPlus extends View {
     this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.visible = 60; cx.notify(); });
     this.refresh(cx);
     if (!checking()) cx.timer.every(30000, cx => { if (this.page === "sessions") { this.refresh(cx); if (this.showingTrash) this.refreshTrash(cx); } else cx.notify(); });
-    if (!checking()) cx.timer.every(300000, cx => { if (this.page === "status") this.quota?.refresh(cx, true); });
   }
 
   async read(action = "scan", key = "", stores = this.p.stores ?? {}, liveKeys) {
@@ -405,6 +404,7 @@ export default class SessionsPlus extends View {
     this.consumeChange(cx);
     this.consumeFork(cx);
     if (this.p.role === "sessions") return this.renderSessions(cx);
+    this.quota?.schedule(cx, this.page === "status");
     if (this.page !== "sessions") this.transcriptRequest = null;
     const t = theme();
     const tab = (page, label) => div().id(`sessions-page-${page}`).px(10).py(6).rounded(5).cursor_pointer()
@@ -650,6 +650,7 @@ export default class SessionsPlus extends View {
   async close(cx) {
     this.closed = true;
     this.input?.release();
+    this.quota?.close();
     this.role?.stats?.close?.();
     this.role?.status?.stats?.close?.();
     await this.role?.close?.(cx);

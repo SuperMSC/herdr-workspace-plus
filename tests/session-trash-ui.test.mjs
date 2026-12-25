@@ -74,7 +74,7 @@ function harness({ state = {}, target = session(), role, action = "trash", platf
     Toolbar: class { init() {} render() { return element().id("toolbar-role"); } },
     Footer: class { init() {} render() { return element().id("footer-role"); } },
     StatusBar: class { init() {} render() { return element().id("statusbar-role"); } },
-    Quota: class { init() { this.initialized = true; } render() { return element().id("quota-preserved"); } refresh() {} },
+    Quota: class { init() { this.initialized = true; } schedule(cx, active) { this.active = active; } render() { return element().id("quota-preserved"); } refresh() {} },
   };
   const contextSource = readFileSync(new URL("../mods/sessions-plus/project-context.js", import.meta.url), "utf8").replace(/^import .*;\n/gm, "").replaceAll("export ", "");
   const contextDeps = { focused: dependencies.focused, spaces: dependencies.spaces, panes: dependencies.panes, machines: () => [], shared: dependencies.shared };
@@ -254,7 +254,9 @@ test("Trash list offers Restore confirmation, keeps Status, and reads only plugi
   assert.equal(f.calls[1].args[1], "list"); assert.equal(f.calls[1].args[0], "/fixture/herdr/mods/sessions-plus/trash.mjs");
   find(panel.render(f.cx), "sessions-page-status").events["on_click:"]({}, f.cx);
   assert(find(panel.render(f.cx), "quota-preserved"));
-  assert(f.timers.some(timer => timer.ms === 300000));
+  assert.equal(panel.quota.active, true);
+  find(panel.render(f.cx), "sessions-page-sessions").events["on_click:"]({}, f.cx);
+  panel.render(f.cx); assert.equal(panel.quota.active, false);
 });
 
 test("successful mutation revision refreshes Sessions and Trash exactly once", async () => {

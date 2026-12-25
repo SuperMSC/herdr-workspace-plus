@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
+import { cachedStats } from "./stats-cache.mjs";
 import { claudeWindows, codexWindows, codexUsageDays, agyWindows } from "./quota-model.js";
 
 const parse = text => { try { return JSON.parse(text); } catch { return null; } };
@@ -145,11 +146,17 @@ export function agyQuota({ executable = command("agy"), run = spawnSync, readKey
   return unavailable("agy", output.error?.code === "ETIMEDOUT" ? "Antigravity quota query timed out." : "Antigravity did not return quota. Open the Antigravity CLI to check sign-in, then refresh.");
 }
 
-export async function quota(provider, options = {}) {
+function readQuota(provider, options) {
   if (provider === "claude") return claudeQuota({ store: options.stores?.claude });
   if (provider === "codex") return codexQuota({ store: options.stores?.codex });
   if (provider === "agy") return agyQuota({ blockedVersion: options.blockedVersion });
   return unavailable(provider, "Unknown provider.");
+}
+
+export async function quota(provider, options = {}, read = readQuota) {
+  if (!["claude", "codex", "agy"].includes(provider)) return unavailable(provider, "Unknown provider.");
+  const store = provider === "agy" ? undefined : options.stores?.[provider];
+  return cachedStats(options.appHome, provider, store, () => read(provider, options), { intervalMinutes: options.intervalMinutes });
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

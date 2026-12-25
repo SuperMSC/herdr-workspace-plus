@@ -9,6 +9,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PROVIDERS } from "./model.js";
 import { TOKEN_PROVIDERS, claudeRecord, codexRecord, freshState, retentionStart, summarize, withAccountUsage } from "./usage-model.js";
+import { cachedStats } from "./stats-cache.mjs";
 import { codexAccountUsage } from "./quota.mjs";
 import { PRICING_DATE } from "./usage-pricing.js";
 import { scan } from "./history.mjs";
@@ -176,7 +177,10 @@ export async function collectUsageWithAccount(options = {}, { accountUsage = cod
   const result = collectUsage(options);
   if (options.account === false || !selectedProviders(options).includes("codex")) return result;
   let account;
-  try { account = await accountUsage({ store: options.stores?.codex }); } catch { account = { state: "unavailable", message: "Codex account usage could not be read." }; }
+  const store = options.stores?.codex;
+  try {
+    account = await cachedStats(options.appHome, "codex-usage", store, () => accountUsage({ store }), { intervalMinutes: options.intervalMinutes });
+  } catch { account = { state: "unavailable", message: "Codex account usage could not be read." }; }
   if (account?.state === "ok") return withAccountUsage(result, account.days, { now: result.generatedAt });
   if (account?.reason !== "missing-cli") result.warnings.push(`${account?.message || "Codex account usage is unavailable."} Codex shows local logs only, which miss deleted and ephemeral sessions.`);
   return result;

@@ -1,5 +1,23 @@
 // Only quota fields cross the helper boundary; account identifiers and credentials do not.
 import { clip } from "./text-safe.js";
+export const DEFAULT_STATS_MINUTES = 15;
+export const MAX_STATS_MINUTES = 1440;
+
+export function statsMinutes(value) {
+  return Number.isInteger(value) && value >= 1 && value <= MAX_STATS_MINUTES ? value : DEFAULT_STATS_MINUTES;
+}
+
+// Both refresh controls become available when at least one visible CLI is due.
+export function quotaRefresh(visible, pending, started, now, minutes) {
+  if (!visible.length) return { disabled: true, hint: "Show an account in Agents to refresh" };
+  if (visible.some(id => pending.has(id))) return { disabled: true, hint: "Refreshing quota…" };
+  const due = Math.min(...visible.map(id => (started[id] ?? -Infinity) + statsMinutes(minutes) * 60000));
+  const seconds = Math.ceil((due - now) / 1000);
+  if (seconds <= 0) return { disabled: false, hint: "Refresh quota" };
+  const wait = seconds >= 60 ? Math.ceil(seconds / 60) + " min" : seconds + "s";
+  return { disabled: true, hint: "Refresh available in " + wait };
+}
+
 const label = value => clip(String(value ?? "").replace(/[\x00-\x1f\x7f]/g, " "), 100);
 const finite = value => typeof value === "number" && Number.isFinite(value);
 export function resetTime(value) {

@@ -1,3 +1,4 @@
+import { DEFAULT_STATS_MINUTES, MAX_STATS_MINUTES, statsMinutes, quotaRefresh } from "../../mods/sessions-plus/quota-model.js";
 import { readFileSync } from "node:fs";
 import { markedAgents, UNREAD_KEY, reconcileUnread, VisitHistory } from "../../mods/sessions-plus/workspace-model.js";
 import { dialogScroll } from "../../mods/sessions-plus/dialog-scroll.js";
@@ -33,7 +34,7 @@ export const glassFixture = (div, PathBuilder, Background) =>
 // UI fixtures strip module imports; provide the same scale to their evaluated source.
 // Mods skip periodic timers during `herdr-app check`; fixtures run as a live window unless they pass their own `checking`.
 export function uiFunction(...parameters) {
-  const defaults = { TYPE, dialogScroll, ...glassFixture(), layoutOptions: () => ({}), checking: () => false, markedAgents, UNREAD_KEY, reconcileUnread, VisitHistory, INBOX_SETTLED, settledAgent,
+  const defaults = { DEFAULT_STATS_MINUTES, MAX_STATS_MINUTES, statsMinutes, quotaRefresh, TYPE, dialogScroll, ...glassFixture(), layoutOptions: () => ({}), checking: () => false, markedAgents, UNREAD_KEY, reconcileUnread, VisitHistory, INBOX_SETTLED, settledAgent,
     // The footer's own helpers; tests of the Dock badge and staying awake pass the real Desk.
     Desk: class { tick() {} close() {} }, DOCK_BADGE_KEY, KEEP_AWAKE_KEY, ...switcher, fileIconPath, cacheNote, iconTabs() {},
     hn: namesOff.hn, namesHidden: namesOff.namesHidden, namesToggle: namesOff.namesToggle, HIDE_NAMES_KEY: namesOff.HIDE_NAMES_KEY };

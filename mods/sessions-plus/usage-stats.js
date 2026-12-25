@@ -3,6 +3,7 @@ import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { appHome, checking, exec, theme, shared, setShared, window, settings, openOverlay, closeOverlay } from "herdr";
+import { statsMinutes } from "./quota-model.js";
 import StatsSettings from "./stats-settings.js";
 import { PROVIDERS, UUID, sessionKey } from "./model.js";
 import { providerIcon } from "./icons.js";
@@ -10,7 +11,6 @@ import { RANGES, PLAN_PRICE_KEY, planPrice, planMultiple, planLabel, usageProvid
 import { hn } from "./names.js";
 
 export const USAGE_RANGE_KEY = "sessions-plus.usage-range";
-const STALE_AFTER = 300000;
 
 /**
  * Per-agent usage for the last 7 days and the last 30 days, estimated at API list prices.
@@ -32,16 +32,16 @@ export default class UsageStats {
   // "month" was the earlier calendar-month choice; it now means the last 30 days.
   range() { return ["30d", "month"].includes(shared(USAGE_RANGE_KEY)) ? "30d" : "7d"; }
 
-  /** Reads again only when asked or when the last reading is over five minutes old. */
+  /** Reads again only when asked or when the last reading is due for a refresh. */
   load(cx, force = false) {
     const providers = this.providers;
     if (checking() || !providers.length || this.loading || this.closed || window()?.platform !== "macos") return;
-    if (!force && this.data && Date.now() - this.loadedAt < STALE_AFTER) return;
+    if (!force && this.data && Date.now() - this.loadedAt < statsMinutes(StatsSettings.values().intervalMinutes) * 60000) return;
     this.loading = true; this.error = ""; cx.notify();
     cx.spawn(async cx => {
       try {
         if (this.closed || providers !== this.providers || providers.join() !== usageProviders(StatsSettings.values()).join()) return;
-        const options = { stores: this.p.stores ?? {}, appHome: appHome(), providers };
+        const options = { stores: this.p.stores ?? {}, appHome: appHome(), providers, intervalMinutes: statsMinutes(StatsSettings.values().intervalMinutes) };
         const result = await exec(this.p.node || "node", [appHome() + "/mods/sessions-plus/usage-stats.mjs", JSON.stringify(options)], { timeout: 90000 });
         let data;
         try { data = JSON.parse(result.stdout); } catch { throw new Error("Usage statistics need Node.js 22+ on PATH. Set the mod's node prop to its executable if needed."); }
@@ -217,7 +217,7 @@ export default class UsageStats {
 
   header(t, range) {
     const refresh = this.button(t, "usage-refresh", svg("mods/sessions-plus/refresh.svg").id("usage-refresh-icon").size(14).flex_none().when(this.loading, el => el.spin(850)), false, cx => this.load(cx, true), this.loading)
-      .size(24).p(0).rounded(4).flex().items_center().justify_center().tooltip(this.loading ? "Reading local logs…" : "Read usage again").accessibility_label("Refresh usage");
+      .size(24).p(0).rounded(4).flex().items_center().justify_center().tooltip(this.loading ? "Reading local logs…" : `Refresh local usage · Account totals update at most once every ${statsMinutes(StatsSettings.values().intervalMinutes)} min`).accessibility_label("Refresh usage");
     const updated = this.loadedAt ? new Date(this.loadedAt) : null;
     return h_flex().flex_none().items_center().gap(3).when(this.compact, el => el.pr(8))
       .when(!this.compact, el => el.child(div().text_size(TYPE.lg).font_semibold().mr(8).child("Usage stats")))

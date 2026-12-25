@@ -5,11 +5,12 @@ import { appHome, checking, exec, theme, shared, setShared, window } from "herdr
 import StatsSettings from "./stats-settings.js";
 import { PROVIDERS } from "./model.js";
 import { providerIcon } from "./icons.js";
-import { percentage, resetLabel, quotaWarning, quotaPace, paceLabel } from "./quota-model.js";
+import { statsMinutes, quotaRefresh, percentage, resetLabel, quotaWarning, quotaPace, paceLabel } from "./quota-model.js";
 
 export default class Quota {
   init(p, cx) {
     this.p = p; this.data = {}; this.pending = new Set(); this.started = {}; this.showAgents = false;
+    this.active = true;
     if (!checking()) this.refresh(cx);
   }
 
@@ -34,25 +35,51 @@ export default class Quota {
     cx.notify();
   }
 
+  paused(provider) {
+    const previous = this.data[provider];
+    return Boolean(previous?.blockedVersion) || (provider !== "agy" && ["missing-cli", "signed-out"].includes(previous?.reason));
+  }
+
+  // A single timer tracks the earliest due provider, including after an interval
+  // edit, a new selection or a cache hit from a different view.
+  schedule(cx, active = this.active) {
+    this.active = active;
+    const interval = statsMinutes(StatsSettings.values().intervalMinutes) * 60000;
+    const due = active && !checking() ? Math.min(...this.visibleProviders()
+      .filter(id => !this.pending.has(id) && !this.paused(id) && Number.isFinite(this.started[id]))
+      .map(id => this.started[id] + interval)) : Infinity;
+    if (this.next === due) return;
+    this.timer?.cancel(); this.timer = null; this.next = due;
+    if (Number.isFinite(due)) this.timer = cx.timer.after(Math.max(0, due - Date.now()), cx => {
+      if (!this.active || this.next !== due) return;
+      this.next = null; this.timer = null;
+      this.refresh(cx, true);
+      this.schedule(cx);
+    });
+  }
+
+  close() { this.active = false; this.timer?.cancel(); this.timer = null; this.next = null; }
+
   refresh(cx, automatic = false, onlyProvider = null) {
     const visible = this.visibleProviders();
     if (!visible.length || window()?.platform !== "macos") return;
+    const interval = statsMinutes(StatsSettings.values().intervalMinutes) * 60000;
     for (const provider of visible) {
       if (onlyProvider && provider !== onlyProvider) continue;
-      const previous = this.data[provider];
-      // Recheck agy on the next poll after installation or unified sign-in.
-      const paused = Boolean(previous?.blockedVersion) || (provider !== "agy" && ["missing-cli", "signed-out"].includes(previous?.reason));
-      if (this.pending.has(provider) || Date.now() - (this.started[provider] ?? 0) < 60000 || (automatic && paused)) continue;
+      if (this.pending.has(provider) || Date.now() - (this.started[provider] ?? -Infinity) < interval || (automatic && this.paused(provider))) continue;
       this.pending.add(provider);
       cx.spawn(async cx => {
         try {
-          if (!this.visibleProviders().includes(provider)) return;
+          const intervalMinutes = statsMinutes(StatsSettings.values().intervalMinutes);
+          if (!this.active || !this.visibleProviders().includes(provider) ||
+              Date.now() - (this.started[provider] ?? -Infinity) < intervalMinutes * 60000) return;
           this.started[provider] = Date.now();
-          cx.timer.after(60000, cx => cx.notify());
-          const options = { stores: this.p.stores ?? {}, blockedVersion: shared("sessions-plus.agy-usage-blocked") };
+          const options = { appHome: appHome(), intervalMinutes, stores: this.p.stores ?? {}, blockedVersion: shared("sessions-plus.agy-usage-blocked") };
           const result = await exec(this.p.node || "node", [appHome() + "/mods/sessions-plus/quota.mjs", provider, JSON.stringify(options)]);
           const next = JSON.parse(result.stdout);
           if (result.code || next.provider !== provider || !Array.isArray(next.windows)) throw new Error("Invalid quota response");
+          // Reopening the view can return another reader's cached result.
+          if (Number.isFinite(next.attemptedAt)) this.started[provider] = next.attemptedAt;
           if (next.blockedVersion) setShared("sessions-plus.agy-usage-blocked", next.blockedVersion);
           const previous = this.data[provider];
           const removed = ["missing-cli", "signed-out"].includes(next.reason);
@@ -60,7 +87,7 @@ export default class Quota {
         } catch {
           const previous = this.data[provider];
           this.data[provider] = previous?.windows.length ? { ...previous, state: "stale", message: "Refresh failed; showing the previous reading." } : { provider, state: "unavailable", windows: [], message: "Quota reader unavailable. Check Node.js and CLI sign-in." };
-        } finally { this.pending.delete(provider); cx.notify(); }
+        } finally { this.pending.delete(provider); this.schedule(cx); cx.notify(); }
       });
     }
     cx.notify();
@@ -71,9 +98,8 @@ export default class Quota {
     const visible = this.visibleProviders(), managed = this.p.statusProviders?.() != null;
     const available = visible.filter(provider => (["ok", "stale"].includes(this.data[provider]?.state) && this.data[provider]?.windows.length) || quotaWarning(this.data[provider]));
     const loading = visible.some(provider => this.pending.has(provider));
-    const remaining = visible.length ? Math.max(0, Math.ceil((Math.min(...visible.map(provider => this.started[provider] ?? 0)) + 60000 - Date.now()) / 1000)) : 0;
-    const refreshDisabled = loading || remaining > 0 || !visible.length;
-    const refreshHint = loading ? "Refreshing quota…" : !visible.length ? "Show an account in Agents to refresh" : remaining ? `Refresh available in ${remaining}s` : "Refresh quota";
+    const minutes = statsMinutes(StatsSettings.values().intervalMinutes);
+    const { disabled: refreshDisabled, hint: refreshHint } = quotaRefresh(visible, this.pending, this.started, Date.now(), minutes);
     const button = (id, text, selected, click) => div().id(id).px(7).py(4).rounded(5).bg(selected ? t.selected : t.surface).text_color(selected ? t.foreground : t.muted).cursor_pointer().hover(el => el.bg(t.hover)).on_click(click).child(text);
     const card = provider => {
       const data = this.data[provider], loading = this.pending.has(provider), stale = data?.state === "stale", warning = quotaWarning(data);
@@ -114,6 +140,6 @@ export default class Quota {
           visible.includes(provider), (_e, cx) => this.toggleProvider(provider, cx)).flex_1().min_w(0))))))
       .child(v_flex().id("quota-cards").when(this.p.statusbar, el => el.flex_initial()).when(!this.p.statusbar, el => el.flex_1()).min_h(0).overflow_y_scrollbar().p(8).gap(9).pr(16).children(available.map(card))
         .when(!available.length, el => el.child(div().p(10).text_color(t.muted).child(!visible.length ? "All agents are hidden. Open Agents to show account quota." : loading ? "Reading account quota…" : "No account quota to show."))))
-      .child(div().px(10).py(7).text_size(TYPE.xs).text_color(t.dim).flex_none().child(window()?.platform === "macos" ? this.p.statusbar ? "Local accounts · Refreshes every 5 min" : "Local accounts · Refreshes every 5 min while Status is shown" : "Account quota currently requires macOS"));
+      .child(div().px(10).py(7).text_size(TYPE.xs).text_color(t.dim).flex_none().child(window()?.platform === "macos" ? `Local accounts · Refreshes every ${minutes} min${this.p.statusbar ? "" : " while Status is shown"}` : "Account quota currently requires macOS"));
   }
 }
