@@ -42,6 +42,8 @@ import { projectContext } from "./project-context.js";
 import { reconcileZen, zenFooter } from "./zen-model.js";
 import { cardFill, rim, glassDialog, popoverSurface, openOverlay, menuRow } from "./glass.js";
 
+const FILTER_WIDTH = 180, FILTER_PADDING = 8;
+
 function location() {
   const context = projectContext();
   return { cwd: context.cwd || "", on: context.on ?? null, remote: Boolean(context.on) };
@@ -435,7 +437,7 @@ export default class SessionsPlus extends View {
       .when(Boolean(current.provider), el => el.child(providerIcon(current.provider, 15)))
       .tooltip(current.label).accessibility_label(current.label)
       .child(div().flex_1().min_w(0).truncate().child(current.label)).child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child("▾"));
-    const content = popoverSurface(t, v_flex().id(`${id}-menu`).w(190).p(5))
+    const content = popoverSurface(t, v_flex().id(`${id}-menu`).w(plain ? 190 : FILTER_WIDTH - 2 * FILTER_PADDING).p(5))
       .text_size(TYPE.md).text_color(t.foreground)
       .on_key_down((event, cx) => {
         const key = String(event.key ?? "").toLowerCase();
@@ -445,12 +447,12 @@ export default class SessionsPlus extends View {
           cx.notify();
         } else if (key === "enter") select(options[this.filterIndex] ?? current, cx);
       })
-      .children(options.map((option, index) => menuRow(t, h_flex().id(`${id}-option-${option.value}`).h(31).px(8).gap(7).items_center(),
+      .children(options.map((option, index) => menuRow(t, h_flex().id(`${id}-option-${option.value}`).h(31).px(plain ? 8 : 6).gap(plain ? 7 : 5).items_center(),
         open && this.filterIndex === index)
         .on_click((_event, cx) => select(option, cx))
         .child(div().w(14).text_color(t.accent).child(option.value === value ? "✓" : ""))
         .when(Boolean(option.provider), el => el.child(providerIcon(option.provider, 16)))
-        .child(div().flex_1().child(option.label))));
+        .child(div().flex_1().min_w(0).truncate().child(option.label))));
     return div().flex_1().min_w(0).child(Popover.new(`${id}-popover`).open(open).anchor("top_left")
       .on_open_change((open, cx) => {
         if (open) { this.filterMenu = id; this.filterIndex = Math.max(0, options.findIndex(option => option.value === value)); }
@@ -538,7 +540,7 @@ export default class SessionsPlus extends View {
     const rows = matching ? inScope.flatMap(row => matching.has(row) ? [row] : transcript.hits.has(row.key) ? [{ ...row, inTranscript: true }] : []) : textMatches;
     const smallButton = (id, label, callback) => div().id(id).px(6).py(3).rounded(4).cursor_pointer().text_color(t.muted).hover(el => el.bg(t.hover)).on_click(callback).child(label);
     const folder = hn.name(context.cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop()) || context.cwd || "No folder", contextPath = hn.path(context.cwd);
-    const filters = popoverSurface(t, v_flex().id("sessions-filter-content").w(220).p(8).gap(6), 6).text_color(t.foreground).text_size(TYPE.md)
+    const filters = popoverSurface(t, v_flex().id("sessions-filter-content").w(FILTER_WIDTH).p(FILTER_PADDING).gap(6), 6).text_color(t.foreground).text_size(TYPE.md)
       .child(div().px(1).text_size(TYPE.sm).text_color(t.muted).child("Agent"))
       .child(this.filterDropdown("sessions-provider", this.provider, [
         { value: "all", label: "All agents" }, ...Object.entries(PROVIDERS).map(([value, label]) => ({ value, label, provider: value })),
@@ -582,12 +584,21 @@ export default class SessionsPlus extends View {
         .when(detailed && this.all && Boolean(row.cwd), el => el.child(div().pl(21).pr(30).min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(cwd)));
     };
     const bare = this.p?.bare === true;
-    const folderInfo = !this.all && v_flex().id("sessions-context").px(10).pt(6).pb(4).gap(1).flex_none()
-        .child(h_flex().h(18).line_height("18px").gap(6).items_center().min_w(0)
-          .child(svg("mods/workspace-chrome/folder.svg").size(14).flex_none().text_color(t.muted))
-          .child(div().flex_1().min_w(0).truncate().font_medium().tooltip(contextPath).child(folder))
-          .when(Boolean(context.on), el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child("@" + hn.machine(context.on)))))
-        .when(detailed && Boolean(context.cwd), el => el.child(div().pl(20).min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(contextPath).child(contextPath)));
+    const showPath = detailed && Boolean(contextPath) && contextPath !== folder;
+    const machine = context.on ? "@" + hn.machine(context.on) : "";
+    const folderInfo = !this.all && h_flex().id("sessions-context").h(28).px(10).gap(6).items_center().min_w(0).flex_none()
+      .child(svg("mods/workspace-chrome/folder.svg").size(14).flex_none().text_color(t.muted))
+      .child(div().min_w(0).truncate().text_ellipsis_middle().font_medium().tooltip(contextPath || folder)
+        .when(!showPath, el => el.flex_1()).child(folder))
+      // Measure only leftover space. Keep the empty slot mounted so widening the panel restores the path.
+      .when(showPath, el => el.child(div().id("sessions-context-path").flex_1().min_w(0).h(18).line_height("18px")
+        .truncate().text_ellipsis_middle().text_size(TYPE.xs).text_color(t.dim).tooltip(contextPath)
+        .on_size_change(({ width }, cx) => {
+          const narrow = width < 72;
+          if (narrow !== Boolean(this.hideInlinePath)) { this.hideInlinePath = narrow; cx.notify(); }
+        })
+        .when(!this.hideInlinePath, node => node.child(contextPath))))
+      .when(Boolean(machine), el => el.child(div().flex_none().max_w("32%").min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(machine).child(machine)));
     return v_flex().id("sessions-plus").size_full().min_h(0).min_w(0).bg(bare ? cardFill(t) : t.chrome || t.surface).text_color(t.foreground).text_size(TYPE.md)
       .when(Boolean(bare && t.glass_rim), el => el.relative().child(rim(t)))
       .child(h_flex().id("sessions-toolbar").h(32).px(8).gap(4).items_center().min_w(0).flex_none()

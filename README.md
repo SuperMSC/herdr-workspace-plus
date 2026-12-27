@@ -259,6 +259,8 @@ Select a diff line, **Shift-click** a range, then **Comment selection / Comment 
 
 ## Sessions
 
+In **This folder**, the folder name and path share one line. Long paths shorten in the middle. When space is tight or Compact mode is on, only the name and any remote host remain. Hover over the name to see the full path. The **Agent** and **Source** filters open in a narrow popover, with each list aligned to its field.
+
 Click **Sessions** after Changes to use the full right panel; click again to close it. **This folder / All folders**, the Agent/Source filter menu and search by title, path, provider or ID narrow the list. Source options include Main, Auto review, Subagent and Unknown. The **…** menu holds Notes, Project commands, Pending prompts, Session Trash, Projects and Tools; row **⋯** actions apply to that captured session.
 
 Use **Switch** for a running Herdr session or **Resume** for local history in its original directory. Resume invokes `claude --resume <id>`, `codex resume <id>` or `agy --conversation <id>` with normal CLI configuration. **Rename** sets a local display name; empty restores the original. **Last Answer / Preview** reads local Claude/Codex answers on demand and offers bookmarks, extracts and annotations. History refreshes every 30 seconds, scanning up to 6,000 entries and 500 recent records/provider; large JSONL metadata is read from the ends. Codex archived records and nested Claude subagent files are excluded. Exact visible session IDs merge live/history entries; other live terminals remain separate.

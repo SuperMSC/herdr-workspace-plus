@@ -407,6 +407,19 @@ test("Scope and Agent filters open real menus, then select directly without laun
   }
 });
 
+test("Sessions sizes Agent and Source lists to the narrow filter panel without changing scope or tools", async () => {
+  const f = harness({ role: "sessions" }), panel = f.panel();
+  await f.finish();
+  const tree = panel.render(f.cx), filter = find(tree, "sessions-filter-content").attributes;
+  assert.equal(filter.w, 180);
+  for (const id of ["sessions-provider-menu", "sessions-source-menu"]) {
+    assert.equal(find(tree, id).attributes.w, filter.w - 2 * filter.p);
+  }
+  assert.match(text(find(tree, "sessions-source-option-unknown")), /Unknown source/);
+  assert.equal(find(tree, "sessions-scope-menu").attributes.w, 190);
+  assert.equal(find(tree, "sessions-tools-menu").attributes.w, 220);
+});
+
 test("only one filter menu stays open and a late close event cannot close the other menu", async () => {
   const f = harness({ role: "sessions" }), panel = f.panel(); await f.finish();
   const scope = find(panel.render(f.cx), "sessions-scope-popover").events["on_open_change:"];
@@ -660,6 +673,44 @@ test("Sessions keeps its 32pt header above the context and search", async () => 
     assert.equal(Boolean(find(tree, "sessions-context")), !all);
   }
 });
+
+test("Sessions keeps folder, path and remote host on one row and hides redundant paths", async () => {
+  const cwd = "/fixture/long/project/path/workspace";
+  const context = { focus: { cwd }, spaces: [{ active: true, machine: "build-machine" }] };
+  const f = harness({ role: "sessions", context }), panel = f.panel();
+  await f.finish();
+  const header = () => find(panel.render(f.cx), "sessions-context");
+  const row = header();
+  assert.equal(row.attributes.h, 28);
+  assert.equal(row.attributes.items_center, true);
+  assert.deepEqual(row.childNodes.map(text), ["", "workspace", cwd, "@build-machine"]);
+  const [, name, path, host] = row.childNodes;
+  assert.equal(name.attributes.tooltip, cwd);
+  assert.equal(path.attributes.tooltip, cwd);
+  assert.equal(path.attributes.text_ellipsis_middle, true);
+  assert.equal(host.attributes.tooltip, "@build-machine");
+  for (const node of [name, path, host]) assert.equal(node.attributes.truncate, true);
+  assert.equal(name.attributes.text_ellipsis_middle, true);
+  const resizePath = width => find(header(), "sessions-context-path").events["on_size_change:"]({ width }, f.cx);
+  const before = f.notifications();
+  resizePath(71);
+  assert.deepEqual(header().childNodes.map(text), ["", "workspace", "", "@build-machine"]);
+  assert.equal(header().childNodes[1].attributes.tooltip, cwd);
+  resizePath(0);
+  assert.equal(f.notifications(), before + 1);
+  resizePath(72);
+  assert.deepEqual(header().childNodes.map(text), ["", "workspace", cwd, "@build-machine"]);
+  assert.equal(f.notifications(), before + 2);
+  f.state["project-spaces.density.v1"] = "compact";
+  assert.deepEqual(header().childNodes.map(text), ["", "workspace", "@build-machine"]);
+  f.state["project-spaces.density.v1"] = "detailed";
+  context.focus.cwd = "/";
+  context.spaces = [];
+  assert.deepEqual(header().childNodes.map(text), ["", "/"]);
+  context.focus.cwd = "";
+  assert.deepEqual(header().childNodes.map(text), ["", "No folder"]);
+});
+
 test("the sidebar footer keeps settings and machine selection without a border", () => {
   const calls = [], overlays = [];
   const Footer = viewClass("sidebar-footer", {
