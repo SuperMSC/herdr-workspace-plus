@@ -1,3 +1,4 @@
+import { hoverHint } from "./glass.js";
 // Chooses a project's icon and color. Each click is kept at once, so both can be tried before closing.
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
@@ -31,13 +32,11 @@ export default class IconPicker {
   }
   render() {
     const t = theme(), meta = this.meta(), mark = projectMark(t, this.p.name, meta.color ?? null, true);
-    const cell = ({ id, label }, index) => div().id("project-icon-" + id).size(CELL).flex_none().flex().items_center().justify_center().rounded(8).cursor_pointer()
+    const cell = ({ id, label }, index) => hoverHint(t, "project-icon-" + id, div().id("project-icon-" + id).size(CELL).flex_none().flex().items_center().justify_center().rounded(8).cursor_pointer()
       .bg(meta.icon === id ? mark.background : t.raised).text_color(meta.icon === id ? mark.foreground : t.foreground)
-      .border_1().border_color(index === this.at ? t.accent : "#00000000").when(meta.icon !== id, el => el.hover(s => s.bg(t.hover)))
-      .tooltip(label).on_click((_e, cx) => { this.at = index; this.icon(id, cx); }).child(svg(projectIconFile(id)).size(20));
-    const swatch = (color, index) => div().id("project-color-" + (color ? index : "auto")).size(20).flex_none().rounded(10).cursor_pointer()
-      .bg(color ? projectMark(t, this.p.name, color, true).background : t.raised).border_2().border_color((meta.color ?? null) === color ? t.foreground : t.popover)
-      .tooltip(color ? "Project color" : "Automatic color").on_click((_e, cx) => this.color(color, cx));
+      .border_1().border_color(index === this.at ? t.accent : "#00000000").when(meta.icon !== id, el => el.hover(s => s.bg(t.hover))).on_click((_e, cx) => { this.at = index; this.icon(id, cx); }).child(svg(projectIconFile(id)).size(20)), label);
+    const swatch = (color, index) => hoverHint(t, "project-color-" + (color ? index : "auto"), div().id("project-color-" + (color ? index : "auto")).size(20).flex_none().rounded(10).cursor_pointer()
+      .bg(color ? projectMark(t, this.p.name, color, true).background : t.raised).border_2().border_color((meta.color ?? null) === color ? t.foreground : t.popover).on_click((_e, cx) => this.color(color, cx)), color ? "Project color" : "Automatic color");
     const button = (id, label, action) => div().id(id).h(28).px(11).flex_none().flex().items_center().rounded(7).cursor_pointer().bg(t.raised).hover(s => s.bg(t.hover)).on_click(action).child(label);
     return v_flex().id("project-icon-picker").track_focus(this.handle).size_full().min_h(0).p(18).gap(12).bg(t.popover).text_color(t.foreground).text_size(TYPE.md)
       .on_key_down((e, cx) => this.key(e, cx))

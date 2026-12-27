@@ -1,4 +1,4 @@
-import { popoverSurface } from "./glass.js";
+import { hoverHint, hoverDetails, popoverSurface } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Popover } from "gpui-base";
@@ -175,18 +175,19 @@ export default class StatusBar {
       .text_color(loading ? t.accent : t.muted).disabled(refreshDisabled).accessibility_label("Refresh quota")
       .when(refreshDisabled, el => el.cursor_default().opacity(loading ? 1 : 0.45))
       .when(!refreshDisabled, el => el.cursor_pointer().hover(el => el.bg(t.hover).text_color(t.foreground)))
-      .tooltip([refreshHint, ...refreshDetails].join("\n"))
       .on_mouse_down("left", stop).on_click((_event, cx) => { if (!refreshDisabled) this.quota.refresh(cx); })
       .child(svg("mods/sessions-plus/refresh.svg").id("quota-status-refresh-icon").size(14).flex_none().when(loading, el => el.spin(850)));
     const groups = h_flex().id("quota-status-trigger").h(24).line_height("16px").min_w(0).max_w(quotaWidth).gap(6).items_center().cursor_pointer()
-      .children((collapsed ? [] : summaries).map(item => h_flex().id(`quota-status-${item.provider}`).h(24).line_height("16px").px(5).gap(6).flex_none().items_center().rounded(5)
-        .hover(el => el.bg(t.hover)).tooltip(item.tooltip)
-        .child(providerIcon(item.provider, 15))
-        .when(!minimal, el => el.child(this.labelParts(item, label === full, t, orange)))
-        .when(Boolean(item.warning), el => el.child(div().id(`quota-status-warning-${item.provider}`).size(13).flex_none().text_color(t.ansi3).tooltip(item.warning).accessibility_label(`${PROVIDERS[item.provider]}: ${item.warning}`).child(svg("mods/sessions-plus/warning.svg").size(13))))))
-      .when(collapsed || (!summaries.length && !loading), el => el.child(div().text_color(t.muted).tooltip("Open quota details").child("Quota")))
-      .when(collapsed && warnings.length > 0, el => el.child(div().id("quota-status-warning").size(13).flex_none().text_color(t.ansi3)
-        .tooltip(warnings.map(item => `${PROVIDERS[item.provider]}: ${item.warning}`).join("\n")).accessibility_label("Quota refresh failed; open details").child(svg("mods/sessions-plus/warning.svg").size(13))))
+      .children((collapsed ? [] : summaries).map(item => {
+        const entry = h_flex().id(`quota-status-${item.provider}`).h(24).line_height("16px").px(5).gap(6).flex_none().items_center().rounded(5)
+          .hover(el => el.bg(t.hover))
+          .child(providerIcon(item.provider, 15))
+          .when(!minimal, el => el.child(this.labelParts(item, label === full, t, orange)))
+          .when(Boolean(item.warning), el => el.child(hoverHint(t, `quota-status-warning-${item.provider}`, div().id(`quota-status-warning-${item.provider}`).size(13).flex_none().text_color(t.ansi3).accessibility_label(`${PROVIDERS[item.provider]}: ${item.warning}`).child(svg("mods/sessions-plus/warning.svg").size(13)), item.warning)));
+        return this.open ? entry : hoverDetails(t, "quota-" + item.provider, entry, item.tooltip, "bottom_right");
+      }))
+      .when(collapsed || (!summaries.length && !loading), el => el.child(hoverHint(t, "quota-open", div().text_color(t.muted).child("Quota"), "Open quota details")))
+      .when(collapsed && warnings.length > 0, el => el.child(hoverHint(t, "quota-status-warning", div().id("quota-status-warning").size(13).flex_none().text_color(t.ansi3).accessibility_label("Quota refresh failed; open details").child(svg("mods/sessions-plus/warning.svg").size(13)), warnings.map(item => `${PROVIDERS[item.provider]}: ${item.warning}`).join("\n"))))
       .when(!summaries.length && loading, el => el.child(div().text_color(t.dim).child("…")));
     const viewport = globalThis.window?.viewport_size?.()?.height, zoom = Number(settings().zoom) || 1;
     const available = Number.isFinite(viewport) && viewport > 0 ? Math.max(POPOVER_MIN_H, Math.floor(viewport / zoom) - POPOVER_MARGIN) : POPOVER_MAX_H;
@@ -201,16 +202,16 @@ export default class StatusBar {
         // Reserve that same height until Stats can lay out its own cards.
         .when(this.page === "stats" && this.stats?.loading && !this.stats.data, el => el.min_h(Math.min(this.quotaHeight ?? STATS_FALLBACK_H, available)))
         .when(hasStats, el => el.child(h_flex().id("quota-popover-pages").flex_none().px(8).pt(7).gap(3)
-          .children([["quota", "Quota", "Account quota windows"], ["stats", "Stats", "Usage for the last 7 days and the last 30 days"]].map(([page, label, hint]) => div().id(`quota-popover-page-${page}`).px(9).py(4).rounded(5)
-            .bg(this.page === page ? t.selected : t.surface).text_color(this.page === page ? t.foreground : t.muted).cursor_pointer().hover(el => el.bg(t.hover)).tooltip(hint)
-            .on_click((_event, cx) => this.showPage(page, cx)).child(label)))))
+          .children([["quota", "Quota", "Account quota windows"], ["stats", "Stats", "Usage for the last 7 days and the last 30 days"]].map(([page, label, hint]) => hoverHint(t, `quota-popover-page-${page}`, div().id(`quota-popover-page-${page}`).px(9).py(4).rounded(5)
+            .bg(this.page === page ? t.selected : t.surface).text_color(this.page === page ? t.foreground : t.muted).cursor_pointer().hover(el => el.bg(t.hover))
+            .on_click((_event, cx) => this.showPage(page, cx)).child(label), hint)))))
         .child(v_flex().flex_initial().min_h(0).child(this.page === "stats" && this.stats ? this.stats.render(cx) : this.quota.render())));
     return h_flex().id("quota-statusbar").on_size_change(size("width")).size_full().min_w(0).px(6).gap(4).items_center().bg(t.chrome).when(!this.embedded, el => el.border_t(1).border_color(t.border)).text_size(TYPE.sm).line_height("16px")
-      .child(div().id("quota-status-mode").on_size_change(size("modeWidth")).h(24).line_height("16px").px(4).flex_none().flex().items_center().rounded(5).text_color(t.dim)
-        .cursor_pointer().hover(el => el.bg(t.hover)).tooltip("Click to switch between remaining and used quota")
+      .child(hoverHint(t, "quota-status-mode", div().id("quota-status-mode").on_size_change(size("modeWidth")).h(24).line_height("16px").px(4).flex_none().flex().items_center().rounded(5).text_color(t.dim)
+        .cursor_pointer().hover(el => el.bg(t.hover))
         .on_mouse_down("left", stop).on_click(() => setShared("sessions-plus.quota-mode", mode === "remaining" ? "used" : "remaining"))
-        .child(mode === "used" ? "Used" : "Remaining"))
+        .child(mode === "used" ? "Used" : "Remaining"), "Click to switch between remaining and used quota"))
       .child(div().flex_initial().min_w(0).overflow_hidden().child(details))
-      .child(refresh);
+      .child(hoverDetails(t, "quota-refresh", refresh, [refreshHint, ...refreshDetails].join("\n"), "bottom_right"));
   }
 }

@@ -1,3 +1,4 @@
+import { hoverHint } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
@@ -35,7 +36,7 @@ export default class HunkDialog {
     return v_flex().id("hunk-operation").size_full().min_h(0).p(14).gap(12).bg(t.popover).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
       .on_key_down((event, cx) => { if (event.key === "escape") { if (!this.busy) closeOverlay(this.p.overlay); cx.stop_propagation(); } })
       .child(div().font_semibold().text_size(TYPE.lg).child(request.action === "stage" ? "Stage selected hunk" : "Unstage selected hunk"))
-      .child(div().truncate().tooltip(request.root + "/" + request.file.path).child(request.file.path || "No file selected"))
+      .child(hoverHint(t, "hunk-source", div().truncate().child(request.file.path || "No file selected"), request.root + "/" + request.file.path, div().min_w(0)))
       .child(div().text_color(t.muted).child(request.hunk.header || ""))
       .child(div().text_color(t.dim).child("Only this hunk changes in the Git index. Working files and other staged changes are kept."))
       .child(dialogScroll(v_flex().flex_1().min_h(30), div().flex_1().min_h(30).text_color(this.error ? t.ansi1 : t.muted).child(this.error || "Checking source versions and updating the selected hunk…")))

@@ -1,4 +1,4 @@
-import { openOverlay } from "./glass.js";
+import { hoverHint, openOverlay } from "./glass.js";
 // Compare picker: choose a base and a target, or a stash, then read the diff in the larger
 // Changes preview. Read only; choices are captured as commit IDs when Compare is pressed.
 import { TYPE } from "./type-scale.js";
@@ -86,10 +86,10 @@ export default class CompareDialog {
   close() { this.closed = true; ++this.revision; this.inputs?.base?.release(); this.inputs?.target?.release(); }
 
   button(id, label, action, t, { selected = false, disabled = false, tooltip = label } = {}) {
-    return div().id(id).h(26).px(9).flex_none().flex().items_center().rounded(5).text_size(TYPE.sm)
-      .bg(selected ? t.selected : t.raised).text_color(disabled ? t.dim : selected ? t.foreground : t.muted).tooltip(tooltip)
+    return hoverHint(t, id, div().id(id).h(26).px(9).flex_none().flex().items_center().rounded(5).text_size(TYPE.sm)
+      .bg(selected ? t.selected : t.raised).text_color(disabled ? t.dim : selected ? t.foreground : t.muted)
       .when(!disabled, el => el.cursor_pointer().hover(el => el.bg(t.hover)))
-      .on_click((_event, cx) => { if (!disabled) action(cx); }).child(label);
+      .on_click((_event, cx) => { if (!disabled) action(cx); }).child(label), tooltip);
   }
 
   column(side, t) {
@@ -108,7 +108,7 @@ export default class CompareDialog {
           .on_click((_event, cx) => { this[side] = choice; this.error = ""; cx.notify(); })
           .child(div().w(64).flex_none().truncate().text_size(TYPE.xs).text_color(t.dim).child(KIND[choice.kind] || choice.kind))
           .child(div().flex_none().max_w(200).truncate().child(shownRef(choice)))
-          .child(div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(choice.kind === "stash" ? shownText(choice.detail || choice.label, this.choices, choice.detail) : choice.detail || shownRef(choice)).child(choice.kind === "stash" ? shownText(choice.detail || "", this.choices, choice.detail) : choice.detail || ""))))
+          .child(hoverHint(t, `compare-${side}-${index}`, div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(choice.kind === "stash" ? shownText(choice.detail || "", this.choices, choice.detail) : choice.detail || ""), choice.kind === "stash" ? shownText(choice.detail || choice.label, this.choices, choice.detail) : choice.detail || shownRef(choice), div().flex_1().min_w(0)))))
         .when(all.length > rows.length, el => el.child(div().p(6).text_size(TYPE.xs).text_color(t.dim).child(`Showing ${rows.length} of ${all.length} · filter to narrow`)))
         .when(!rows.length && !this.loading, el => el.child(div().p(6).text_size(TYPE.sm).text_color(t.dim).child(query ? "No match" : "Nothing to choose"))));
   }
@@ -135,7 +135,7 @@ export default class CompareDialog {
         .child(this.button("compare-tab-refs", "Branches & commits", cx => { this.tab = "refs"; cx.notify(); }, t, { selected: this.tab === "refs" }))
         .child(this.button("compare-tab-stashes", `Stashes (${this.stashes.length})`, cx => { this.tab = "stashes"; cx.notify(); }, t, { selected: this.tab === "stashes" }))
         .child(refreshButton(t, "compare-refresh", "Refresh compare choices", cx => this.refresh(cx), { loading: this.loading, hint: "Read only · refs are from the last fetch" })))
-      .child(div().flex_none().truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(hn.path(this.root || "")).child(`${this.on ? hn.machine(this.on) : "This computer"} · ${hn.path(this.root) || "No repository"}${this.data?.refsLimited ? " · branch and tag list limited to 500" : ""}`))
+      .child(hoverHint(t, "compare-root", div().flex_none().truncate().text_size(TYPE.xs).text_color(t.dim).child(`${this.on ? hn.machine(this.on) : "This computer"} · ${hn.path(this.root) || "No repository"}${this.data?.refsLimited ? " · branch and tag list limited to 500" : ""}`), hn.path(this.root || ""), div().min_w(0)))
       .when(this.tab === "refs", el => el
         .child(h_flex().flex_none().gap(6).items_center()
           .child(this.button("compare-merge-base", "Merge base (A...B)", cx => { this.mode = "merge-base"; cx.notify(); }, t, { selected: this.mode === "merge-base", tooltip: "Changes on the target since it left the base, like a pull request. With the working tree, the merge base of the base and HEAD." }))

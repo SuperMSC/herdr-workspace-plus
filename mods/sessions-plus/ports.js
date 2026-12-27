@@ -1,4 +1,4 @@
-import { popoverSurface, openOverlay } from "./glass.js";
+import { hoverHint, popoverSurface, openOverlay } from "./glass.js";
 import { refreshButton } from "./refresh-button.js";
 // Local listening-port discovery in the status bar: a plug badge and count that open a
 // popover grouped by Herdr space / checkout, with Open and confirmed Stop actions.
@@ -169,10 +169,10 @@ export default class Ports {
 
   trigger(t, snapshot) {
     const count = snapshot.attributed;
-    return h_flex().id("workspace-ports-trigger").h(24).line_height("16px").text_size(TYPE.sm).px(5).gap(5).flex_none().items_center().rounded(5).cursor_pointer()
-      .hover(el => el.bg(t.hover)).tooltip(this.tooltip(snapshot)).accessibility_label("Live listening ports")
+    return hoverHint(t, "workspace-ports-trigger", h_flex().id("workspace-ports-trigger").h(24).line_height("16px").text_size(TYPE.sm).px(5).gap(5).flex_none().items_center().rounded(5).cursor_pointer()
+      .hover(el => el.bg(t.hover)).accessibility_label("Live listening ports")
       .child(svg("mods/sessions-plus/plug.svg").size(13).flex_none().text_color(count > 0 ? t.muted : t.dim))
-      .when(count > 0, el => el.child(div().whitespace_nowrap().font_medium().text_color(t.muted).child(String(count))));
+      .when(count > 0, el => el.child(div().whitespace_nowrap().font_medium().text_color(t.muted).child(String(count)))), this.tooltip(snapshot));
   }
 
   row(t, entry, hidden) {
@@ -186,26 +186,25 @@ export default class Ports {
       ? `localhost:${entry.port}`
       : [entry.command || "unknown", `PID ${pidLabel}`, hn.path(entry.cwd || "")].filter(Boolean).join(" · ");
 
-    const openBtn = div().id(`port-open-${key}`).h(24).px(7).flex_none().flex().items_center().justify_center().rounded(4)
+    const openBtn = hoverHint(t, `port-open-${key}`, div().id(`port-open-${key}`).h(24).px(7).flex_none().flex().items_center().justify_center().rounded(4)
       .text_size(TYPE.xs).text_color(t.muted).cursor_pointer().hover(el => el.bg(t.hover).text_color(t.foreground))
-      .tooltip(`Open http://localhost:${entry.port}`)
       .on_click((_e, cx) => this.openPort(entry, cx))
-      .child("Open");
+      .child("Open"), `Open http://localhost:${entry.port}`);
 
-    const stopBtn = div().id(`port-stop-${key}`).h(24).px(7).flex_none().flex().items_center().justify_center().rounded(4)
+    const stopHint = busy ? "Stopping…" : !stoppable ? "Owned by another user" : confirming
+      ? "Click again within 3s to confirm SIGTERM" : `Send SIGTERM to PID ${pidLabel}`;
+    const stopBtn = hoverHint(t, "stop-" + key, div().id(`port-stop-${key}`).h(24).px(7).flex_none().flex().items_center().justify_center().rounded(4)
       .text_size(TYPE.xs)
-      .when(!stoppable || busy, el => el.text_color(t.dim).opacity(0.55).tooltip(busy ? "Stopping…" : "Owned by another user"))
+      .when(!stoppable || busy, el => el.text_color(t.dim).opacity(0.55))
       .when(stoppable && !busy && !confirming, el => el.text_color(t.muted).cursor_pointer().hover(h => h.bg(t.hover).text_color(t.ansi1))
-        .tooltip(`Send SIGTERM to PID ${pidLabel}`)
         .on_click((_e, cx) => this.armConfirm(key, cx)))
       .when(stoppable && !busy && confirming, el => el.bg(t.selected).text_color(t.ansi1).font_medium().cursor_pointer().hover(h => h.bg(t.hover))
-        .tooltip("Click again within 3s to confirm SIGTERM")
         .on_click((_e, cx) => this.stopPort(entry, cx)))
-      .child(busy ? "…" : (confirming ? "Confirm" : "Stop"));
+      .child(busy ? "…" : (confirming ? "Confirm" : "Stop")), stopHint);
 
     return h_flex().id(`port-row-${key}`).h(30).pl(10).pr(16).gap(6).items_center().hover(el => el.bg(t.hover))
       .child(div().w(48).flex_none().font_medium().text_color(t.foreground).child(`:${entry.port}`))
-      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).tooltip(rowTooltip).child(processLabel))
+      .child(hoverHint(t, "port-row-" + key, div().flex_1().min_w(0).truncate().text_color(t.muted).child(processLabel), rowTooltip, div().flex_1().min_w(0)))
       .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child(pidLabel))
       .child(openBtn)
       .child(stopBtn);
@@ -246,13 +245,12 @@ export default class Ports {
           const groupTitle = isOther
             ? `Other · ${group.items.length}`
             : (hidden ? "Workspace" : hn.name(group.label));
-          const groupHeader = h_flex().id(`ports-group-${group.id}`).h(26).pl(10).pr(16).gap(6).items_center().bg(t.raised)
+          const groupHeader = hoverHint(t, `ports-group-${group.id}`, h_flex().id(`ports-group-${group.id}`).h(26).pl(10).pr(16).gap(6).items_center().bg(t.raised)
             .when(isOther, el => el.cursor_pointer().hover(h => h.bg(t.hover))
               .on_click((_e, cx) => { this.otherExpanded = !this.otherExpanded; cx.notify(); })
               .child(svg(`mods/sessions-plus/chevron-${expanded ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim)))
-            .when(!isOther && !hidden && Boolean(group.root), el => el.tooltip(hn.path(group.root)))
             .child(div().flex_1().min_w(0).truncate().text_size(TYPE.xs).font_medium().text_color(t.muted).child(groupTitle))
-            .when(!isOther, el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child(String(group.items.length))));
+            .when(!isOther, el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child(String(group.items.length)))), !isOther && !hidden && Boolean(group.root) ? hn.path(group.root) : null, div().w_full().min_w(0));
           return v_flex().flex_none().when(index > 0, el => el.border_t(1).border_color(t.border))
             .child(groupHeader)
             .when(expanded, el => el.children(group.items.map(entry => this.row(t, entry, hidden))));

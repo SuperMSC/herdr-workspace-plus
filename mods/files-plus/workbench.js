@@ -2,7 +2,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { checking, theme, settings, window, shared, setShared, exec, readTextFile, pickFolder, closeOverlay, spaces } from "herdr";
 import { TYPE } from "./type-scale.js";
-import { menuRow, openOverlay } from "./glass.js";
+import { hoverHint, menuRow, openOverlay } from "./glass.js";
 import { hn } from "./names.js";
 import { projectContext } from "./file-tabs.js";
 import { WORKSPACES_KEY, ROOT_LIMIT, rootName } from "./workspace-model.js";
@@ -102,7 +102,7 @@ export default class Workbench {
     const path = hn.path(item.path, { inside: true });
     return row.on_click((_e, cx) => this.show(repo, item, false, cx)).on_mouse_down("right", (_e, cx) => this.show(repo, item, true, cx))
       .child(div().w(12).text_size(TYPE.sm).text_color(item.status === "A" ? t.ansi2 : ["U", "D"].includes(item.status) ? t.ansi1 : t.ansi3).child(item.status))
-      .child(fileIcon(item.path)).child(div().flex_1().min_w(0).truncate().tooltip(path).child(path.split("/").pop()))
+      .child(fileIcon(item.path)).child(hoverHint(t, key, div().flex_1().min_w(0).truncate().child(path.split("/").pop()), path, div().flex_1().min_w(0)))
       .when(item.add > 0, el => el.child(div().text_size(TYPE.sm).text_color(t.ansi2).child("+" + item.add)))
       .when(item.del > 0, el => el.child(div().text_size(TYPE.sm).text_color(t.ansi1).child("−" + item.del)));
   }
@@ -129,17 +129,16 @@ export default class Workbench {
       .child(h_flex().items_center().h(36).flex_none().px(8).gap(7).rounded(8).bg(t.hover)
         .child(h_flex().id(id).items_center().gap(8).flex_1().min_w(0).cursor_pointer()
           .on_click((_e, cx) => this.toggle(this.sections, repo.root, cx)).child(this.arrow(t, folded))
-          .child(div().font_semibold().truncate().tooltip(hn.path(repo.root)).child(duplicate ? hn.path(repo.root) : hn.name(rootName(repo.root))))
+          .child(hoverHint(t, id, div().font_semibold().truncate().child(duplicate ? hn.path(repo.root) : hn.name(rootName(repo.root))), hn.path(repo.root), div().min_w(0)))
           .when(Boolean(branch), el => el.child(svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.muted))
             .child(div().max_w(190).truncate().text_color(t.muted).child(hn.branch(branch.name)))
             .child(div().text_size(TYPE.sm).text_color(t.muted).child(counts)))
           .child(div().flex_1())
           .child(div().text_size(TYPE.sm).text_color(repo.error ? t.ansi3 : t.muted)
             .child(repo.error || (repo.count ? repo.count + (repo.limited ? "+" : "") + " files" : "Clean"))))
-        .when(removable, el => el.child(h_flex().id("remove-" + id).size(22).rounded(5).items_center().justify_center().cursor_pointer()
-          .tooltip(this.repos.length > 1 ? "Remove from this list only" : "Reset to the workspace folders")
+        .when(removable, el => el.child(hoverHint(t, "remove-" + id, h_flex().id("remove-" + id).size(22).rounded(5).items_center().justify_center().cursor_pointer()
           .hover(s => s.bg(t.hover)).on_click((_e, cx) => this.remove(repo.root, cx))
-          .child(svg("mods/workspace-chrome/minus.svg").size(13).text_color(t.muted)))))
+          .child(svg("mods/workspace-chrome/minus.svg").size(13).text_color(t.muted)), this.repos.length > 1 ? "Remove from this list only" : "Reset to the workspace folders"))))
       .when(!folded && !repo.error, el => el.children(["staged", "unstaged"].flatMap(key => this.group(t, repo, key, id + "-" + key))));
   }
   render(cx) {

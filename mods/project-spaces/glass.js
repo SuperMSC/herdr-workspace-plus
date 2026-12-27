@@ -1,7 +1,9 @@
 // Glass layouts paint each card once, on the layout node, and set glass_side and glass_rim as extra
 // theme colors. A mod filling the same card again would darken it and square off its corners.
 import { div, PathBuilder, Background } from "gpui-kit";
-import { openOverlay as showOverlay, theme } from "herdr";
+import { TYPE } from "./type-scale.js";
+import { HoverCard, v_flex } from "gpui-base";
+import { openOverlay as showOverlay, theme, spaces, panes, appHome, readTextFile } from "herdr";
 
 /** A card's own fill: the theme background, or nothing where the layout already painted the glass. */
 export const cardFill = t => t.glass_side ? "#00000000" : t.background;
@@ -81,4 +83,65 @@ export function menuRow(t, row, selected, disabled = false, danger = false) {
   row.cursor_pointer();
   if (selected) return row.bg(tint(tone, "2b")).font_medium();
   return row.hover(s => s.bg(danger ? tint(tone, "1c") : t.hover));
+}
+
+// Keep Herdr's own commands for ordinary closes. Ask only where a confirmation or name is needed.
+export function workspaceDialog(action, args, activePane = false) {
+  const t = theme();
+  if (!t.glass_side || !t.glass_rim) return false;
+  const targetId = action.startsWith("pane.") ? args?.pane : args?.id;
+  if (!targetId) return false;
+  const rename = ["space.rename", "tab.rename", "pane.rename"].includes(action);
+  if (action === "tab.close" || action === "pane.close") {
+    const all = panes(), tab = action === "tab.close" ? targetId : all.find(p => p.pane === targetId)?.tab;
+    if (!activePane && (!spaces().some(s => s.tabs.length === 1 && s.tabs[0].id === tab) ||
+        action === "pane.close" && all.filter(p => p.tab === tab).length !== 1)) return false;
+  } else if (!rename && action !== "space.close") return false;
+  openOverlay({ mod: "sessions-plus", kind: "dialog", width: 380, height: rename ? 182 : 148,
+    props: { role: "workspace-dialog", action, targetId } });
+  return true;
+}
+
+// HoverCard owns its trigger's outer box. Pass a slot when a label must grow,
+// shrink or share a row with trailing actions. Keep events on the original control.
+export function hoverHint(t, id, trigger, text, slot = null) {
+  return hoverDetails(t, "hint-" + id, trigger, text, "top_center", slot);
+}
+
+function hoverBody(t, id, text) {
+  const [title, ...lines] = String(text).split("\n");
+  if (!lines.length) {
+    return div().px(9).py(5).max_w(316).min_w(0).rounded(8).shadow_lg()
+      .bg(tint(t.background, "fb")).text_color(t.foreground).text_size(TYPE.sm)
+      .line_height("17px").whitespace_normal()
+      .when(title.length > 240, el => el.id(id + "-text").max_h(310).overflow_y_scroll())
+      .child(title);
+  }
+  return popoverSurface(t, v_flex().max_w(364).min_w(0).px(13).py(11).gap(5))
+    .text_color(t.foreground).text_size(TYPE.md).whitespace_normal()
+    .child(div().min_w(0).font_semibold().line_height("18px").child(title))
+    .child(div().min_w(0).text_color(t.muted).text_size(TYPE.sm)
+      .line_height("17px").child(lines.join("\n").trimStart()))
+    .id(id + "-details").max_h(350).overflow_y_scroll();
+}
+
+// Native hints take only text. Use the same trigger and accessible name in both themes.
+export function hoverDetails(t, id, trigger, text, anchor = "top_left", slot = null) {
+  if (text == null) return trigger;
+  if (!t?.glass_side || !t.glass_rim) return trigger.tooltip(text);
+  if (!text) return trigger;
+  if (slot) trigger.w_full();
+  const key = "workspace-hover-" + id;
+  const card = HoverCard.new(key).anchor(anchor).open_delay(500).close_delay(70)
+    .trigger(trigger).content(hoverBody(t, key, text));
+  return slot ? slot.child(card) : card;
+}
+
+// The toolbar installer only creates private copies for recognized host templates.
+export async function hasCompanion(name) {
+  try {
+    const root = appHome() + "/mods/agent-workspace-" + name;
+    const manifest = JSON.parse(await readTextFile(root + "/mod.json"));
+    return manifest?.title === "Agent Workspace " + name && Boolean(await readTextFile(root + "/main.js"));
+  } catch { return false; }
 }

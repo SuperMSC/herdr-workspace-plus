@@ -1,3 +1,4 @@
+import { hoverHint } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
@@ -227,12 +228,12 @@ export default class PromptQueue {
           .when(!queue.items.length, el => el.child(div().p(10).text_color(t.muted).child("No instructions yet. Write one below while the agent works.")))))
         .child(div().h(92).flex_none().border_1().border_color(t.border).rounded(6).p(7).child(Textarea.new(this.input).size_full()))
         .child(h_flex().gap(7).items_center()
-          .child(div().flex_1().text_size(TYPE.xs).text_color(t.muted).tooltip(this.editId ? "Editing an instruction makes it pending again." : "Saved locally").child(`${queue.items.length}/${QUEUE_LIMITS.items} instructions`))
+          .child(hoverHint(t, "prompt-status", div().flex_1().text_size(TYPE.xs).text_color(t.muted).child(`${queue.items.length}/${QUEUE_LIMITS.items} instructions`), this.editId ? "Editing an instruction makes it pending again." : "Saved locally", div().flex_1().min_w(0)))
           .when(Boolean(this.editId), el => el.child(button("prompt-cancel-edit", "Cancel edit", cx => this.cancelEdit(cx), this.busy)))
           .child(button("prompt-save", this.editId ? "Save edit" : "Add instruction", cx => this.save(cx), this.busy || !this.target, true)))
         .child(h_flex().gap(7).justify_between()
           .child(button("prompt-clear", "Clear queue…", cx => { this.confirmClear = true; cx.notify(); }, this.busy || queue.items.some(item => item.activeUntil > Date.now()) || !queue.items.length && !queue.composer))
-          .child(button("prompt-send-all", `Preview send all (${pending.length})…`, cx => this.prepare(pending.map(item => item.id), cx), this.busy || !current || !pending.length || Boolean(this.editId)).tooltip("Only your explicit Send submits a message. Existing input drafts are respected.")))
+          .child(hoverHint(t, "prompt-send-all", button("prompt-send-all", `Preview send all (${pending.length})…`, cx => this.prepare(pending.map(item => item.id), cx), this.busy || !current || !pending.length || Boolean(this.editId)), "Only your explicit Send submits a message. Existing input drafts are respected.")))
         .when(this.confirmClear, el => el.child(v_flex().gap(5).p(8).rounded(5).bg(t.raised)
           .child(div().text_size(TYPE.sm).child("Clear this queue and its draft? This does not cancel a message already submitted."))
           .child(h_flex().gap(7).justify_end()
@@ -247,8 +248,8 @@ export default class PromptQueue {
         .child(div().flex_1().font_semibold().text_size(TYPE.lg).child("Pending prompts"))
         .when(!this.draftId, el => el.child(button("prompt-choose-recipient", this.choosing ? "Back" : "Change recipient…", cx => { this.choosing = !this.choosing; cx.notify(); }, this.busy || Boolean(this.prepared) || !this.target && this.choosing))))
       .when(Boolean(this.target), el => el.child(v_flex().gap(3).flex_none()
-        .child(div().truncate().font_semibold().tooltip(this.target.address).child(targetLabel(this.target)))
-        .child(div().truncate().text_size(TYPE.xs).text_color(t.muted).tooltip(hn.path(this.target.cwd)).child([this.target.machine ? hn.machine(this.target.machine) : "This computer", hn.path(this.target.cwd), this.target.sessionId?.slice(0, 8) || this.target.address].filter(Boolean).join(" · ")))
+        .child(hoverHint(t, "prompt-agent", div().truncate().font_semibold().child(targetLabel(this.target)), this.target.address, div().min_w(0)))
+        .child(hoverHint(t, "prompt-folder", div().truncate().text_size(TYPE.xs).text_color(t.muted).child([this.target.machine ? hn.machine(this.target.machine) : "This computer", hn.path(this.target.cwd), this.target.sessionId?.slice(0, 8) || this.target.address].filter(Boolean).join(" · ")), hn.path(this.target.cwd), div().min_w(0)))
         .when(!current, el => el.child(div().text_size(TYPE.sm).text_color(t.blocked).child("This captured agent is unavailable or its session changed. Choose a live agent to send.")))
         .when(Boolean(current) && current.status === "blocked", el => el.child(button("prompt-open-agent", "Agent needs you · open it", () => run("agent.focus", { terminal: current.address }))))))
       .when(drafts.length > 0 && !this.draftId, el => el.child(dialogScroll(v_flex().flex_none().max_h(120), v_flex().flex_none().max_h(120).gap(4).children(drafts.map(item => button(`prompt-draft-${item.id}`, item.title, cx => this.openDraft(item.id, cx), this.busy || Boolean(this.prepared)))))))

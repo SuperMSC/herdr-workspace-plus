@@ -1,4 +1,4 @@
-import { menuSurface, menuRow, openOverlay } from "./glass.js";
+import { hoverHint, hasCompanion, workspaceDialog, menuSurface, menuRow, openOverlay } from "./glass.js";
 // Popup menus for Project Spaces: a space's menu, a project group's menu, and the view menu.
 // Each is the same mod opened as an overlay with props.role; changes go through shared state.
 
@@ -65,7 +65,7 @@ export function openMenu(role, props, tooltipScope = null) {
 function spaceItems(p) {
   const s = p.space ?? {};
   const st = state();
-  const items = [{ label: "Rename", icon: "square-pen", act: () => run("space.rename", { id: s.id }) }];
+  const items = [{ label: "Rename", icon: "square-pen", act: () => workspaceDialog("space.rename", { id: s.id }) || run("space.rename", { id: s.id }) }];
   if (p.unified === true) items.push(pinItem("space", s.id, "directory", () => liveSpace(s, spaces())));
   const folder = p.auto?.folder || s.folder;
   if (folder) {
@@ -74,11 +74,12 @@ function spaceItems(p) {
     items.push({ label: "Project commands", icon: "terminal", act: () => openOverlay({ mod: "sessions-plus", kind: "dialog", width: 820, height: 680, props: { role: "commands", context: { root: folder, on: s.machine ?? null } } }) });
   }
   if (p.solo) items.push(iconItem(p.key, p.groups?.find(g => g.key === p.key)?.name ?? s.name));
+  const worktree = p.privateWorktree ? { mod: "agent-workspace-worktree", frame: "none" } : { mod: "worktree" };
   if (p.git) {
-    items.push({ label: "New worktree", icon: "git-branch", act: () => openOverlay({ mod: "worktree", kind: "dialog", width: 440, height: 260, props: { space: s.id, action: "new" } }) });
-    items.push({ label: "Open worktree", icon: "git-branch", act: () => openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: s.id, action: "open" } }) });
+    items.push({ label: "New worktree", icon: "git-branch", act: () => openOverlay({ ...worktree, kind: "dialog", width: 440, height: 260, props: { space: s.id, action: "new" } }) });
+    items.push({ label: "Open worktree", icon: "git-branch", act: () => openOverlay({ ...worktree, kind: "dialog", width: 560, height: 480, props: { space: s.id, action: "open" } }) });
   }
-  if (p.git === "linked") items.push({ label: "Remove worktree", icon: "git-branch", act: () => openOverlay({ mod: "worktree", kind: "dialog", width: 440, height: 260, props: { space: s.id, action: "remove" } }) });
+  if (p.git === "linked") items.push({ label: "Remove worktree", icon: "git-branch", act: () => openOverlay({ ...worktree, kind: "dialog", width: 440, height: 260, props: { space: s.id, action: "remove" } }) });
   items.push({ section: "Move to project" });
   const targets = (p.groups ?? []).filter(g => g.key !== p.key);
   for (const g of targets.slice(0, MAX_TARGETS)) {
@@ -93,7 +94,7 @@ function spaceItems(p) {
     if (spaces().find(item => item.id === s.id)?.tabs?.some(tab => Array.isArray(pins) && pins.includes(tab.id))) {
       notify({ title: "Unpin this space’s tabs before closing it.", level: "warning" }); return;
     }
-    run("space.close", { id: s.id });
+    if (!workspaceDialog("space.close", { id: s.id })) run("space.close", { id: s.id });
   } });
   return items;
 }
@@ -165,7 +166,10 @@ function menuItems(role, p) {
 
 export class Menu {
   init(p, cx) {
-    this.p = p;
+    this.p = { ...p, privateWorktree: false };
+    if (p.git && theme().glass_side) cx.spawn(async cx => {
+      if (await hasCompanion("worktree")) { this.p.privateWorktree = true; cx.notify(); }
+    });
     try {
       this.scroll = ScrollHandle.new(); this.handle = cx.focus_handle();
       this.handle.focus();
@@ -211,11 +215,10 @@ export class Menu {
 
   swatches(key, t) {
     const current = state().groups[key]?.color ?? null;
-    const dot = (color, n) => div().id(`swatch-${n}`).size(18).rounded(9).cursor_pointer()
+    const dot = (color, n) => hoverHint(t, `swatch-${n}`, div().id(`swatch-${n}`).size(18).rounded(9).cursor_pointer()
       .bg(color ? t[color] : t.raised).border_2().border_color(current === color ? t.foreground : t.popover)
       .when(!color, el => el.border_color(current === null ? t.foreground : t.border))
-      .tooltip(color ? "Project color" : "Automatic color")
-      .on_click((_e, cx) => { save(setGroupColor(state(), key, color)); cx.notify(); });
+      .on_click((_e, cx) => { save(setGroupColor(state(), key, color)); cx.notify(); }), color ? "Project color" : "Automatic color");
     return h_flex().h(31).flex_none().px(8).gap(8).items_center()
       .children([...PALETTE.map((c, n) => dot(c, n)), dot(null, "auto")]);
   }

@@ -1,4 +1,4 @@
-import { openOverlay } from "./glass.js";
+import { hoverHint, openOverlay } from "./glass.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, NumberInput } from "gpui-base";
 import { checking, closeOverlay, setShared, settings, shared, theme } from "herdr";
@@ -94,10 +94,9 @@ export default class StatsSettings {
         .child(h_flex().size(28).rounded(8).bg(t.raised).items_center().justify_center()
           .child(svg("mods/sessions-plus/stats-settings.svg").size(17).text_color(t.accent)))
         .child(div().flex_1().text_size(TYPE.lg).font_semibold().child("CLI statistics"))
-        .child(div().id("stats-reset").px(9).py(4).rounded(6).text_size(TYPE.sm).text_color(t.muted)
-          .tooltip("Turn off all five switches and restore the 15 min interval").child("Reset all")
+        .child(hoverHint(t, "stats-reset", div().id("stats-reset").px(9).py(4).rounded(6).text_size(TYPE.sm).text_color(t.muted).child("Reset all")
           .when(!ready || !canReset, el => el.disabled(true).opacity(.55))
-          .when(ready && canReset, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click((_e, cx) => this.save(null, cx)))))
+          .when(ready && canReset, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click((_e, cx) => this.save(null, cx))), "Turn off all five switches and restore the 15 min interval")))
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("stats-settings-options").flex_1().min_h(0).gap(10)
         .child(v_flex().flex_none().p(2).rounded(10).bg(t.glass_side ? t.hover : t.raised)
           .child(row("status_stats", "Status bar stats", "Show quota and reset times in the status bar."))

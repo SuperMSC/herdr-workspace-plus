@@ -1,4 +1,4 @@
-import { openOverlay } from "./glass.js";
+import { hoverHint, openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
@@ -103,13 +103,12 @@ export default class UsageStats {
     else field.cursor_pointer().hover(el => el.bg(t.hover)).on_click((_event, cx) => this.editPrice(provider, cx)).child(monthlyPrice === null ? "Optional" : String(monthlyPrice));
     return v_flex().gap(3).flex_none().text_size(TYPE.xs).text_color(t.muted)
       .child(h_flex().min_w(0).gap(6).items_center()
-        .child(div().flex_1().min_w(0).truncate().tooltip(label).child(label)).child(field))
+        .child(hoverHint(t, "price-" + provider, div().flex_1().min_w(0).truncate().child(label), label, div().flex_1().min_w(0))).child(field))
       .when(Boolean(editor?.error), el => el.child(div().text_color(t.ansi3).child(editor.error)))
-      .when(multiple !== null, el => el.child(div().id(`usage-plan-multiple-${provider}`).text_color(t.muted)
-        .tooltip(`$${multiple.cost.toFixed(2)} at API list prices vs $${multiple.plan.toFixed(2)} of plan for this range.\n` +
+      .when(multiple !== null, el => el.child(hoverHint(t, `usage-plan-multiple-${provider}`, div().id(`usage-plan-multiple-${provider}`).text_color(t.muted)
+        .child(planLabel(multiple)), `$${multiple.cost.toFixed(2)} at API list prices vs $${multiple.plan.toFixed(2)} of plan for this range.\n` +
           (totals.account ? "Estimated API list-price value of your Codex account tokens ÷ your plan price, prorated to the range. Not a bill." : "Estimated API list-price value of local usage ÷ your plan price, prorated to the range. Not a bill.") +
-          (multiple.floor ? "\nAt least: unpriced models or an incomplete read are left out, so the real value is higher." : ""))
-        .child(planLabel(multiple))));
+          (multiple.floor ? "\nAt least: unpriced models or an incomplete read are left out, so the real value is higher." : ""))));
   }
 
   colors(t) { return { claude: t.accent, codex: t.ansi6 || t.done || t.muted }; }
@@ -145,11 +144,11 @@ export default class UsageStats {
       const inRange = Date.parse(day.date + "T00:00:00") >= from - 3600000;
       const total = providers.reduce((sum, provider) => sum + value(day, provider), 0);
       const tooltip = [day.date, ...providers.map(provider => `${PROVIDERS[provider]}: ${formatUsd(day.providers[provider]?.cost ?? 0)} · ${formatTokens(day.providers[provider]?.tokens ?? 0)} tokens · ${formatCount(day.providers[provider]?.requests ?? 0)} requests`)].join("\n");
-      return v_flex().id(`${id}-${day.date}`).flex_1().min_w(0).h_full().justify_end().opacity(inRange ? 1 : 0.4).tooltip(tooltip)
+      return hoverHint(t, `${id}-${day.date}`, v_flex().id(`${id}-${day.date}`).flex_1().min_w(0).h_full().justify_end().opacity(inRange ? 1 : 0.4)
         .when(total === 0, el => el.child(div().w_full().h(1).bg(t.border)))
         .children(total === 0 ? [] : providers.slice().reverse().filter(provider => value(day, provider) > 0).map(provider =>
           div().w_full().h(Math.max(1, Math.round(value(day, provider) / (max || 1) * height))).bg(colors[provider]).rounded(1)))
-        .accessibility_label(`${day.date}: ${measure(total)}`);
+        .accessibility_label(`${day.date}: ${measure(total)}`), tooltip, div().flex_1().min_w(0).h_full());
     }));
   }
 
@@ -157,16 +156,13 @@ export default class UsageStats {
   accountRows(t, provider, totals) {
     const account = totals.account, tokens = totals.tokens;
     return [
-      div().id(`usage-account-${provider}`).text_size(TYPE.sm).text_color(t.muted).truncate()
-        .tooltip("Reported by your Codex account for this range, including sessions deleted from this Mac, run with --ephemeral, or used on other devices.\n" +
-          `Account data through ${account.through ?? "—"}; later days (usually today) use local logs.`)
-        .child(`${formatTokens(account.tokens)} tokens · Codex account`),
-      div().id(`usage-fresh-${provider}`).text_size(TYPE.sm).text_color(t.muted).truncate()
-        .tooltip("Only sessions whose logs are still on this Mac. Requests, sessions, models, projects and the token split below come from these logs.")
-        .child(`Local logs ${formatTokens(tokens.total)} · ${formatCount(totals.requests)} requests · ${formatCount(totals.sessions)} sessions`),
-      div().id(`usage-tokens-${provider}`).text_size(TYPE.xs).text_color(t.dim).truncate()
-        .tooltip(`Local logs\nInput ${formatCount(tokens.input)}\nOutput ${formatCount(tokens.output)}\nCache read ${formatCount(tokens.cacheRead)}\nCache write ${formatCount(tokens.cacheWrite)}`)
-        .child(`In ${formatTokens(tokens.input)} · Out ${formatTokens(tokens.output)} · Cache read ${formatTokens(tokens.cacheRead)} · Cache write ${formatTokens(tokens.cacheWrite)}`),
+      hoverHint(t, `usage-account-${provider}`, div().id(`usage-account-${provider}`).text_size(TYPE.sm).text_color(t.muted).truncate()
+        .child(`${formatTokens(account.tokens)} tokens · Codex account`), "Reported by your Codex account for this range, including sessions deleted from this Mac, run with --ephemeral, or used on other devices.\n" +
+          `Account data through ${account.through ?? "—"}; later days (usually today) use local logs.`, div().min_w(0)),
+      hoverHint(t, `usage-fresh-${provider}`, div().id(`usage-fresh-${provider}`).text_size(TYPE.sm).text_color(t.muted).truncate()
+        .child(`Local logs ${formatTokens(tokens.total)} · ${formatCount(totals.requests)} requests · ${formatCount(totals.sessions)} sessions`), "Only sessions whose logs are still on this Mac. Requests, sessions, models, projects and the token split below come from these logs.", div().min_w(0)),
+      hoverHint(t, `usage-tokens-${provider}`, div().id(`usage-tokens-${provider}`).text_size(TYPE.xs).text_color(t.dim).truncate()
+        .child(`In ${formatTokens(tokens.input)} · Out ${formatTokens(tokens.output)} · Cache read ${formatTokens(tokens.cacheRead)} · Cache write ${formatTokens(tokens.cacheWrite)}`), `Local logs\nInput ${formatCount(tokens.input)}\nOutput ${formatCount(tokens.output)}\nCache read ${formatCount(tokens.cacheRead)}\nCache write ${formatCount(tokens.cacheWrite)}`, div().min_w(0)),
     ];
   }
 
@@ -196,18 +192,15 @@ export default class UsageStats {
     return v_flex().id(`usage-card-${provider}`).when(this.compact, el => el.flex_none()).when(!this.compact, el => el.flex_1()).min_w(0).p(10).gap(6).rounded(8).border_1().border_color(t.border)
       .child(h_flex().min_w(0).items_center().gap(8).child(providerIcon(provider, 21).flex_none())
         .child(div().flex_1().min_w(0).truncate().font_semibold().child(name))
-        .child(div().id(`usage-cost-${provider}`).flex_none().text_size(TYPE.lg).font_semibold().tooltip(this.costTooltip(totals)).child(amount)))
+        .child(hoverHint(t, `usage-cost-${provider}`, div().id(`usage-cost-${provider}`).flex_none().text_size(TYPE.lg).font_semibold().child(amount), this.costTooltip(totals))))
       .when(Boolean(totals.account), el => el.children(this.accountRows(t, provider, totals)))
       .when(!totals.account, el => el.child(div().text_size(TYPE.sm).text_color(t.muted).child(`${formatTokens(tokens.total)} tokens · ${formatCount(totals.requests)} requests · ${formatCount(totals.sessions)} sessions`))
-      .child(div().id(`usage-fresh-${provider}`).text_size(TYPE.sm).text_color(t.muted).truncate()
-        .tooltip("Input + output + cache write. Cache reads re-use earlier context and cost far less per token.")
-        .child(`${formatTokens(tokens.input + tokens.output + tokens.cacheWrite)} tokens excluding cache reads`))
-      .child(div().id(`usage-tokens-${provider}`).text_size(TYPE.xs).text_color(t.dim).truncate()
-        .tooltip(`Input ${formatCount(tokens.input)}\nOutput ${formatCount(tokens.output)}\nCache read ${formatCount(tokens.cacheRead)}\nCache write ${formatCount(tokens.cacheWrite)}`)
-        .child(`In ${formatTokens(tokens.input)} · Out ${formatTokens(tokens.output)} · Cache read ${formatTokens(tokens.cacheRead)} · Cache write ${formatTokens(tokens.cacheWrite)}`)))
-      .when(this.compact && Boolean(account), el => el.child(div().id("usage-account-rate").text_size(TYPE.xs).text_color(t.dim).truncate()
-        .tooltip(this.costTooltip(totals)).child(account.rate == null ? "No priced local sample" :
-          `Blended rate · $${(account.rate * 1e6).toFixed(3)} / 1M tokens · ${account.rateRange}`)))
+      .child(hoverHint(t, `usage-fresh-${provider}`, div().id(`usage-fresh-${provider}`).text_size(TYPE.sm).text_color(t.muted).truncate()
+        .child(`${formatTokens(tokens.input + tokens.output + tokens.cacheWrite)} tokens excluding cache reads`), "Input + output + cache write. Cache reads re-use earlier context and cost far less per token.", div().min_w(0)))
+      .child(hoverHint(t, `usage-tokens-${provider}`, div().id(`usage-tokens-${provider}`).text_size(TYPE.xs).text_color(t.dim).truncate()
+        .child(`In ${formatTokens(tokens.input)} · Out ${formatTokens(tokens.output)} · Cache read ${formatTokens(tokens.cacheRead)} · Cache write ${formatTokens(tokens.cacheWrite)}`), `Input ${formatCount(tokens.input)}\nOutput ${formatCount(tokens.output)}\nCache read ${formatCount(tokens.cacheRead)}\nCache write ${formatCount(tokens.cacheWrite)}`, div().min_w(0))))
+      .when(this.compact && Boolean(account), el => el.child(hoverHint(t, "usage-account-rate", div().id("usage-account-rate").text_size(TYPE.xs).text_color(t.dim).truncate().child(account.rate == null ? "No priced local sample" :
+          `Blended rate · $${(account.rate * 1e6).toFixed(3)} / 1M tokens · ${account.rateRange}`), this.costTooltip(totals), div().min_w(0))))
       .when(this.compact && !account && Boolean(top), el => el.child(div().text_size(TYPE.xs).text_color(t.dim).truncate().child(`Top model ${shortModel(top.model)} · ${top.priced ? formatUsd(top.cost) : "Unpriced"}`)))
       // Always one price line, so Claude Code and Codex cards keep the same rows.
       .child(div().id(`usage-priced-${provider}`).text_size(TYPE.xs).text_color(totals.unpricedTokens > 0 ? t.ansi3 : t.dim).truncate()
@@ -217,25 +210,24 @@ export default class UsageStats {
   }
 
   header(t, range) {
-    const refresh = this.button(t, "usage-refresh", svg("mods/sessions-plus/refresh.svg").id("usage-refresh-icon").size(14).flex_none().when(this.loading, el => el.spin(850)), false, cx => this.load(cx, true), this.loading)
-      .size(24).p(0).rounded(4).flex().items_center().justify_center().tooltip(this.loading ? "Reading local logs…" : `Refresh local usage · Account totals update at most once every ${statsMinutes(StatsSettings.values().intervalMinutes)} min`).accessibility_label("Refresh usage");
+    const refresh = hoverHint(t, "usage-refresh", this.button(t, "usage-refresh", svg("mods/sessions-plus/refresh.svg").id("usage-refresh-icon").size(14).flex_none().when(this.loading, el => el.spin(850)), false, cx => this.load(cx, true), this.loading)
+      .size(24).p(0).rounded(4).flex().items_center().justify_center().accessibility_label("Refresh usage"), this.loading ? "Reading local logs…" : `Refresh local usage · Account totals update at most once every ${statsMinutes(StatsSettings.values().intervalMinutes)} min`);
     const updated = this.loadedAt ? new Date(this.loadedAt) : null;
     return h_flex().flex_none().items_center().gap(3).when(this.compact, el => el.pr(8))
       .when(!this.compact, el => el.child(div().text_size(TYPE.lg).font_semibold().mr(8).child("Usage stats")))
       .children(Object.entries(RANGES).map(([key, label]) => this.button(t, `usage-range-${key}`, label, range === key, cx => { setShared(USAGE_RANGE_KEY, key); cx.notify(); })))
       .child(div().flex_1())
       .when(Boolean(updated), el => el.child(div().text_size(TYPE.xs).text_color(t.dim).mr(4).child(`Updated ${String(updated.getHours()).padStart(2, "0")}:${String(updated.getMinutes()).padStart(2, "0")}`)))
-      .when(this.compact, el => el.child(this.button(t, "usage-details", "Details", false, cx => this.openDetails(cx)).tooltip("Daily chart, models, projects and sessions")))
+      .when(this.compact, el => el.child(hoverHint(t, "usage-details", this.button(t, "usage-details", "Details", false, cx => this.openDetails(cx)), "Daily chart, models, projects and sessions")))
       .child(refresh);
   }
 
   footer(t) {
     const unpriced = this.data?.unpriced ?? [], account = Boolean(this.data?.account?.codex);
-    return div().flex_none().when(this.compact, el => el.pl(2).pr(10)).text_size(TYPE.xs).text_color(t.dim)
-      .tooltip([`${this.providerNames()} logs on this Mac. Cost is an estimate at API list prices, including cache reads and writes, fast mode and long-context rates.`,
+    return hoverHint(t, "usage-coverage", div().flex_none().when(this.compact, el => el.pl(2).pr(10)).text_size(TYPE.xs).text_color(t.dim)
+      .child(`Estimated at API list prices (${this.data?.pricingDate ?? "—"}) · ${account ? "local logs + Codex account" : "local logs"} · not a bill`), [`${this.providerNames()} logs on this Mac. Cost is an estimate at API list prices, including cache reads and writes, fast mode and long-context rates.`,
         account ? "Codex tokens come from your Codex account, which also counts sessions deleted locally; its cost scales them by the average local price per token. Models, projects and sessions are local logs only." : "",
-        "Subscription plans are not billed this way.", unpriced.length ? `No listed price: ${unpriced.join(", ")}` : ""].filter(Boolean).join("\n"))
-      .child(`Estimated at API list prices (${this.data?.pricingDate ?? "—"}) · ${account ? "local logs + Codex account" : "local logs"} · not a bill`);
+        "Subscription plans are not billed this way.", unpriced.length ? `No listed price: ${unpriced.join(", ")}` : ""].filter(Boolean).join("\n"), div().w_full().min_w(0));
   }
 
   table(t, title, rows) { return v_flex().flex_none().gap(5).child(div().font_semibold().child(title)).children(rows); }
@@ -292,23 +284,22 @@ export default class UsageStats {
           ...(models.length ? [] : [div().text_color(t.dim).child("No model usage in this period.")]),
         ]))
         .child(this.table(t, "Projects", [
-          ...view.projects.map(project => h_flex().id(`usage-project-${project.cwd}`).gap(8).items_center().py(3).tooltip(hn.path(project.cwd))
+          ...view.projects.map(project => hoverHint(t, `usage-project-${project.cwd}`, h_flex().id(`usage-project-${project.cwd}`).gap(8).items_center().py(3)
             .child(div().w(190).flex_none().min_w(0).truncate().child(hn.name(folderName(project.cwd))))
             .child(h_flex().flex_1().min_w(0).h(6).rounded(3).overflow_hidden().bg(t.raised)
               .children(providers.filter(provider => project.providers[provider] > 0).map(provider => div().h_full().w(`${Math.max(0.5, project.providers[provider] / (maxProject || 1) * 100)}%`).bg(colors[provider]))))
-            .child(right(80, `${formatCount(project.sessions)} sessions`)).child(right(70, formatTokens(project.tokens))).child(right(80, formatUsd(project.cost), t.foreground))),
+            .child(right(80, `${formatCount(project.sessions)} sessions`)).child(right(70, formatTokens(project.tokens))).child(right(80, formatUsd(project.cost), t.foreground)), hn.path(project.cwd))),
           ...(view.projects.length ? [] : [div().text_color(t.dim).child("No project usage in this period.")]),
         ]))
         .child(this.table(t, "Largest sessions", [
           ...view.sessions.map(session => {
             const openable = session.store?.startsWith("/") && UUID.test(session.id ?? "");
-            return h_flex().id(`usage-session-${session.provider}-${session.id}`).gap(8).items_center().p(6).rounded(6)
+            return hoverHint(t, `usage-session-${session.provider}-${session.id}`, h_flex().id(`usage-session-${session.provider}-${session.id}`).gap(8).items_center().p(6).rounded(6)
               .when(openable, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.openSession(session)))
-              .tooltip(`${hn.title(session.title)}\n${hn.path(session.cwd)}\n${session.provider} ${session.id}${openable ? "\nClick to open its work timeline" : ""}`)
               .child(providerIcon(session.provider, 15).flex_none())
               .child(v_flex().flex_1().min_w(0).child(div().truncate().child(hn.title(session.title)))
                 .child(div().truncate().text_size(TYPE.xs).text_color(t.dim).child(`${hn.name(folderName(session.cwd))}${session.origin && session.origin !== "main" ? ` · ${session.origin}` : ""} · ${formatCount(session.requests)} requests`)))
-              .child(right(70, formatTokens(session.tokens))).child(right(80, formatUsd(session.cost), t.foreground));
+              .child(right(70, formatTokens(session.tokens))).child(right(80, formatUsd(session.cost), t.foreground)), `${hn.title(session.title)}\n${hn.path(session.cwd)}\n${session.provider} ${session.id}${openable ? "\nClick to open its work timeline" : ""}`);
           }),
           ...(view.sessions.length ? [] : [div().text_color(t.dim).child("No sessions in this period.")]),
         ]))))

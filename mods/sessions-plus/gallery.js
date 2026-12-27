@@ -1,4 +1,4 @@
-import { openOverlay } from "./glass.js";
+import { hoverHint, openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
@@ -46,7 +46,7 @@ export default class SessionGallery {
           return v_flex().id(`gallery-image-${item.id}`).w(238).p(8).gap(6).rounded(6).bg(t.raised).flex_none()
             .child(div().w_full().h(165).flex().items_center().justify_center().cursor_pointer().on_click((_event, cx) => { this.selected = item; this.scale = Math.min(1, 800 / item.width, 500 / item.height); cx.notify(); }).child(image(item.image).w(Math.max(1, item.width * ratio)).h(Math.max(1, item.height * ratio))))
             .child(div().text_size(TYPE.xs).text_color(t.muted).child(`${item.width} × ${item.height} · ${item.timestamp ? new Date(item.timestamp).toLocaleString() : "Timestamp unavailable"}`))
-            .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(item.path).child(item.label)).child(actions(item));
+            .child(hoverHint(t, "gallery-" + item.id, div().text_size(TYPE.xs).text_color(t.dim).truncate().child(item.label), item.path, div().min_w(0))).child(actions(item));
         })))
         .when(!this.images.length && !this.loading && !this.notice && !this.error, el => el.child(div().p(12).text_color(t.muted).child("No supported local session images in this byte page.")))
         .child(h_flex().gap(6).child(button("gallery-newer", "Newer page", cx => this.showPage(this.pageIndex - 1, cx), this.loading || this.pageIndex === 0)).child(button("gallery-older", "Older page", cx => this.load(cx), this.loading || !this.next && this.pageIndex >= this.pages.length - 1))));

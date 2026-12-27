@@ -6,6 +6,12 @@ Native Herdr mods for files, Git changes, saved agent sessions, project navigati
 
 ![Agent Workspace with a Markdown preview and the Changes panel, using sample data](preview.png)
 
+## Workspace popups
+
+The glass layout uses the same borderless cards for task, project and session details, workspace close confirmations and rename prompts. When a menu is open, the originating sidebar hides its details. Hide names suppresses live terminal previews.
+
+Run `node update.mjs`, `node configure-toolbar.mjs` and `node configure-launcher.mjs` in order. Supported Herdr releases also get private worktree, machine setup, picker, keybind help and notification views. The launcher only remaps stock shortcuts in this layout. Custom shortcuts and custom notification views stay in place. Short hints on buttons, tabs, file paths and charts use compact cards. Multi-line hints keep the heading and details separate. Other themes use the built-in tooltip. System dialogs, Settings and prompts opened directly by Herdr retain their original appearance.
+
 ## 0.28.0
 
 To update an existing installation, run `node update.mjs`, `node configure-toolbar.mjs` and `node configure-launcher.mjs` in order. The second command removes the old statistics group from Look and backs up a changed layout in `layouts/.agent-workspace-backups/`.

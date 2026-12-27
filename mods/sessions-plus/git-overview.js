@@ -1,3 +1,4 @@
+import { hoverHint, hoverDetails } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
@@ -68,7 +69,7 @@ export default class GitOverview {
         .child(button("overview-mode", this.worktrees ? "← Repositories" : "Worktrees", cx => this.toggleMode(cx), this.loading))
         .child(button("overview-add", "Add folder", cx => this.add(cx), this.loading || this.roots.length >= 12))
         .child(refreshButton(t, "overview-refresh", "Refresh Git overview", cx => this.refresh(cx), { loading: this.loading })))
-      .child(h_flex().flex_none().flex_wrap().gap(4).children(this.roots.map(path => button(`overview-root-${path}`, `${hn.path(path)}  ×`, cx => this.remove(path, cx), this.loading).tooltip("Remove this scan folder"))))
+      .child(h_flex().flex_none().flex_wrap().gap(4).children(this.roots.map(path => hoverHint(t, "overview-root-" + path, button(`overview-root-${path}`, `${hn.path(path)}  ×`, cx => this.remove(path, cx), this.loading), "Remove this scan folder"))))
       .child(Input.new(this.input).w_full())
       .child(h_flex().gap(8).items_center().child(this.worktrees
         ? button("overview-unused", this.orphans ? "Unused linked" : "All worktrees", cx => { this.orphans = !this.orphans; cx.notify(); })
@@ -80,9 +81,13 @@ export default class GitOverview {
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("overview-repos").flex_1().min_h(0).gap(7).children(rows.map(row => v_flex().id(`overview-repo-${row.path}`).flex_none().p(10).gap(5).rounded(6).bg(t.raised)
         .child(h_flex().gap(8).items_center().child(div().flex_1().truncate().font_semibold().child(hn.name(row.path.split("/").pop()) || hn.path(row.path)))
           .child(div().text_color(t.muted).child(hn.branch(row.branch) || "—")).child(button(`overview-open-${row.path}`, "Open", () => this.open(row), Boolean(row.error))))
-        .child(div().text_size(TYPE.sm).text_color(t.dim).truncate().tooltip(hn.path(row.path)).child(hn.path(row.path)))
-        .when(this.worktrees, el => el.child(div().text_size(TYPE.sm).text_color(row.orphan ? t.working : t.muted)
-          .tooltip("Repository: " + hn.path(row.repository) + "\n" + hn.text(row.usage, hn.pairs(spaces()))).child(hn.text(row.usage, hn.pairs(spaces())))))
+        .child(hoverHint(t, "repo-" + row.path, div().text_size(TYPE.sm).text_color(t.dim).truncate().child(hn.path(row.path)), hn.path(row.path), div().min_w(0)))
+        .when(this.worktrees, el => {
+          const usage = hn.text(row.usage, hn.pairs(spaces()));
+          return el.child(hoverDetails(t, "worktree-" + row.path,
+            div().text_size(TYPE.sm).text_color(row.orphan ? t.working : t.muted).child(usage),
+            "Repository: " + hn.path(row.repository) + "\n" + usage));
+        })
         .child(div().text_size(TYPE.sm).text_color(row.error || row.conflicts ? t.blocked : t.muted).child(repositorySummary(row)))))
         .when(!rows.length && !this.loading, el => el.child(div().p(12).text_color(t.dim).child(!this.roots.length ? "Add a project folder to scan." : this.worktrees ? "No matching worktrees." : this.attention && this.rows.length ? "No repositories need attention." : "No matching repositories found.")))))
       .child(div().text_size(TYPE.xs).text_color(t.dim).child(this.worktrees ? "Size includes .git · Last change estimated from Git metadata, folder and up to 100 dirty paths · Agent idle from Herdr" : "Local folders · depth 4 · up to 150 repositories · ahead/behind use local refs · no automatic fetch"));

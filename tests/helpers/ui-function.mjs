@@ -28,16 +28,32 @@ const namesOff = namesFixture(false);
 const glassSource = readFileSync(new URL("../../mods/files-plus/glass.js", import.meta.url), "utf8")
   .replace(/^import .*;\n/gm, "").replaceAll("export ", "");
 /** glass.js drawn with a fixture's own GPUI elements. */
-export const glassFixture = (div, PathBuilder, Background) =>
-  new Function("div", "PathBuilder", "Background", glassSource + "\nreturn { cardFill, rim, glassDialog, menuSurface, popoverSurface, menuRow };")(div, PathBuilder, Background);
+export function glassFixture(div, PathBuilder, Background, v_flex = div) {
+  const HoverCard = { new(id) {
+    const node = div().id(id);
+    node.trigger = child => node.child(child);
+    node.content = child => { node.hoverContent = child; return node; };
+    return node;
+  } };
+  return new Function("div", "PathBuilder", "Background", "v_flex", "HoverCard", "TYPE",
+    glassSource + "\nreturn { cardFill, rim, glassDialog, menuSurface, popoverSurface, menuRow, hoverDetails, hoverHint };")(
+    div, PathBuilder, Background, v_flex, HoverCard, TYPE);
+}
 
 // UI fixtures strip module imports; provide the same scale to their evaluated source.
 // Mods skip periodic timers during `herdr-app check`; fixtures run as a live window unless they pass their own `checking`.
 export function uiFunction(...parameters) {
-  const defaults = { DEFAULT_STATS_MINUTES, MAX_STATS_MINUTES, statsMinutes, quotaRefresh, TYPE, dialogScroll, ...glassFixture(), ScrollHandle: { new: () => ({ scroll_to_item() {} }) }, layoutOptions: () => ({}), checking: () => false, markedAgents, UNREAD_KEY, reconcileUnread, VisitHistory, INBOX_SETTLED, settledAgent,
+  const defaults = { workspaceDialog: () => false, DEFAULT_STATS_MINUTES, MAX_STATS_MINUTES, statsMinutes, quotaRefresh, TYPE, dialogScroll, ...glassFixture(), ScrollHandle: { new: () => ({ scroll_to_item() {} }) }, layoutOptions: () => ({}), checking: () => false, markedAgents, UNREAD_KEY, reconcileUnread, VisitHistory, INBOX_SETTLED, settledAgent,
     // The footer's own helpers; tests of the Dock badge and staying awake pass the real Desk.
     Desk: class { tick() {} close() {} }, DOCK_BADGE_KEY, KEEP_AWAKE_KEY, ...switcher, fileIconPath, cacheNote, iconTabs() {},
     hn: namesOff.hn, namesHidden: namesOff.namesHidden, namesToggle: namesOff.namesToggle, HIDE_NAMES_KEY: namesOff.HIDE_NAMES_KEY };
+  // The hover surface needs the test's own elements just like the row it wraps.
+  const surfaces = ["hoverHint", "hoverDetails"].filter(name => !parameters.includes(name) && (parameters.at(-1).includes(name + "(") || parameters.at(-1).includes("refreshButton(")));
+  if (parameters.includes("div") && surfaces.length) {
+    for (const name of surfaces) delete defaults[name];
+    defaults.glassFixture = glassFixture;
+    parameters[parameters.length - 1] = "const { " + surfaces.join(", ") + " } = glassFixture(div, undefined, undefined, typeof v_flex === 'function' ? v_flex : div);\n" + parameters.at(-1);
+  }
   for (const name of parameters.slice(0, -1)) delete defaults[name];
   // text-safe.js helpers (and the aliases some mods import them under), unless the source declares its own.
   for (const [name, value] of Object.entries({ clip, tail, wellFormed, clipText: clip, clipStart: clip, tailText: tail }))

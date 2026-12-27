@@ -20,7 +20,7 @@ import { Menu, openMenu } from "./menus.js";
 import Prompt from "./prompt.js";
 import IconPicker from "./icon-picker.js";
 import UnifiedSidebar from "./unified.js";
-import { rim, glassDialog } from "./glass.js";
+import { hoverHint, rim, glassDialog, hoverDetails } from "./glass.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -468,11 +468,11 @@ export default class ProjectSpaces extends View {
       .when(g.behind > 0, el => el.child(div().flex_none().text_color(t.ansi1).child(`↓${g.behind}`)));
   }
 
-  trailingDock(id, pinControl, summary = null, tooltip = "", summaryWidth = 0) {
+  trailingDock(t, id, pinControl, summary = null, tooltip = "", summaryWidth = 0) {
     const columns = SIDEBAR_COLUMNS, width = columns.pin + (summaryWidth ? columns.gap + summaryWidth : 0);
     return h_flex().id("sidebar-dock-" + id).w(width).min_w(width).flex_none().gap(columns.gap).items_center()
       .child(div().id("sidebar-pin-slot-" + id).size(columns.pin).flex_none().flex().items_center().justify_center().when(Boolean(pinControl), el => el.child(pinControl)))
-      .when(summaryWidth > 0, el => el.child(h_flex().id("sidebar-summary-" + id).w(summaryWidth).min_w(0).h(columns.pin).flex_none().gap(4).items_center().justify_end().overflow_hidden().when(!this.tooltipState()?.open, el => el.tooltip(tooltip)).child(summary)));
+      .when(summaryWidth > 0, el => el.child(hoverHint(t, "sidebar-summary-" + id, h_flex().id("sidebar-summary-" + id).w(summaryWidth).min_w(0).h(columns.pin).flex_none().gap(4).items_center().justify_end().overflow_hidden().child(summary), !this.tooltipState()?.open ? tooltip : null)));
   }
 
   line(t, before) {
@@ -502,19 +502,19 @@ export default class ProjectSpaces extends View {
     const countTooltip = filtered ? `${group.rows.length} of ${group.fullCount} spaces shown` : `${group.rows.length} ${group.rows.length === 1 ? "space" : "spaces"}`;
     // An open tree already shows its spaces; the count stays for folded or filtered projects.
     const treeCount = !tree || group.folded || filtered ? count : "";
-    const newSpace = () => div().id("group-new-" + n).size(SIDEBAR_COLUMNS.pin).flex_none().flex().items_center().justify_center().rounded(5)
-      .text_color(t.muted).hover(s => s.bg(t.selected).text_color(t.foreground)).when(!this.tooltipState()?.open, el => el.tooltip("New space in this project"))
+    const newSpace = () => hoverHint(t, "group-new-" + n, div().id("group-new-" + n).size(SIDEBAR_COLUMNS.pin).flex_none().flex().items_center().justify_center().rounded(5)
+      .text_color(t.muted).hover(s => s.bg(t.selected).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_mouse_up("left", (_e, cx) => { cx.stop_propagation(); this.drag = this.over = null; })
       .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { folder: group.folder, machine: group.machine ?? "" }); })
-      .child(svg(chrome("plus")).size(12));
+      .child(svg(chrome("plus")).size(12)), !this.tooltipState()?.open ? "New space in this project" : null);
     const treeTitle = tree ? h_flex().min_w(0).h(18).gap(5).items_center()
       .child(div().min_w(0).truncate().font_semibold().text_size(TYPE.md).line_height("18px").text_color(t.foreground).child(groupName))
-      .when(group.folded && loud && project, el => el.child(div().flex_none().child(statusMark(t, group.status, 5)).id("group-status-" + n).when(!this.tooltipState()?.open, el => el.tooltip("Project activity: " + statusLabel(group.status))))) : null;
+      .when(group.folded && loud && project, el => el.child(hoverHint(t, "group-status-" + n, div().flex_none().child(statusMark(t, group.status, 5)).id("group-status-" + n), !this.tooltipState()?.open ? "Project activity: " + statusLabel(group.status) : null))) : null;
     const treeSummary = tree ? h_flex().w_full().min_w(0).gap(4).items_center().justify_end()
       .when(project && hovered && Boolean(group.folder), el => el.child(newSpace()))
       .when(!(project && hovered && group.folder), el => el.child(div().flex_1().min_w(0).truncate().text_size(TYPE.sm).text_color(t.dim).text_right().child(treeCount))) : null;
-    return h_flex().relative().id(this.tooltipKey(`group-${n}`)).h(details ? tree ? 40 : 46 : tree ? 28 : 30).when(!this.tooltipState()?.open, el => el.tooltip(location?.tooltip || groupName)).flex_none().mt(tree ? 0 : n ? 6 : 0).mb(0).pl(tree ? 4 : 6).pr(tree ? SIDEBAR_COLUMNS.inset : 4).gap(tree ? 5 : 7).items_center().when(tree, el => el.items_start().py(details ? 3 : 4)).rounded(tree ? 0 : 7)
+    const entry = h_flex().relative().id(this.tooltipKey(`group-${n}`)).h(details ? tree ? 40 : 46 : tree ? 28 : 30).flex_none().mt(tree ? 0 : n ? 6 : 0).mb(0).pl(tree ? 4 : 6).pr(tree ? SIDEBAR_COLUMNS.inset : 4).gap(tree ? 5 : 7).items_center().when(tree, el => el.items_start().py(details ? 3 : 4)).rounded(tree ? 0 : 7)
       .when(joining && !tree, el => el.bg(t.selected).border_1().border_color(t.accent))
       .when(!joining && !tree, el => el.hover(s => s.bg(t.hover)))
       .when(group.active && group.folded && !tree, el => el.bg(t.raised))
@@ -537,15 +537,17 @@ export default class ProjectSpaces extends View {
       .when(Boolean(project && (group.machine || location?.mixedMachines)), el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child(location?.mixedMachines ? "Mixed machines" : `@${hn.machine(group.machine)}`)))
       .when(!tree, el => el.child(div().flex_1()))
       .when(!tree && group.folded && loud && project, el => el.child(statusMark(t, group.status, 5)))
-      .when(!tree && project && hovered && Boolean(group.folder), el => el.child(div().id(`group-new-${n}`).size(22).flex_none().flex().items_center().justify_center().rounded(5)
-        .text_color(t.muted).hover(s => s.bg(t.selected).text_color(t.foreground)).when(!this.tooltipState()?.open, el => el.tooltip("New space in this project"))
+      .when(!tree && project && hovered && Boolean(group.folder), el => el.child(hoverHint(t, `group-new-${n}`, div().id(`group-new-${n}`).size(22).flex_none().flex().items_center().justify_center().rounded(5)
+        .text_color(t.muted).hover(s => s.bg(t.selected).text_color(t.foreground))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_mouse_up("left", (_e, cx) => { cx.stop_propagation(); this.drag = this.over = null; })
         .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { folder: group.folder, machine: group.machine ?? "" }); })
-        .child(svg(chrome("plus")).size(12))))
+        .child(svg(chrome("plus")).size(12)), !this.tooltipState()?.open ? "New space in this project" : null)))
       .when(!tree && !(project && hovered && group.folder), el => el.child(div().flex_none().min_w(22).text_size(TYPE.sm).text_color(t.dim).text_right().pr(4).child(group.fullCount && group.fullCount !== group.rows.length ? `${group.rows.length}/${group.fullCount}` : String(group.rows.length))))
-      .when(tree, el => el.child(this.trailingDock("group-" + n, pinControl, treeSummary, treeCount ? countTooltip : "", SIDEBAR_COLUMNS.pin)))
+      .when(tree, el => el.child(this.trailingDock(t, "group-" + n, pinControl, treeSummary, treeCount ? countTooltip : "", SIDEBAR_COLUMNS.pin)))
       .when(!tree && Boolean(pinControl), el => el.child(pinControl));
+    const hint = t.glass_side && location?.tooltip ? groupName + "\n" + location.tooltip : location?.tooltip || groupName;
+    return this.tooltipState()?.open ? entry : hoverDetails(t, this.tooltipKey("group-" + group.key), entry, hint);
   }
 
   // A project of one space it found on its own is drawn as that space's row, under the
@@ -571,7 +573,7 @@ export default class ProjectSpaces extends View {
     const sourceMarker = nested
       ? r.g?.linked
         ? svg(chrome("branch")).size(13).flex_none().text_color(t.dim)
-        : div().size(13).flex_none().flex().items_center().justify_center().when(Boolean(w.status) && w.status !== "idle", el => el.child(div().id("space-status-" + w.id).child(statusMark(t, w.status, 6)).when(!this.tooltipState()?.open, el => el.tooltip("Directory activity: " + statusLabel(w.status)))))
+        : div().size(13).flex_none().flex().items_center().justify_center().when(Boolean(w.status) && w.status !== "idle", el => el.child(hoverHint(t, "space-status-" + w.id, div().id("space-status-" + w.id).child(statusMark(t, w.status, 6)), !this.tooltipState()?.open ? "Directory activity: " + statusLabel(w.status) : null)))
       : projectIcon || h_flex().size(18).flex_none().rounded(5).bg(mark.background).items_center().justify_center()
         .text_size(TYPE.xs).font_bold().text_color(mark.foreground).child(tree ? projectInitial(spaceName) : [...spaceName][0]?.toUpperCase() ?? "?");
     const treeMarker = nested ? svg(chrome(r.g?.linked ? "branch" : "folder")).size(14).text_color(t.muted || t.dim) : sourceMarker;
@@ -580,7 +582,7 @@ export default class ProjectSpaces extends View {
     const detailsArrows = tree && details && showBranch;
     const alerts = tree && gitAlerts(detailsArrows ? { ...r.g, ahead: 0, behind: 0 } : r.g, ci);
     const summaryTooltip = r.g ? [hn.name(r.g.name), hn.branch(r.g.branch ?? "detached"), (!tree || detailsArrows) && r.g.ahead > 0 ? "Ahead: " + r.g.ahead : "", (!tree || detailsArrows) && r.g.behind > 0 ? "Behind: " + r.g.behind : "", alerts?.tooltip].filter(Boolean).join("\n") : solo && group.name !== w.name ? groupName : "";
-    const treeDetails = tree && details ? h_flex().id("sidebar-details-space-" + w.id).min_w(0).h(12).gap(5).items_center().text_size(TYPE.xs).line_height("12px").text_color(t.dim).when(!this.tooltipState()?.open, el => el.tooltip([summaryTooltip, location?.tooltip].filter(Boolean).join("\n")))
+    const treeDetails = tree && details ? hoverHint(t, "sidebar-details-space-" + w.id, h_flex().id("sidebar-details-space-" + w.id).min_w(0).h(12).gap(5).items_center().text_size(TYPE.xs).line_height("12px").text_color(t.dim)
       .when(showBranch, el => el.child(h_flex().min_w(0).flex_shrink(1).max_w(160).gap(3).items_center()
         .child(svg(chrome("branch")).size(10).flex_none())
         .child(div().min_w(0).truncate().child(branch))
@@ -588,8 +590,8 @@ export default class ProjectSpaces extends View {
         .when(r.g?.behind > 0, el => el.child(div().flex_none().text_color(t.ansi1).child(`↓${r.g.behind}`)))))
       .when(Boolean(showBranch && relative), el => el.child(div().flex_none().child("·")))
       .when(Boolean(relative), el => el.child(div().flex_1().min_w(0).truncate().child(relative)))
-      .when(!r.g && !relative && solo && group.name !== w.name, el => el.child(div().flex_1().min_w(0).truncate().child(groupName))) : null;
-    return h_flex().relative().id(this.tooltipKey(`space-${w.id}`)).h(details ? tree ? 38 : 46 : tree ? 28 : nested ? 28 : 30).when(!this.tooltipState()?.open, el => el.tooltip(tree ? [location?.tooltip || spaceName, summaryTooltip, w.status].filter(Boolean).join("\n") : location?.tooltip || spaceName)).flex_none().pl(tree ? 0 : nested ? 26 : 8).pr(tree ? 0 : 8).gap(tree ? 5 : 9).items_center().when(tree, el => el.items_start().py(details ? 3 : 4)).rounded(tree ? 0 : 8)
+      .when(!r.g && !relative && solo && group.name !== w.name, el => el.child(div().flex_1().min_w(0).truncate().child(groupName))), !t.glass_side && !this.tooltipState()?.open ? [summaryTooltip, location?.tooltip].filter(Boolean).join("\n") : null) : null;
+    const entry = h_flex().relative().id(this.tooltipKey(`space-${w.id}`)).h(details ? tree ? 38 : 46 : tree ? 28 : nested ? 28 : 30).flex_none().pl(tree ? 0 : nested ? 26 : 8).pr(tree ? 0 : 8).gap(tree ? 5 : 9).items_center().when(tree, el => el.items_start().py(details ? 3 : 4)).rounded(tree ? 0 : 8)
       .when(w.active && !tree, el => el.bg(t.selected))
       .when(!w.active && !tree, el => el.hover(s => s.bg(t.hover)))
       .when(this.drag?.kind === "space" && this.drag.id === w.id && this.over?.id !== w.id, el => el.opacity(0.5))
@@ -601,28 +603,32 @@ export default class ProjectSpaces extends View {
       .child(marker)
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(h_flex().min_w(0).gap(6).items_center().when(tree, el => el.h(18).line_height("18px")).child(div().flex_shrink(0).when(!tree, el => el.max_w(nested ? 140 : 150)).when(tree, el => el.flex_shrink(1).min_w(0)).truncate().text_color(t.foreground).when(tree, el => el.font_medium().text_size(TYPE.md).when(!nested, el => el.font_semibold().text_size(TYPE.md))).child(spaceName))
-          .when(Boolean(alerts), el => el.child(div().id("space-git-" + w.id).flex_none().text_size(TYPE.xs)
-            .text_color(alerts.critical ? t.ansi1 : t.ansi3).when(!this.tooltipState()?.open, el => el.tooltip(alerts.tooltip)).child(alerts.text)))
+          .when(Boolean(alerts), el => el.child(hoverHint(t, "space-git-" + w.id, div().id("space-git-" + w.id).flex_none().text_size(TYPE.xs)
+            .text_color(alerts.critical ? t.ansi1 : t.ansi3).child(alerts.text), !this.tooltipState()?.open ? alerts.tooltip : null)))
           .when(Boolean(machineBadge), el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child(machineBadge)))
-          .when(tree && (nested && Boolean(w.status) && w.status !== "idle" || !nested && loud), el => el.child(div().id("space-activity-" + w.id).flex_none().child(statusMark(t, w.status, 5)).when(!this.tooltipState()?.open, el => el.tooltip("Directory activity: " + statusLabel(w.status)))))
+          .when(tree && (nested && Boolean(w.status) && w.status !== "idle" || !nested && loud), el => el.child(hoverHint(t, "space-activity-" + w.id, div().id("space-activity-" + w.id).flex_none().child(statusMark(t, w.status, 5)), !this.tooltipState()?.open ? "Directory activity: " + statusLabel(w.status) : null)))
           .when(!tree, el => el.child(r.g ? this.gitTail(r.g, r, nested ? group.name : "", t)
             : solo && group.name !== w.name ? h_flex().flex_1().min_w(0).justify_end().text_size(TYPE.sm).text_color(t.dim).child(div().min_w(0).truncate().child(groupName))
             : div().flex_1())))
         .when(!tree && Boolean(details), el => el.child(div().truncate().text_size(TYPE.xs).text_color(t.dim).child(relative)))
         .when(Boolean(treeDetails), el => el.child(treeDetails)))
       .when(!tree && !nested && loud, el => el.child(statusMark(t, w.status, 5)))
-      .when(tree, el => el.child(this.trailingDock("space-" + w.id, pinControl)))
+      .when(tree, el => el.child(this.trailingDock(t, "space-" + w.id, pinControl)))
       .when(!tree && Boolean(pinControl), el => el.child(pinControl));
+    const hint = tree ? [location?.tooltip || spaceName, summaryTooltip, w.status].filter(Boolean).join("\n") : location?.tooltip || spaceName;
+    return this.tooltipState()?.open ? entry : hoverDetails(t, this.tooltipKey("space-" + w.id), entry, t.glass_side && location?.tooltip ? spaceName + "\n" + hint : hint);
   }
 
   compact(r, t) {
     const w = r.w;
-    return h_flex().id(this.tooltipKey(`space-${w.id}`)).when(!this.tooltipState()?.open, el => el.tooltip(shownLocation(spacePath(r, {}, this.home))?.tooltip || hn.name(w.name))).h(26).flex_none().justify_center().gap(4)
+    const hint = shownLocation(spacePath(r, {}, this.home))?.tooltip || hn.name(w.name);
+    const entry = h_flex().id(this.tooltipKey(`space-${w.id}`)).h(26).flex_none().justify_center().gap(4)
       .when(w.active, el => el.bg(t.raised))
       .hover(s => s.bg(t.hover))
       .on_click(() => run("space.select", { id: w.id }))
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(r.i + 1)))
       .child(statusIcon(w.status) ? statusMark(t, w.status, 5) : div().text_color(tone(t, w.status)).child("·"));
+    return this.tooltipState()?.open ? entry : hoverDetails(t, this.tooltipKey("compact-" + w.id), entry, hint);
   }
 
   expandSidebar() {
@@ -678,8 +684,8 @@ export default class ProjectSpaces extends View {
       return content;
     }
     const filteredGroups = filterProjectGroups(groups, { query: this.queryText, filter: this.projectFilter });
-    const button = (id, icon, tip, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6)
-      .hover(s => s.bg(t.hover).text_color(t.foreground)).when(!this.tooltipState()?.open, el => el.tooltip(tip)).on_click(action).child(svg(chrome(icon)).size(14));
+    const button = (id, icon, tip, action) => hoverHint(t, id, div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6)
+      .hover(s => s.bg(t.hover).text_color(t.foreground)).on_click(action).child(svg(chrome(icon)).size(14)), !this.tooltipState()?.open ? tip : null);
     const body = collapsed
       ? filteredGroups.flatMap(g => g.rows).map(r => this.compact(r, t))
       : filteredGroups.flatMap((g, n) => this.solo(g, st) ? [this.row(g.rows[0], g, st, t, density)] : [

@@ -1,4 +1,4 @@
-import { openOverlay } from "./glass.js";
+import { hoverHint, openOverlay, workspaceDialog } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -23,7 +23,7 @@ export function requestClose(command) {
     return;
   }
   if (!plan.busy.length) {
-    run(plan.name, plan.args);
+    if (!workspaceDialog(plan.name, plan.args)) run(plan.name, plan.args);
     return;
   }
   openOverlay({ mod: "sessions-plus", kind: "dialog", width: 490, height: 300,
@@ -42,7 +42,7 @@ export default class CloseGuard {
     if (!plan || plan.revision !== this.p.revision || this.closed) return;
     this.closed = true;
     closeOverlay(this.p.overlay);
-    run(plan.name, plan.args);
+    if (!workspaceDialog(plan.name, plan.args)) run(plan.name, plan.args);
   }
 
   render() {
@@ -59,7 +59,7 @@ export default class CloseGuard {
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().flex_1().min_h(0).gap(6)
         .children((valid ? plan.busy : []).map(agent => h_flex().gap(8)
           .child(div().text_color(t[agent.status] || t.blocked).child(agent.status))
-          .child(div().flex_1().truncate().tooltip(hn.label(agent.name)).child(hn.label(agent.name)))
+          .child(hoverHint(t, "close-" + agent.address, div().flex_1().truncate().child(hn.label(agent.name)), hn.label(agent.name), div().flex_1().min_w(0)))
           .child(div().text_color(t.dim).child(agent.address)))), 16))
       .child(h_flex().justify_end().gap(8).child(button("guard-cancel", "Cancel", t.foreground, cancel))
         .when(Boolean(valid), el => el.child(button("guard-close", this.p.command === "quit" ? "Quit Herdr" : "Close", t.ansi1, () => this.confirm()))));

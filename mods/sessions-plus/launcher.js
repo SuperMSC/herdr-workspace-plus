@@ -1,4 +1,4 @@
-import { openOverlay, menuRow } from "./glass.js";
+import { hoverHint, openOverlay, menuRow } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
@@ -119,7 +119,7 @@ export default class Launcher {
           .when(Boolean(row.group && row.group !== rows[i - 1]?.group), el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child(row.group)))
           .on_click((_e, cx) => this.activate(real, cx)).child(h_flex().gap(8).child(div().flex_1().truncate().child(row.title))
             .child(div().text_size(TYPE.xs).text_color(t.dim).when(Boolean(t.glass_side), el => el.text_color(i === this.index ? t.accent : t.muted)).child(row.kind === "interrupted" ? this.resuming ? "Resuming…" : "Resume" : row.kind)))
-          .child(div().truncate().text_size(TYPE.sm).text_color(t.muted).tooltip(row.detail).child(row.detail))))
+          .child(hoverHint(t, "result-" + row.id, div().truncate().text_size(TYPE.sm).text_color(t.muted).child(row.detail), row.detail, div().min_w(0)))))
         .when(!rows.length, el => el.child(div().p(12).text_color(t.dim).child(this.loading ? "Finding installed agents…" : "No matches")))))
       .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child("↑ ↓ Select · Enter Open · Esc Back / Close · Saved commands open for review before Run"));
   }

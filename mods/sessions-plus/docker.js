@@ -1,4 +1,4 @@
-import { openOverlay } from "./glass.js";
+import { hoverHint, openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { div, svg } from "gpui-kit";
@@ -136,7 +136,7 @@ export default class Docker {
     return v_flex().id("docker-row-" + id).flex_none().p(7).gap(4).rounded(6)
       .when(this.row === row, el => el.bg(t.selected))
       .child(h_flex().gap(6).items_center()
-        .child(div().flex_1().min_w(0).font_medium().truncate().tooltip(row.image).child(row.name))
+        .child(hoverHint(t, "image-" + id, div().flex_1().min_w(0).font_medium().truncate().child(row.name), row.image, div().flex_1().min_w(0)))
         .child(div().text_color(color).child([row.status, row.health].filter(Boolean).join(" · ")))
         .child(button("logs-" + id, "Logs", cx => this.details(row, true, cx), this.busy))
         .child(button("inspect-" + id, "Inspect", cx => this.details(row, false, cx), this.busy))
@@ -148,7 +148,7 @@ export default class Docker {
           const label = port.host + " → " + port.container;
           if (!port.open || row.status !== "running") return div().text_color(t.muted).child(label);
           const url = "http://localhost:" + port.host;
-          return button("open-" + id + "-" + label, label + " ↗", cx => cx.open_url(url)).tooltip("Open " + url);
+          return hoverHint(t, "open-" + id + "-" + url, button("open-" + id + "-" + label, label + " ↗", cx => cx.open_url(url)), "Open " + url);
         })))
       .when(this.confirm?.row === row, el => el.child(h_flex().gap(6).items_center()
         .child(div().flex_1().truncate().text_color(t.working).child((row.status === "exited" ? "Start " : "Restart ") + row.name + " · " + id.slice(0, 12) + "?"))
@@ -163,11 +163,10 @@ export default class Docker {
         .when(this.logs, el => el
           .child(button("draft", "Selection → Pending prompts…", cx => this.draft(row, cx), this.loadingLogs))
           .child(refreshButton(t, "docker-reload", "Reload logs", cx => this.details(row, true, cx), { loading: this.loadingLogs })))
-        .child(div().id("docker-hide").size(24).flex_none().flex().items_center().justify_center().rounded(4)
-          .text_color(t.muted).cursor_pointer().hover(el => el.bg(t.hover).text_color(t.foreground))
-          .tooltip("Close").accessibility_label(this.logs ? "Close logs" : "Close container details")
+        .child(hoverHint(t, "docker-hide", div().id("docker-hide").size(24).flex_none().flex().items_center().justify_center().rounded(4)
+          .text_color(t.muted).cursor_pointer().hover(el => el.bg(t.hover).text_color(t.foreground)).accessibility_label(this.logs ? "Close logs" : "Close container details")
           .on_click((_e, cx) => { cx.stop_propagation(); this.row = null; ++this.generation; cx.notify(); })
-          .child(svg("mods/workspace-chrome/x.svg").size(14).flex_none())))
+          .child(svg("mods/workspace-chrome/x.svg").size(14).flex_none()), "Close")))
       .when(this.logs, el => el.child(div().flex_1().min_h(0).child(Editor.new(this.editor).size_full())))
       .when(!this.logs, el => el.child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("docker-mounts").flex_1().min_h(0).gap(5)
         .child(div().text_color(t.muted).child([row.image, row.service, hn.path(row.cwd)].filter(Boolean).join(" · ")))
@@ -183,10 +182,10 @@ export default class Docker {
         if (e.key === "escape") { if (!this.busy) closeOverlay(this.p.overlay); cx.stop_propagation(); }
       })
       .child(h_flex().items_center().gap(8)
-        .child(div().flex_1().font_semibold().text_size(TYPE.lg).tooltip(this.host || "").child("Docker · " + this.rows.filter(r => r.status === "running").length + " running"))
-        .child(button("scope", this.projectOnly ? "Current project" : "All containers", cx => {
+        .child(hoverHint(t, "docker-host", div().flex_1().font_semibold().text_size(TYPE.lg).child("Docker · " + this.rows.filter(r => r.status === "running").length + " running"), this.host || "", div().flex_1().min_w(0)))
+        .child(hoverHint(t, "docker-scope", button("scope", this.projectOnly ? "Current project" : "All containers", cx => {
           this.confirm = null; this.projectOnly = !this.projectOnly; this.row = null; ++this.generation; cx.notify();
-        }, !this.folder || this.busy).tooltip(hn.path(this.folder) || "Local Docker only"))
+        }, !this.folder || this.busy), hn.path(this.folder) || "Local Docker only"))
         .child(refreshButton(t, "docker-refresh", "Refresh containers", cx => this.refresh(cx), {
           loading: this.loading, disabled: this.busy, hint: this.busy ? "Starting container…" : ""
         })))

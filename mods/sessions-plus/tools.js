@@ -1,4 +1,4 @@
-import { openOverlay } from "./glass.js";
+import { hoverHint, openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
@@ -59,8 +59,7 @@ export default class WorkspaceTools {
       ["hide-names", `Hide names · ${namesHidden() ? "On" : "Off"}`, "Show made-up names for projects, folders, branches, paths, machines and session titles. Content stays real."],
     ];
     const tooltips = { "hide-names": "Consistent aliases replace project, space, folder, branch, machine and session names in these panels and in automatic tab titles. File previews, diffs, notes, prompt text, terminal output and hover previews are not aliased; use Screenshot mode to hide them. Herdr's native tabs you named yourself and notifications keep real names." };
-    const chip = (id, tooltip, label) => div().id("tool-" + id).px(7).py(4).flex_none().rounded(5).text_size(TYPE.sm).text_color(t.muted)
-      .tooltip(tooltip).cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.open(id)).child(label);
+    const chip = (id, tooltip, label) => hoverHint(t, "tool-" + id, div().id("tool-" + id).px(7).py(4).flex_none().rounded(5).text_size(TYPE.sm).text_color(t.muted).cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.open(id)).child(label), tooltip);
     return v_flex().id("workspace-tools").size_full().min_h(0).p(14).gap(9).bg(t.surface).text_color(t.foreground).text_size(TYPE.md)
       .track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } })
       .child(div().flex_none().text_size(TYPE.lg).font_semibold().child("Workspace tools"))
@@ -70,8 +69,8 @@ export default class WorkspaceTools {
           `Auto-resume after restart · ${shared(AUTO_RESUME_ENABLED) === true ? "On" : "Off"}`))
         .children(SWITCHES.map(([id, key, initial, name, tooltip]) => chip(id, tooltip, `${name} · ${shared(key) ?? initial ? "On" : "Off"}`))))
       .child(div().flex_none().text_color(t.muted).child("Timeline and Images are in each session’s ⋯ menu."))
-      .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().flex_1().min_h(0).gap(9).children(rows.map(([id, name, detail, disabled]) => v_flex().id("tool-" + id).flex_none().p(11).gap(4).rounded(7).border_1().border_color(t.border)
-        .text_color(disabled ? t.dim : t.foreground).when(!disabled, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.open(id))).when(Boolean(tooltips[id]), el => el.tooltip(tooltips[id]))
-        .child(div().font_semibold().child(name)).child(div().text_size(TYPE.sm).text_color(t.muted).child(disabled ? "Focus a live terminal before opening Tools." : detail))))));
+      .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().flex_1().min_h(0).gap(9).children(rows.map(([id, name, detail, disabled]) => hoverHint(t, "tool-" + id, v_flex().id("tool-" + id).flex_none().p(11).gap(4).rounded(7).border_1().border_color(t.border)
+        .text_color(disabled ? t.dim : t.foreground).when(!disabled, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.open(id)))
+        .child(div().font_semibold().child(name)).child(div().text_size(TYPE.sm).text_color(t.muted).child(disabled ? "Focus a live terminal before opening Tools." : detail)), tooltips[id], div().w_full().min_w(0))))));
   }
 }

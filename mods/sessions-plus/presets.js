@@ -1,3 +1,4 @@
+import { hoverHint } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
@@ -150,7 +151,7 @@ export default class WorkspacePresets {
             .child(button(`preset-edit-${preset.id}`, "Edit", cx => this.openForm(preset, cx))).child(button(`preset-copy-${preset.id}`, "Copy", cx => this.mutate(state => copyPreset(state, preset), cx)))
             .child(button(`preset-remove-${preset.id}`, "Remove", cx => { this.confirmDelete = { id: preset.id, revision: presetRevision(preset) }; cx.notify(); }))
             .child(button(`preset-preview-${preset.id}`, "Preview launch", cx => this.prepare(preset, cx), false, true)))
-          .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(hn.path(preset.root)).child(`${preset.on ? hn.machine(preset.on) : "This computer"} · ${hn.path(preset.root)}`))
+          .child(hoverHint(t, "preset-" + preset.id, div().text_size(TYPE.xs).text_color(t.dim).truncate().child(`${preset.on ? hn.machine(preset.on) : "This computer"} · ${hn.path(preset.root)}`), hn.path(preset.root), div().min_w(0)))
           .child(div().text_size(TYPE.xs).text_color(t.muted).child(`${preset.roots.length} file roots · agent + ${preset.tabs.length} terminal tabs`))
           .when(this.confirmDelete?.id === preset.id, el => el.child(h_flex().gap(8).items_center().child(div().flex_1().child("Remove this saved preset? Existing workspaces stay."))
             .child(button(`preset-remove-no-${preset.id}`, "Keep", cx => { this.confirmDelete = null; cx.notify(); }))

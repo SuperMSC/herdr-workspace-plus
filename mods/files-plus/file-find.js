@@ -5,7 +5,7 @@ import { h_flex, v_flex, Input, InputState, v_virtual_list, VirtualListScrollHan
 import { settings } from "herdr";
 import { iconButton } from "./icons.js";
 import { findInText, highlightedLine } from "./file-find-model.js";
-import { cardFill } from "./glass.js";
+import { hoverHint, cardFill } from "./glass.js";
 
 export default class FileFind {
   constructor(cx) {
@@ -49,11 +49,10 @@ export default class FileFind {
   }
   close() { this.visible = false; this.input.release(); this.scroll.release(); this.handle.release(); }
   control(id, label, tooltip, active, disabled, action, t) {
-    return div().id(`file-find-${id}`).h(28).min_w(28).px(6).flex_none().flex().items_center().justify_center().rounded(4)
-      .bg(active ? t.selected : t.surface).text_color(active ? t.accent : t.foreground).disabled(disabled)
-      .tooltip(tooltip).accessibility_label(tooltip)
+    return hoverHint(t, `file-find-${id}`, div().id(`file-find-${id}`).h(28).min_w(28).px(6).flex_none().flex().items_center().justify_center().rounded(4)
+      .bg(active ? t.selected : t.surface).text_color(active ? t.accent : t.foreground).disabled(disabled).accessibility_label(tooltip)
       .when(disabled, el => el.opacity(0.4)).when(!disabled, el => el.cursor_pointer().hover(s => s.bg(t.hover)))
-      .on_click((e, cx) => { cx.stop_propagation(); if (!disabled) action(e, cx); }).child(label);
+      .on_click((e, cx) => { cx.stop_propagation(); if (!disabled) action(e, cx); }).child(label), tooltip);
   }
   bar(t) {
     const count = this.result.matches.length, query = this.input.value();

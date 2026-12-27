@@ -1,3 +1,4 @@
+import { hoverHint } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { closeButton } from "./icons.js";
 // Replace for content search: previews every replacement against file text read once, then
@@ -122,9 +123,9 @@ export default class Replace {
   }
   close() { this.disposed = true; ++this.revision; this.input?.release(); }
   check(id, checked, label, action, t) {
-    return div().id(id).w(16).h(16).flex_none().flex().items_center().justify_center().rounded(3).border_1().border_color(checked ? t.accent : t.border)
-      .bg(checked ? t.selected : t.background).text_size(TYPE.xs).text_color(t.accent).cursor_pointer().tooltip(label).accessibility_label(label)
-      .on_click((e, cx) => { cx.stop_propagation(); action(e, cx); }).child(checked ? '✓' : '');
+    return hoverHint(t, id, div().id(id).w(16).h(16).flex_none().flex().items_center().justify_center().rounded(3).border_1().border_color(checked ? t.accent : t.border)
+      .bg(checked ? t.selected : t.background).text_size(TYPE.xs).text_color(t.accent).cursor_pointer().accessibility_label(label)
+      .on_click((e, cx) => { cx.stop_propagation(); action(e, cx); }).child(checked ? '✓' : ''), label);
   }
   /** The Replace field, Apply, Undo, confirmation and the last result. */
   controls(t) {
@@ -137,11 +138,10 @@ export default class Replace {
     return v_flex().id('replace-controls').flex_none().gap(6)
       .child(h_flex().flex_none().gap(5).items_center()
         .child(Input.new(this.input).h(30).flex_1().min_w(80).px(8).rounded(5).bg(t.surface).border_1().border_color(t.input))
-        .child(div().id('replace-apply').px(9).py(5).rounded(5).flex_none().font_medium().text_size(TYPE.sm)
+        .child(hoverHint(t, 'replace-apply', div().id('replace-apply').px(9).py(5).rounded(5).flex_none().font_medium().text_size(TYPE.sm)
           .bg(ready ? t.solid : t.surface).text_color(ready ? t.solid_foreground : t.dim).disabled(!ready)
           .when(ready, el => el.cursor_pointer()).when(!ready, el => el.cursor_default())
-          .tooltip(`Preview first, then confirm\nWrites only files unchanged since the preview · up to ${REPLACE_LIMIT} replacements · files up to 1 MB`)
-          .on_click((_e, cx) => { if (ready) this.ask(cx); }).child(replaceLabel(counts)))
+          .on_click((_e, cx) => { if (ready) this.ask(cx); }).child(replaceLabel(counts)), `Preview first, then confirm\nWrites only files unchanged since the preview · up to ${REPLACE_LIMIT} replacements · files up to 1 MB`))
         .when(Boolean(this.undo), el => el.child(this.search.chip('replace-undo', this.armed === 'undo' ? `Undo replace in ${files(this.undo.files.length)}?` : 'Undo last replace', this.armed === 'undo',
           (_e, cx) => this.undoLast(cx), t, 'Restore the files the last replace wrote, if they have not changed since'))))
       .when(Boolean(status), el => el.child(div().flex_none().text_size(TYPE.sm).text_color(this.error ? t.blocked : t.dim).child(status)))
@@ -156,8 +156,7 @@ export default class Replace {
               : summary.kind === 'undo' ? `Restored ${files(summary.restored)}${summary.skipped.length ? ` · ${summary.skipped.length} skipped` : ''}`
               : `Replaced ${summary.matches} in ${files(summary.files)}${summary.skipped.length ? ` · ${summary.skipped.length} skipped` : ''}`))
           .child(closeButton('replace-summary-close', 'Dismiss', (_e, cx) => { this.summary = null; cx.notify(); }, t)))
-        .children(lines.map((item, i) => div().id(`replace-skipped-${i}`).truncate().text_size(TYPE.sm).text_color(t.dim)
-          .tooltip(`${fileLabel(item)}\n${item.reason}`).child(`${item.path} — ${item.reason}`)))
+        .children(lines.map((item, i) => hoverHint(t, `replace-skipped-${i}`, div().id(`replace-skipped-${i}`).truncate().text_size(TYPE.sm).text_color(t.dim).child(`${item.path} — ${item.reason}`), `${fileLabel(item)}\n${item.reason}`, div().min_w(0))))
         .when((summary.skipped?.length || 0) > lines.length, el => el.child(div().text_size(TYPE.sm).text_color(t.dim).child(`and ${summary.skipped.length - lines.length} more`)))));
   }
   /** Result rows: each match as before → after under its file, with include switches. */
@@ -171,13 +170,12 @@ export default class Replace {
           .on_click((_e, cx) => { collapsed ? search.collapsed.delete(file.key) : search.collapsed.add(file.key); cx.notify(); })
           .child(this.check(`replace-file-check-${file.key}`, !fileOff && included > 0, fileOff ? 'Include this file' : 'Exclude this file', (_e, cx) => this.toggleFile(file, cx), t))
           .child(div().text_color(t.dim).child(collapsed ? '▸' : '▾'))
-          .child(div().flex_1().min_w(0).truncate().tooltip(hn.path(`${file.root}/${file.path}`, { root: file.root })).child(fileLabel(file)))
+          .child(hoverHint(t, "replace-path-" + file.key, div().flex_1().min_w(0).truncate().child(fileLabel(file)), hn.path(`${file.root}/${file.path}`, { root: file.root }), div().flex_1().min_w(0)))
           .child(div().flex_none().text_color(t.dim).child(`${included}/${file.replacements.length}`)))
         .when(!collapsed, el => el.children(file.replacements.map((item, i) => {
           const on = !fileOff && !this.excluded.has(matchKey(file, item)), target = { path: file.path, root: file.root, on: file.on ?? null, rootName: file.rootName, line: item.line, column: item.column, replaceKey: matchKey(file, item) };
-          return h_flex().id(`replace-match-${file.key}-${i}`).min_h(28).px(8).gap(6).items_center().cursor_pointer()
+          return hoverHint(t, `replace-match-${file.key}-${i}`, h_flex().id(`replace-match-${file.key}-${i}`).min_h(28).px(8).gap(6).items_center().cursor_pointer()
             .bg(search.selected?.replaceKey === target.replaceKey ? t.selected : t.background).hover(s => s.bg(t.hover))
-            .tooltip(`Line ${item.line}: ${clip(item.before, 200)} → ${clip(item.after, 200)}`)
             .on_click((_e, cx) => search.choose(target, cx))
             .child(this.check(`replace-match-check-${file.key}-${i}`, on, on ? 'Exclude this replacement' : 'Include this replacement', (_e, cx) => this.toggleMatch(file, item, cx), t))
             .child(div().w(40).flex_none().text_right().text_color(t.dim).child(String(item.line)))
@@ -185,14 +183,14 @@ export default class Replace {
               .child(div().flex_none().max_w(160).truncate().text_color(t.muted).child(item.prefix))
               .child(div().flex_none().max_w(220).truncate().text_color(t.blocked).when(on, el => el.line_through()).child(clip(item.before, 120)))
               .child(div().flex_none().max_w(220).truncate().text_color(on ? t.done : t.dim).child(clip(item.after, 120)))
-              .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(item.suffix)));
+              .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(item.suffix))), `Line ${item.line}: ${clip(item.before, 200)} → ${clip(item.after, 200)}`);
         })));
     });
     const skipped = preview?.skipped || [];
     return [...groups, ...(skipped.length ? [v_flex().id('replace-skipped').flex_none().min_w(0).mt(4)
       .child(div().px(6).py(4).text_color(t.dim).child(`Skipped · ${files(skipped.length)}`))
       .children(skipped.map((item, i) => h_flex().id(`replace-skip-${i}`).min_h(24).px(8).gap(6).items_center()
-        .child(div().flex_1().min_w(0).truncate().tooltip(item.reason).child(fileLabel(item)))
+        .child(hoverHint(t, "replace-skip-" + i, div().flex_1().min_w(0).truncate().child(fileLabel(item)), item.reason, div().flex_1().min_w(0)))
         .child(div().flex_none().max_w(260).truncate().text_color(t.dim).child(item.reason))))] : [])];
   }
 }

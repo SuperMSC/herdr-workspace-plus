@@ -1,3 +1,4 @@
+import { hoverHint } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 // Code Tour (Tourist) dialog: on-demand AI guided walkthrough of branch, commit, or PR diffs.
 import { TYPE } from "./type-scale.js";
@@ -365,14 +366,13 @@ export default class TourDialog {
     const t = theme();
     const masked = privacyEnabled();
     const btn = (id, label, callback, { active = false, disabled = false, primary = false, tooltip = "" } = {}) =>
-      div().id(id).h(28).px(9).rounded(5).flex_none().flex().items_center().justify_center().text_size(TYPE.sm)
+      hoverHint(t, id, div().id(id).h(28).px(9).rounded(5).flex_none().flex().items_center().justify_center().text_size(TYPE.sm)
         .bg(active ? t.selected : t.raised)
         .text_color(disabled ? t.dim : t.foreground)
         .when(primary && !disabled, el => el.font_medium())
         .when(!disabled, el => el.cursor_pointer().hover(row => row.bg(t.hover)))
-        .when(Boolean(tooltip), el => el.tooltip(tooltip))
         .on_click((_event, cx) => { cx.stop_propagation(); if (!disabled) callback(cx); })
-        .child(label);
+        .child(label), tooltip);
 
     const scopeChoices = [
       { id: "branch", label: this.info?.defaultBranch ? `Branch vs ${this.info.defaultBranch}` : "Branch changes" },
@@ -403,11 +403,10 @@ export default class TourDialog {
         return h_flex().id(`tour-stop-${stop.id}`).p(7).gap(6).rounded(5).items_start()
           .bg(isSelected ? t.selected : t.raised).cursor_pointer().hover(row => row.bg(t.hover))
           .on_click((_event, cx) => this.chooseStop(stop.id, cx))
-          .child(div().id(`tour-check-${stop.id}`).w(18).flex_none().text_size(TYPE.sm)
+          .child(hoverHint(t, `tour-check-${stop.id}`, div().id(`tour-check-${stop.id}`).w(18).flex_none().text_size(TYPE.sm)
             .text_color(isViewed ? t.ansi2 : t.dim).cursor_pointer()
-            .tooltip(isViewed ? "Mark unviewed" : "Mark viewed")
             .on_click((_event, cx) => { cx.stop_propagation(); this.toggleViewed(stop.id, cx); })
-            .child(isViewed ? "☑" : "☐"))
+            .child(isViewed ? "☑" : "☐"), isViewed ? "Mark unviewed" : "Mark viewed"))
           .child(v_flex().flex_1().min_w(0).gap(2)
             .child(div().text_size(TYPE.sm).font_semibold().truncate()
               .child(masked ? `Stop ${idx + 1} (hidden)` : `${idx + 1}. ${stop.title}`))
@@ -424,7 +423,7 @@ export default class TourDialog {
         .child(h_flex().flex_none().gap(6).items_center().flex_wrap()
           .child(v_flex().flex_1().min_w(0).gap(2)
             .child(div().font_semibold().text_size(TYPE.lg).truncate().child(masked ? `Stop ${activeStop.index + 1}` : activeStop.title))
-            .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(masked ? "" : locText).child(locText)))
+            .child(hoverHint(t, "tour-location", div().text_size(TYPE.xs).text_color(t.dim).truncate().child(locText), masked ? "" : locText, div().min_w(0))))
           .child(btn("tour-prev", "Prev", cx => this.stepStop(-1, cx), { disabled: stops.length <= 1 }))
           .child(btn("tour-next", "Next", cx => this.stepStop(1, cx), { disabled: stops.length <= 1 }))
           .child(btn("tour-toggle-viewed", isViewed ? "Viewed ✓" : "Mark viewed", cx => this.toggleViewed(activeStop.id, cx), { active: isViewed }))

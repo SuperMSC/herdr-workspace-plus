@@ -1,3 +1,4 @@
+import { hoverHint } from "./glass.js";
 // Identical private copy in each mod: Herdr keeps module imports inside a mod.
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
@@ -9,8 +10,7 @@ export function privacyToggle() { setShared(PRIVACY_KEY, !privacyEnabled()); }
 export function privacyGuard(panel, p = {}) {
   if (!privacyEnabled()) return null;
   const t = theme(), compact = ["statusbar", "footer", "toolbar", "pane-header"].includes(p.role);
-  const restore = div().id("screenshot-mode-off").px(8).py(4).rounded(5).cursor_pointer().text_color(t.accent).hover(el => el.bg(t.hover))
-    .tooltip("Reveal Agent Workspace panels").on_click(() => privacyToggle()).child("Reveal");
+  const restore = hoverHint(t, "screenshot-mode-off", div().id("screenshot-mode-off").px(8).py(4).rounded(5).cursor_pointer().text_color(t.accent).hover(el => el.bg(t.hover)).on_click(() => privacyToggle()).child("Reveal"), "Reveal Agent Workspace panels");
   if (compact) return h_flex().id("screenshot-mode-compact").size_full().min_w(0).px(8).gap(8).items_center().bg(t.chrome).text_size(TYPE.sm).text_color(t.muted)
     .child(div().truncate().child("Screenshot mode · terminal visible")).child(restore);
   return v_flex().id("screenshot-mode-mask").size_full().min_h(0).p(12).gap(10).bg(t.surface).text_color(t.foreground).text_size(TYPE.md)

@@ -1,4 +1,4 @@
-import { popoverSurface } from "./glass.js";
+import { hoverDetails, popoverSurface } from "./glass.js";
 import { refreshButton } from "./refresh-button.js";
 // Herdr's resource use in the status bar, after Orca's resource manager: a memory badge and
 // terminal count that open a panel with CPU and memory for Herdr and each terminal.
@@ -56,13 +56,14 @@ export default class Resources {
 
   trigger(t) {
     const s = this.snapshot, high = pressure(s) === "high";
-    return h_flex().id("workspace-resources-trigger").h(24).line_height("16px").text_size(TYPE.sm).px(5).gap(5).flex_none().items_center().rounded(5).cursor_pointer()
-      .hover(el => el.bg(t.hover)).tooltip(this.tooltip()).accessibility_label("Herdr resource use")
+    const entry = h_flex().id("workspace-resources-trigger").h(24).line_height("16px").text_size(TYPE.sm).px(5).gap(5).flex_none().items_center().rounded(5).cursor_pointer()
+      .hover(el => el.bg(t.hover)).accessibility_label("Herdr resource use")
       .child(svg("mods/sessions-plus/memory.svg").size(13).flex_none().text_color(t.dim))
       .child(div().whitespace_nowrap().font_medium().text_color(high ? t.ansi3 : t.muted).child(s ? badgeMemory(s.herdr.memory) : "—"))
       .child(div().text_color(t.dim).opacity(0.6).child("·"))
       .child(svg("mods/sessions-plus/terminal.svg").size(13).flex_none().text_color(t.dim))
       .child(div().whitespace_nowrap().text_color(t.muted).child(s ? String(s.terminals.length) : "—"));
+    return this.open ? entry : hoverDetails(t, "resources", entry, this.tooltip(), "bottom_right");
   }
 
   // Bars for the last samples of total CPU, scaled to the busiest one.

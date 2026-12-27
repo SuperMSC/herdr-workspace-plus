@@ -1,3 +1,4 @@
+import { hoverHint } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -110,14 +111,14 @@ export default class Quota {
           .child(div().flex_1().min_w(0).truncate().font_semibold().child(PROVIDERS[provider]))
           .child(h_flex().id(`quota-updated-${provider}`).flex_none().items_center().gap(4)
             .child(div().whitespace_nowrap().text_size(TYPE.xs).text_color(stale ? t.ansi3 : t.dim).child(loading ? "Updating…" : timestamp ? `${stale ? "Stale · " : "Updated "}${updated}` : ""))
-            .when(Boolean(warning), el => el.child(div().id(`quota-warning-${provider}`).size(13).flex_none().text_color(t.ansi3).tooltip(warning).accessibility_label(`${PROVIDERS[provider]}: ${warning}`).child(svg("mods/sessions-plus/warning.svg").size(13))))))
+            .when(Boolean(warning), el => el.child(hoverHint(t, `quota-warning-${provider}`, div().id(`quota-warning-${provider}`).size(13).flex_none().text_color(t.ansi3).accessibility_label(`${PROVIDERS[provider]}: ${warning}`).child(svg("mods/sessions-plus/warning.svg").size(13)), warning)))))
         .children((data?.windows ?? []).map(row => {
           const pace = quotaPace(row, Date.now(), stale);
           const value = row[mode], color = row.used >= 90 ? t.ansi1 : row.used >= 75 || pace?.state === "ahead" ? t.ansi3 : t.accent;
           return v_flex().gap(4)
             .child(h_flex().gap(6).justify_between().child(div().flex_1().min_w(0).truncate().text_size(TYPE.sm).child(row.label)).child(div().flex_none().font_semibold().child(percentage(row, mode))))
-            .when(!row.unlimited, el => el.child(div().w_full().h(5).overflow_hidden().rounded(3).bg(t.raised).tooltip(paceLabel(row, Date.now(), stale))
-              .child(div().w(`${Math.max(0, Math.min(100, value ?? 0))}%`).h(5).rounded(3).bg(color))))
+            .when(!row.unlimited, el => el.child(hoverHint(t, "pace-" + provider + "-" + row.label, div().w_full().h(5).overflow_hidden().rounded(3).bg(t.raised)
+              .child(div().w(`${Math.max(0, Math.min(100, value ?? 0))}%`).h(5).rounded(3).bg(color)), paceLabel(row, Date.now(), stale), div().w_full().min_w(0))))
             .when(Boolean(pace), el => el.child(div().text_size(TYPE.xs).text_color(pace?.state === "ahead" ? t.ansi3 : t.dim).child(paceLabel(row, Date.now(), stale))))
             .when(!row.unlimited, el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child(resetLabel(row.resetAt))));
         }))
@@ -128,10 +129,10 @@ export default class Quota {
       .child(h_flex().px(8).py(7).gap(3).flex_none()
         .child(button("quota-remaining", "Remaining", mode === "remaining", () => setShared("sessions-plus.quota-mode", "remaining")))
         .child(button("quota-used", "Used", mode === "used", () => setShared("sessions-plus.quota-mode", "used")))
-        .when(managed, el => el.child(button("quota-settings", "Settings", false, () => StatsSettings.open()).tooltip("Choose CLIs and usage stats")))
-        .child(div().flex_1()).child(button("quota-refresh", svg("mods/sessions-plus/refresh.svg").id("quota-refresh-icon").size(14).flex_none().when(loading, el => el.spin(850)), false, (_e, cx) => { if (!refreshDisabled) this.refresh(cx); })
+        .when(managed, el => el.child(hoverHint(t, "quota-settings", button("quota-settings", "Settings", false, () => StatsSettings.open()), "Choose CLIs and usage stats")))
+        .child(div().flex_1()).child(hoverHint(t, "quota-refresh", button("quota-refresh", svg("mods/sessions-plus/refresh.svg").id("quota-refresh-icon").size(14).flex_none().when(loading, el => el.spin(850)), false, (_e, cx) => { if (!refreshDisabled) this.refresh(cx); })
           .size(24).p(0).rounded(4).flex().items_center().justify_center().flex_none().text_color(loading ? t.accent : t.muted).disabled(refreshDisabled)
-          .when(refreshDisabled, el => el.cursor_default().opacity(loading ? 1 : 0.45)).tooltip(refreshHint).accessibility_label("Refresh quota")))
+          .when(refreshDisabled, el => el.cursor_default().opacity(loading ? 1 : 0.45)).accessibility_label("Refresh quota"), refreshHint)))
       .when(!managed, el => el.child(h_flex().px(8).pb(4).flex_none().child(button("quota-agents", `Agents ${this.showAgents ? "▴" : "▾"}`, this.showAgents, (_e, cx) => { this.showAgents = !this.showAgents; cx.notify(); }))))
       .when(!managed && this.showAgents, el => el.child(v_flex().px(8).pb(5).gap(4).flex_none()
         .child(div().text_size(TYPE.xs).text_color(t.dim).child("Show account quota for"))

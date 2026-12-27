@@ -12,7 +12,7 @@ import { LIBRARY_KEY, LIBRARY_VIEW_KEY, libraryFor, libraryView, updateLibrary, 
 import { CHANGE_KEY, SHOW_HIDDEN_KEY, visibleEntry, targetFor, menuSize, applyPathChange, dirtyFolders, markColor, EXPAND_DEPTH, EXPAND_LIMIT, openBelow, childFolders } from "./model.js";
 import { hn } from "./names.js";
 import { clip } from "./text-safe.js";
-import { cardFill, rim, popoverSurface, openOverlay, menuRow } from "./glass.js";
+import { hoverHint, hoverDetails, cardFill, rim, popoverSurface, openOverlay, menuRow } from "./glass.js";
 
 function location() { return projectContext(); }
 const key = source => JSON.stringify(source || location());
@@ -314,11 +314,10 @@ export default class Browser {
       .child(div().flex_1().min_w(0).truncate().text_size(TYPE.xs).font_medium().text_color(t.dim).child(this.mode === "recent" ? "RECENT · THIS PROJECT" : "PINNED · THIS PROJECT"))
       .child(this.segment(prefix + "library-flat", "list", "Flat list", view === "flat", set("flat"), t))
       .child(this.segment(prefix + "library-tree", "nest", "Group by folder", view === "tree", set("tree"), t))
-      .when(this.mode === "recent" && count > 0, el => el.child(div().id(prefix + "recent-clear").ml(4).px(7).h(22).flex_none().flex().items_center().rounded(5).cursor_pointer().text_size(TYPE.sm)
+      .when(this.mode === "recent" && count > 0, el => el.child(hoverHint(t, prefix + "recent-clear", div().id(prefix + "recent-clear").ml(4).px(7).h(22).flex_none().flex().items_center().rounded(5).cursor_pointer().text_size(TYPE.sm)
         .text_color(this.clearArmed ? t.blocked : t.dim).when(Boolean(this.clearArmed), el => el.bg(t.hover))
         .hover(s => s.bg(t.hover).text_color(this.clearArmed ? t.blocked : t.foreground))
-        .tooltip(this.clearArmed ? "Click again to clear the recent list. Files are not deleted." : "Clear the recent list")
-        .on_click((_e, cx) => { cx.stop_propagation(); this.forget("", cx); }).child(this.clearArmed ? "Clear all?" : "Clear")));
+        .on_click((_e, cx) => { cx.stop_propagation(); this.forget("", cx); }).child(this.clearArmed ? "Clear all?" : "Clear"), this.clearArmed ? "Click again to clear the recent list. Files are not deleted." : "Clear the recent list")));
   }
 
   pick(entry, _e, cx) {
@@ -361,10 +360,10 @@ export default class Browser {
       .children(guides)
       .child(dir ? div().id(localId("expand")).w(16).h(24).flex_none().flex().items_center().justify_center().on_click((_e, cx) => { cx.stop_propagation(); if (group) this.foldLibrary(path, cx); else this.toggle(path, cx); }).child(svg("mods/files-plus/chevron-" + (open ? "down" : "right") + ".svg").size(10).text_color(open ? t.muted : t.dim)) : div().w(16).flex_none())
       .child(div().w(16).mr(7).flex_none().flex().items_center().child(fileIcon(path, dir, open)))
-      .child(div().when(!hint, el => el.flex_1()).min_w(0).truncate().text_size(TYPE.md).text_color(nameTone ?? t.foreground).when(active, el => el.font_medium()).tooltip(hn.path(path, { inside: true })).child(hn.path(name, { inside: true })))
+      .child(hoverHint(t, localId("name"), div().when(!hint, el => el.flex_1()).min_w(0).truncate().text_size(TYPE.md).text_color(nameTone ?? t.foreground).when(active, el => el.font_medium()).child(hn.path(name, { inside: true })), hn.path(path, { inside: true }), div().min_w(0).when(!hint, el => el.flex_1())))
       .when(Boolean(hint), el => el.child(div().flex_1().min_w(0).ml(8).truncate().text_size(TYPE.sm).text_color(t.dim).child(hn.path(hint, { inside: true }))))
       .when(Boolean(group), el => el.child(div().flex_none().mr(4).text_size(TYPE.sm).text_color(t.dim).child(String(entry.count))))
-      .when(Boolean(inner), el => el.child(div().size(5).mr(4).rounded(3).flex_none().bg(tone).tooltip("Contains changes")))
+      .when(Boolean(inner), el => el.child(hoverHint(t, localId("changes"), div().size(5).mr(4).rounded(3).flex_none().bg(tone), "Contains changes")))
       .when(Boolean(mark), el => el.child(div().w(14).flex_none().text_right().text_size(TYPE.xs).font_medium().text_color(tone).child(mark)))
       .when(this.mode === "recent" && !group, el => el.child(iconButton(localId("forget"), "close", "Remove from recent files", (_e, cx) => { this.updateLibrary("forget", path); cx.notify(); }, t)))
       .when(this.mode === "recent" && Boolean(group), el => el.child(iconButton(localId("forget"), "close", `Remove these ${entry.count} from recent files`, (_e, cx) => this.forget(path, cx), t)))
@@ -373,12 +372,11 @@ export default class Browser {
 
   /** One button of the view switch: the active one is raised, the rest stay quiet. */
   segment(id, icon, label, active, click, t) {
-    return div().id(id).w(26).h(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer()
-      .tooltip(label).accessibility_label(label).text_color(active ? t.foreground : t.dim)
+    return hoverHint(t, id, div().id(id).w(26).h(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().accessibility_label(label).text_color(active ? t.foreground : t.dim)
       // Selected and hover colors read right in every theme, whether it writes them opaque or translucent.
       .when(active, el => el.bg(t.selected)).when(!active, el => el.hover(s => s.bg(t.hover).text_color(t.muted)))
       .on_click((e, cx) => { cx.stop_propagation(); click(e, cx); })
-      .child(svg(`mods/files-plus/icons/${icon}.svg`).size(13).flex_none());
+      .child(svg(`mods/files-plus/icons/${icon}.svg`).size(13).flex_none()), label);
   }
 
   // The search icon toggles the inline filter, like the sidebar's; an active query keeps it shown.
@@ -408,8 +406,9 @@ export default class Browser {
     const current = options.find(option => option[0] === this.mode) || options[0];
     const choose = (mode, cx) => { this.mode = mode; this.modeOpen = false; this.show(null); cx.notify(); };
     const title = hn.name(this.workspaceTitle || String(this.root || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop()) || hn.path(this.root) || "Files";
+    const hint = [this.on ? "@" + hn.machine(this.on) : "", hn.path(this.root), "File view: " + current[1], "Explorer, recent and pinned files"].filter(Boolean).join("\n");
     const trigger = h_flex().id("files-mode-picker").h(24).w_full().px(5).gap(4).min_w(0).items_center().rounded(4).cursor_pointer().text_size(TYPE.md).text_color(t.foreground)
-      .tooltip([this.on ? "@" + hn.machine(this.on) : "", hn.path(this.root), "File view: " + current[1], "Explorer, recent and pinned files"].filter(Boolean).join("\n")).accessibility_label(title + ": " + current[1]).hover(el => el.bg(t.hover))
+      .accessibility_label(title + ": " + current[1]).hover(el => el.bg(t.hover))
       .child(div().min_w(0).truncate().child(title)).child(svg("mods/files-plus/chevron-down.svg").size(10).flex_none().text_color(t.dim));
     const content = popoverSurface(t, v_flex().id("files-view-menu").w(180).p(5)).text_size(TYPE.md).text_color(t.foreground)
       .on_key_down((event, cx) => {
@@ -419,14 +418,13 @@ export default class Browser {
         } else if (key === "enter") { cx.stop_propagation(); choose(options[this.modeIndex || 0][0], cx); }
         else if (key === "escape") { cx.stop_propagation(); this.modeOpen = false; cx.notify(); }
       })
-      .children(options.map(([mode, title, glyph, description], index) => menuRow(t, h_flex().id(mode === "tree" ? "files-tree-mode" : "files-" + mode)
-        .h(31).px(8).gap(7).items_center().text_color(t.foreground), this.modeOpen && this.modeIndex === index)
-        .tooltip(description).accessibility_label(description)
+      .children(options.map(([mode, title, glyph, description], index) => hoverHint(t, "file-mode-" + mode, menuRow(t, h_flex().id(mode === "tree" ? "files-tree-mode" : "files-" + mode)
+        .h(31).px(8).gap(7).items_center().text_color(t.foreground), this.modeOpen && this.modeIndex === index).accessibility_label(description)
         .on_click((_event, cx) => { cx.stop_propagation(); choose(mode, cx); })
         .child(div().w(12).flex_none().text_color(t.accent).child(this.mode === mode ? "✓" : ""))
-        .child(svg("mods/files-plus/icons/" + glyph + ".svg").size(14).flex_none()).child(title)));
+        .child(svg("mods/files-plus/icons/" + glyph + ".svg").size(14).flex_none()).child(title), description, div().w_full().min_w(0))));
     return div().flex_1().min_w(0).child(Popover.new("files-mode-popover").open(Boolean(this.modeOpen)).anchor("top_left")
-      .on_open_change((open, cx) => { this.modeOpen = open; if (open) this.modeIndex = Math.max(0, options.findIndex(option => option[0] === this.mode)); cx.notify(); }).trigger(trigger).content(content));
+      .on_open_change((open, cx) => { this.modeOpen = open; if (open) this.modeIndex = Math.max(0, options.findIndex(option => option[0] === this.mode)); cx.notify(); }).trigger(this.modeOpen ? trigger : hoverDetails(t, "files-mode", trigger, hint)).content(content));
   }
 
   rows(prefix, depth, out, t) { return [...out, ...this.listEntries(prefix, depth).map(entry => this.row(entry, t))]; }
@@ -465,19 +463,19 @@ export default class Browser {
           .child(iconButton("files-plus-root-menu", "more", "File actions", (_e, cx) => this.menu(this.file ?? this.browseFolder, !this.file, cx, true), t)))
         .when(Boolean(crumbPath), el => el.child(h_flex().id("files-breadcrumbs").h(20).flex_none().gap(4).min_w(0).overflow_hidden().items_center()
           // Each crumb is as wide as its name, up to an even share of the row; longer names truncate.
-          .when(Boolean(this.on), el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).tooltip("Machine: " + hn.machine(this.on)).child("@" + hn.machine(this.on))))
+          .when(Boolean(this.on), el => el.child(hoverHint(t, "files-machine", div().flex_none().text_size(TYPE.xs).text_color(t.dim).child("@" + hn.machine(this.on)), "Machine: " + hn.machine(this.on))))
           .children(visibleCrumbs.map((crumb, index) => h_flex().max_w(crumbMax).flex_none().min_w(0).gap(4).items_center()
             .when(index > 0, el => el.child(div().flex_none().text_size(TYPE.sm).text_color(t.dim).child("/")))
-            .child(div().id("crumb-" + crumb.path).min_w(0).truncate().text_size(TYPE.sm).text_color(crumb.dir && index < visibleCrumbs.length - 1 ? t.dim : t.muted).tooltip((this.on ? hn.machine(this.on) + ":" : "") + (crumb.path ? hn.path(this.root + "/" + crumb.path, { root: this.root }) : hn.path(this.root) || "Files"))
-              .when(crumb.dir, el => el.cursor_pointer().hover(s => s.text_color(t.accent))).on_click((_e, cx) => { if (crumb.dir) this.navigate(crumb.path, cx); }).child(index === 0 && crumb.path === "" ? hn.name(crumb.label) : hn.path(crumb.label, { inside: true })))))
+            .child(hoverHint(t, "crumb-" + crumb.path, div().id("crumb-" + crumb.path).min_w(0).truncate().text_size(TYPE.sm).text_color(crumb.dir && index < visibleCrumbs.length - 1 ? t.dim : t.muted)
+              .when(crumb.dir, el => el.cursor_pointer().hover(s => s.text_color(t.accent))).on_click((_e, cx) => { if (crumb.dir) this.navigate(crumb.path, cx); }).child(index === 0 && crumb.path === "" ? hn.name(crumb.label) : hn.path(crumb.label, { inside: true })), (this.on ? hn.machine(this.on) + ":" : "") + (crumb.path ? hn.path(this.root + "/" + crumb.path, { root: this.root }) : hn.path(this.root) || "Files"), div().min_w(0)))))
           .child(div().flex_1())
           .when(Boolean(this.file), el => el.child(iconButton("files-pin-current", "pin", library.pinned.includes(this.file) ? "Unpin file" : "Pin file", (_e, cx) => { this.updateLibrary("pin", this.file); cx.notify(); }, t, library.pinned.includes(this.file))))))
         .when(Boolean(this.filterOpen || this.filterQuery.trim()), el => el.child(h_flex().id("files-local-filter").h(28).pl(7).pr(2).gap(2).min_w(0).flex_none().items_center().rounded(5).border_1().border_color(t.input || t.border).bg(t.surface)
-          .child(div().flex_1().min_w(0).h_full().tooltip("Filter the current tree. Enter searches file contents.").child(Input.new(this.filterInput).w_full().h_full().text_size(TYPE.md)))
+          .child(hoverHint(t, "files-filter", div().flex_1().min_w(0).h_full().child(Input.new(this.filterInput).w_full().h_full().text_size(TYPE.md)), "Filter the current tree. Enter searches file contents.", div().flex_1().min_w(0).h_full()))
           // Mouse down, not click: an empty field folds on blur before a click would land.
-          .child(div().id("files-search-contents").h(22).px(5).flex_none().flex().items_center().rounded(4).cursor_pointer().text_size(TYPE.xs).text_color(t.dim)
-            .hover(el => el.bg(t.hover).text_color(t.foreground)).tooltip("Search in files (Enter, Cmd+Shift+F)").accessibility_label("Search in files")
-            .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.search(cx, this.filterQuery); }).child("In files ↗")))))
+          .child(hoverHint(t, "files-search-contents", div().id("files-search-contents").h(22).px(5).flex_none().flex().items_center().rounded(4).cursor_pointer().text_size(TYPE.xs).text_color(t.dim)
+            .hover(el => el.bg(t.hover).text_color(t.foreground)).accessibility_label("Search in files")
+            .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.search(cx, this.filterQuery); }).child("In files ↗"), "Search in files (Enter, Cmd+Shift+F)")))))
       .child(div().id("files-header-divider").h(1).flex_none().bg(t.border))
       .child(h_flex().id("files-content").flex_1().min_h(0).min_w(0).items_stretch().overflow_hidden()
         .child(tree));

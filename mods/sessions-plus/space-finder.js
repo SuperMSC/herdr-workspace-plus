@@ -1,7 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { theme, run, closeOverlay, panes, spaces, shared } from "herdr";
-import { menuRow } from "./glass.js";
+import { hoverHint, menuRow } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { hn } from "./names.js";
 import { TAB_PINS, pinnedTabs } from "./tab-actions-model.js";
@@ -67,20 +67,20 @@ export default class SpaceFinder {
         .child(div().text_size(TYPE.sm).text_color(t.muted).child(rows.length + " of " + counts.all + " tabs")))
       .child(Input.new(this.input).h(36).px(10).rounded(8).bg(t.hover).w_full())
       .child(h_flex().flex_wrap().gap(4).flex_none().children(TAB_FILTERS.map(([id, label, key]) =>
-        menuRow(t, h_flex().id("find-" + id).h(28).px(9).gap(6).items_center(), this.filter === id)
+        hoverHint(t, "finder-" + key, menuRow(t, h_flex().id("find-" + id).h(28).px(9).gap(6).items_center(), this.filter === id)
           .on_click((_e, cx) => this.choose(id, cx))
           .when(id !== "all", el => el.child(div().size(6).rounded(3).bg(t[id] || t.dim)))
-          .child(label).child(div().text_size(TYPE.sm).text_color(t.muted).child(String(counts[id]))).tooltip(key.toUpperCase() + " · " + label))))
+          .child(label).child(div().text_size(TYPE.sm).text_color(t.muted).child(String(counts[id]))), key.toUpperCase() + " · " + label))))
       .child(v_flex().id("found-tabs").flex_1().min_h(0).overflow_y_scroll().track_scroll(this.scroll)
         .children(rows.map((row, i) => {
           const title = hn.label(row.title), name = hn.name(row.name), machine = row.machine && hn.machine(row.machine);
           return menuRow(t, h_flex().id("found-" + row.id).h(44).flex_none().items_center().px(9).gap(10), i === index)
             .on_click((_e, cx) => this.go(row, cx))
-            .child(div().w("26%").min_w(0).truncate().text_color(t.muted).tooltip(name)
-              .child(row.first ? [machine, name].filter(Boolean).join(" / ") : ""))
+            .child(hoverHint(t, "finder-name-" + row.id, div().w("26%").min_w(0).truncate().text_color(t.muted)
+              .child(row.first ? [machine, name].filter(Boolean).join(" / ") : ""), name, div().w("26%").min_w(0)))
             .child(div().size(13).flex_none().when(pins.has(row.id), el => el.child(svg("mods/workspace-chrome/pin.svg").size(13).text_color(t.accent)))
               .when(!pins.has(row.id) && row.active, el => el.child(svg("mods/workspace-chrome/check.svg").size(13).text_color(t.accent))))
-            .child(div().flex_1().min_w(0).truncate().tooltip(title).child(title))
+            .child(hoverHint(t, "finder-title-" + row.id, div().flex_1().min_w(0).truncate().child(title), title, div().flex_1().min_w(0)))
             .when(row.count > 1, el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child(row.count + " panes")))
             .when(Boolean(row.branch), el => el.child(div().max_w(132).truncate().text_size(TYPE.sm).text_color(t.muted).child(hn.branch(row.branch))))
             .child(div().w(78).flex_none().text_right().text_size(TYPE.sm).text_color(t[row.status] || t.muted).child(status[row.status]));

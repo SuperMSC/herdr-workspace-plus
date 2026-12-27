@@ -1,4 +1,4 @@
-import { openOverlay } from "./glass.js";
+import { hoverHint, openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
@@ -135,8 +135,8 @@ export default class Deliverables {
           .child(h_flex().gap(6).items_center().child(div().flex_1().min_w(0).truncate().font_semibold().child(`${item.read ? "✓" : "●"} ${item.title}`))
             .child(button(`delivery-open-${item.id}`, item.kind === "url" ? "Open URL" : "Open file", cx => this.open(item, cx), this.opening))
             .child(button(`delivery-edit-${item.id}`, "Edit", cx => this.openForm(item, cx), this.busy)))
-          .child(div().truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(item.location).child(item.location))
-          .when(Boolean(item.note), el => el.child(div().truncate().text_size(TYPE.sm).text_color(t.muted).tooltip(item.note).child(item.note)))
+          .child(hoverHint(t, "location-" + item.id, div().truncate().text_size(TYPE.xs).text_color(t.dim).child(item.location), item.location, div().min_w(0)))
+          .when(Boolean(item.note), el => el.child(hoverHint(t, "note-" + item.id, div().truncate().text_size(TYPE.sm).text_color(t.muted).child(item.note), item.note, div().min_w(0))))
           .child(h_flex().gap(6).justify_end().child(button(`delivery-read-${item.id}`, item.read ? "Mark unread" : "Mark reviewed", cx => this.change("read", { id: item.id, expected: item.revision, value: !item.read }, cx), this.busy))
             .child(button(`delivery-archive-${item.id}`, item.archived ? "Restore" : "Archive", cx => this.change("archive", { id: item.id, expected: item.revision, value: !item.archived }, cx), this.busy))
             .when(item.archived, el => el.child(button(`delivery-remove-${item.id}`, this.confirmRemove === item.id ? "Confirm remove record" : "Remove record", cx => { if (this.confirmRemove === item.id) { this.confirmRemove = null; this.change("remove", { id: item.id, expected: item.revision }, cx); } else { this.confirmRemove = item.id; cx.notify(); } }, this.busy))))))
@@ -145,7 +145,7 @@ export default class Deliverables {
           .child(button("delivery-previous", "Previous", cx => { this.page = Math.max(0, data.page - 1); this.load(cx); }, data.page === 0 || this.loading || this.busy))
           .child(button("delivery-next", "Next", cx => { this.page = data.page + 1; this.load(cx); }, data.page + 1 >= data.pages || this.loading || this.busy)))
         .when(drafts.length > 0, el => el.child(dialogScroll(v_flex().max_h(120), v_flex().max_h(120).gap(4).child(div().text_size(TYPE.xs).text_color(t.dim).child("Saved forms · restoring keeps the original"))
-          .children(drafts.map(draft => h_flex().gap(6).items_center().child(div().flex_1().truncate().tooltip(`${draft.scope.on ? hn.machine(draft.scope.on) : "This computer"} · ${hn.path(draft.scope.root)}`).child(draft.title || draft.location || "Untitled form"))
+          .children(drafts.map(draft => h_flex().gap(6).items_center().child(hoverHint(t, "draft-" + draft.id, div().flex_1().truncate().child(draft.title || draft.location || "Untitled form"), `${draft.scope.on ? hn.machine(draft.scope.on) : "This computer"} · ${hn.path(draft.scope.root)}`, div().flex_1().min_w(0)))
             .child(button(`delivery-restore-${draft.id}`, draft.scope.key === this.scope.key ? "Restore copy" : "Open project", cx => this.restore(draft, cx), this.busy))
             .child(button(`delivery-discard-${draft.id}`, this.confirmDraft === draft.id ? "Confirm discard" : "Discard", cx => { if (this.confirmDraft === draft.id) this.discard(draft, cx); else { this.confirmDraft = draft.id; cx.notify(); } }, this.busy)))))));
     }
@@ -153,7 +153,7 @@ export default class Deliverables {
       .on_key_down((event, cx) => { if (event.key === "escape" && !this.busy) { closeOverlay(this.p.overlay); cx.stop_propagation(); } })
       .on_drop((event, cx) => this.drop(event.paths, cx))
       .child(div().font_semibold().text_size(TYPE.lg).child("Deliverables to review"))
-      .child(div().truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(this.scope ? `${this.scope.on ? hn.machine(this.scope.on) : "This computer"} · ${hn.path(this.scope.root)}` : "No captured project").child(this.scope ? `${this.scope.on ? hn.machine(this.scope.on) : "This computer"} · ${hn.path(this.scope.root)}` : "No captured project"))
+      .child(hoverHint(t, "deliverables-scope", div().truncate().text_size(TYPE.xs).text_color(t.dim).child(this.scope ? `${this.scope.on ? hn.machine(this.scope.on) : "This computer"} · ${hn.path(this.scope.root)}` : "No captured project"), this.scope ? `${this.scope.on ? hn.machine(this.scope.on) : "This computer"} · ${hn.path(this.scope.root)}` : "No captured project", div().min_w(0)))
       .child(body).when(Boolean(this.error || this.draftError), el => el.child(div().text_color(t.blocked).child(this.error || this.draftError)));
   }
 }

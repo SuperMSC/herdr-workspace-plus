@@ -1,4 +1,4 @@
-import { openOverlay } from "./glass.js";
+import { hoverHint, openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
@@ -138,7 +138,7 @@ export default class Review {
         .when(Boolean(state.messageStale), el => el.child(action("review-keep-edited", "Keep edited message", (_event, cx) => { this.save({ ...this.state(), messageStale: false }); cx.notify(); }, locked || this.busy)))
         .child(action("review-regenerate", "Regenerate", (_event, cx) => this.regenerate(cx), locked || this.busy)))
       .when(Boolean(state.messageStale), el => el.child(div().flex_none().text_color(t.blocked).child("Comments changed. Your edited message is kept; regenerate it or explicitly keep it before sending.")))
-      .child(div().flex_none().truncate().text_color(t.dim).tooltip(hn.path(this.context.root)).child(hn.path(this.context.root)))
+      .child(hoverHint(t, "review-draft", div().flex_none().truncate().text_color(t.dim).child(hn.path(this.context.root)), hn.path(this.context.root), div().min_w(0)))
       .child(dialogScroll(v_flex().max_h(160), div().id("review-comments").max_h(160).children(comments.map(comment => h_flex().id(`review-note-${comment.id}`).gap(6).py(4).items_center()
         .child(v_flex().flex_1().min_w(0).gap(2).child(div().truncate().child(commentLabel(comment)))
           .child(div().truncate().text_color(t.muted).child(comment.text))

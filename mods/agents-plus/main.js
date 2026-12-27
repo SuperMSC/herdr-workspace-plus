@@ -1,4 +1,4 @@
-import { menuSurface, menuRow, openOverlay } from "./glass.js";
+import { hoverHint, hoverDetails, menuSurface, menuRow, openOverlay } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { privacyGuard } from "./privacy.js";
 import { hn } from "./names.js";
@@ -28,8 +28,8 @@ function liveContext(entry, terminal, now) {
   return { label: percent === null ? tokens(entry.used) : `${percent}%`, tooltip, level: percent >= 90 ? "strong" : percent >= 80 ? "warn" : null, cache };
 }
 
-const usageBadge = (id, usage, t) => div().id(id).flex_none().text_size(TYPE.xs)
-  .text_color(usage.level === "strong" ? t.blocked : usage.level === "warn" ? t.ansi3 : t.muted).tooltip(usage.tooltip).child(usage.label);
+const usageBadge = (id, usage, t) => hoverDetails(t, id, div().id(id).flex_none().text_size(TYPE.xs)
+  .text_color(usage.level === "strong" ? t.blocked : usage.level === "warn" ? t.ansi3 : t.muted).child(usage.label), usage.tooltip);
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -231,8 +231,7 @@ export default class Agents extends View {
         .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
-      .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted)
-        .when(Boolean(record), el => el.tooltip(hn.title(record.title))).child(record?.title ? hn.title(record.title) : hn.label(k.name || k.template || k.program?.name || k.address, k.program?.name)))
+      .child(hoverHint(t, "sub-title-" + k.address, div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(record?.title ? hn.title(record.title) : hn.label(k.name || k.template || k.program?.name || k.address, k.program?.name)), Boolean(record) ? hn.title(record.title) : null, div().flex_1().min_w(0)))
       .when(Boolean(usage), el => el.child(usageBadge("sub-context-" + k.address, usage, t).mx(5)))
       .when(Boolean(record?.status), el => el.child(div().ml(5).flex_none().text_color(t[record.status] || t.dim).child(recordLabel(record.status))))
       .when(!record, el => el.child(this.status(t, { status: kidStatus(k, this.listed) }, compact)));
@@ -343,23 +342,23 @@ export default class Agents extends View {
       // An agent on another machine (`vps/t7`) says which.
       const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
       if (collapsed) {
-        return h_flex()
+        const entry = h_flex()
           .id(`ag-${a.address}`)
           .h(26)
           .px(8)
           .flex_none()
           .items_center()
           .gap(4)
-          .when(Boolean(usage), el => el.tooltip(usage.tooltip))
           .hover((s) => s.bg(t.hover))
           .on_click(() => run("pane.focus", { pane: a.pane }))
           .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(t.muted).child(String(i + 1)))
           .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true)));
+        return hoverDetails(t, "agent-" + a.address, entry, usage?.tooltip);
       }
       const when = this.since(a);
       const idle = a.status === "idle" && !a.focused;
       const isPinned = a.pinned;
-      const pin = div()
+      const pin = hoverHint(t, `pin-${a.address}`, div()
         .id(`pin-${a.address}`)
         .flex_none()
         .p(2)
@@ -367,7 +366,6 @@ export default class Agents extends View {
         .text_color(t.dim)
         .cursor_pointer()
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .tooltip(isPinned ? "Unpin" : pins === "inline" ? "Pin to the top of its group" : "Pin to the top")
         .on_click((_e, cx) => {
           cx.stop_propagation();
           run("terminal.pin", { terminal: a.address, pinned: !isPinned });
@@ -375,7 +373,7 @@ export default class Agents extends View {
           this.hovered = null;
           cx.notify();
         })
-        .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(13));
+        .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(13)), isPinned ? "Unpin" : pins === "inline" ? "Pin to the top of its group" : "Pin to the top");
       // Under a space header the space goes without saying; an automatic tab number says nothing.
       // Without a space header above (priority, Pinned) the row names its space.
       const full = !g?.space;
@@ -476,14 +474,13 @@ export default class Agents extends View {
             .justify_between()
             .child(div().text_size(TYPE.sm).font_medium().text_color(t.dim).child("Agents"))
             .child(
-              div()
+              hoverHint(t, "ag-sort", div()
                 .id("ag-sort")
                 .text_size(TYPE.sm)
                 .text_color(t.dim)
                 .hover((s) => s.text_color(t.foreground))
                 .on_click(() => openOverlay({ mod: "agents-plus", kind: "popup", width: 200, height: 232, props: { sortMenu: true } }))
-                .tooltip(`Sort agents: ${sort.label} · Pinned: ${pinModeOf(shared(PIN_KEY)).label}`)
-                .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)),
+                .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)), `Sort agents: ${sort.label} · Pinned: ${pinModeOf(shared(PIN_KEY)).label}`),
             ),
         ),
       )

@@ -75,6 +75,26 @@ export function switcherKeys(source, layoutName, layout) {
   return { keys, changed: true };
 }
 
+// Scope personal replacements to the original Herdr shortcuts. A binding in
+// the terminal, a mod, or the layout always wins over the default.
+export function dialogKeys(source, layoutName, layout, installed) {
+  const keys = structuredClone(source), section = "layout:" + layoutName;
+  const added = [];
+  if (!layout?.colors?.glass_side || !zenFooter(layout)) return { keys, added };
+  for (const [key, native, command, companion] of [
+    ["shift-f2", "space.rename", "rename-space"], ["cmd-f2", "tab.rename", "rename-tab"],
+    ["cmd-p", "mod.open:picker", "workspace-picker", "picker"],
+    ["cmd-/", "app.help", "workspace-help", "help"], ["cmd-shift-/", "app.help", "workspace-help", "help"],
+  ]) {
+    if (keys.global?.[key] !== native || (companion && !installed.has(companion))) continue;
+    if ([section, "terminal", "mod:sessions-plus"].some(scope => Object.hasOwn(keys[scope] || {}, key))) continue;
+    keys[section] ??= {};
+    keys[section][key] = "sessions-plus." + command;
+    added.push(key);
+  }
+  return { keys, added };
+}
+
 // Only shadow the stock close actions in this layout. Never replace terminal or user shortcuts.
 export function workspaceKeys(source, layoutName, layout) {
   const keys = structuredClone(source), section = "layout:" + layoutName;
@@ -119,11 +139,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const hideNames = hideNamesKeys(openWith.keys, name, layout);
   const switcher = switcherKeys(hideNames.keys, name, layout);
   const guard = workspaceKeys(switcher.keys, name, layout);
+  const installed = new Set(["picker", "help"].filter(mod => existsSync(join(home, "mods/agent-workspace-" + mod, "main.js"))));
+  const dialogs = existsSync(join(home, "mods/sessions-plus/workspace-dialog.js"))
+    ? dialogKeys(guard.keys, name, layout, installed) : { keys: guard.keys, added: [] };
+  if (dialogs.added.length) console.log("Workspace dialogs enabled for " + dialogs.added.join(", "));
   if (guard.added.length) console.log("Close protection enabled for " + guard.added.join(", "));
   if (guard.skipped.length) console.log("Preserved custom bindings for " + guard.skipped.join(", "));
-  if (launcher.changed || finder.changed || zen.changed || attention.changed || openWith.changed || hideNames.changed || switcher.changed || guard.added.length) {
+  if (launcher.changed || finder.changed || zen.changed || attention.changed || openWith.changed || hideNames.changed || switcher.changed || guard.added.length || dialogs.added.length) {
     if (readFileSync(path, "utf8") !== before) throw new Error("Keys changed; retry without overwriting them.");
-    writeFileSync(path, JSON.stringify(guard.keys, null, 2) + "\n");
+    writeFileSync(path, JSON.stringify(dialogs.keys, null, 2) + "\n");
   }
   if (launcher.conflict) console.log(`Shortcut already used in ${launcher.conflict}; use the footer Launch button.`);
   else console.log(`Quick launcher${launcher.changed ? "" : " already bound"}: ${launcher.shortcut}`);

@@ -3,6 +3,7 @@
 import { spawnSync } from "node:child_process";
 
 const helpers = 'import { menuSurface, menuRow } from "./workspace-glass.js";\n';
+const hints = 'import { hoverHint } from "./workspace-glass.js";\n';
 
 function patch(source, changes) {
   for (const [before, after] of changes) {
@@ -15,7 +16,7 @@ function patch(source, changes) {
 export function styledMenu(name, source) {
   // The private copy can use shipped assets, but not sibling scripts.
   if (/from\s*["']\./.test(source)) return null;
-  if (name === "menu") return patch(helpers + source, [
+  if (name === "menu") return patch(helpers + hints + source, [
     ['return v_flex()\n      .id("menu")', 'return menuSurface(t, v_flex()\n      .id("menu")'],
     ['.p(5)\n      .bg(t.popover)\n      .text_size(12.8)', '.p(5), props()?.tab === "pane")\n      .text_size(12.5)'],
     ['.child(h_flex()\n            .id(`mi-${i}`)', '.child(menuRow(t, h_flex()\n            .id(`mi-${i}`)'],
@@ -29,7 +30,7 @@ export function styledMenu(name, source) {
             .text_color(it[1].endsWith(".close") ? t.ansi1 : t.foreground)
             .on_mouse_move((_event, cx) => { if (this.at !== i) { this.at = i; cx.notify(); } })`],
     ['.text_color(t.muted))\n            .child(div().flex_1().child(it[0]))',
-      '.text_color(it[1].endsWith(".close") ? t.ansi1 : i === this.at ? t.accent : t.muted))\n            .child(div().flex_1().min_w(0).truncate().tooltip(it[0]).child(it[0]))'],
+      '.text_color(it[1].endsWith(".close") ? t.ansi1 : i === this.at ? t.accent : t.muted))\n            .child(hoverHint(t, "menu-" + i, div().truncate().child(it[0]), it[0], div().flex_1().min_w(0)))'],
     ['.child(div().text_size(11).text_color(t.dim).child(shortcut(it[1], it[2])))',
       '.child(div().flex_none().text_size(11).text_color(t.muted).child(shortcut(it[1], it[2])))'],
   ]);
@@ -148,4 +149,123 @@ export function pinBar(code) {
         .when(mac && !pinned, el => el.child(closeButton()))`],
     ['.when(!mac && c.active && !squeeze, el => el.child(closeButton()))', '.when(!mac && !pinned && c.active && !squeeze, el => el.child(closeButton()))'],
   ]);
+}
+
+// Adapt recognized host views at installation. Keep the host's worktree warnings,
+// machine setup, key list, picker navigation and notification actions intact.
+export const companionOverlays = {
+  worktree: { kind: "dialog", width: 460, height: 280 },
+  "machine-add": { kind: "dialog", width: 560 },
+  picker: { kind: "popup", at: "top", offset: 40, width: 640, height: 0.8 },
+  help: { kind: "dialog", width: 640, height: 0.8 },
+  toast: null,
+};
+
+export function styledCompanion(name, source) {
+  if (!Object.hasOwn(companionOverlays, name) || /from\s*["']\./.test(source)) return null;
+  const root = 'return ' + (name === "toast" ? "h_flex" : "v_flex") + '()\n      .id("' + name + '")';
+  const count = name === "worktree" ? 2 : 1;
+  if (source.split(root).length !== count + 1 || source.split(".bg(t.popover)").length !== count + 1) return null;
+  let code = 'import { popoverSurface, workspaceDialog } from "./workspace-glass.js";\n' +
+    'import { checking as workspaceChecking } from "herdr";\n' + source;
+  // Paint behind the original content, including auto-height dialogs.
+  code = code.replaceAll(root, root.replace("return ", "return popoverSurface(t, ") + ")")
+    .replaceAll(".bg(t.popover)", ".text_color(t.foreground)")
+    .replaceAll(".text_size(15).font_semibold()", ".text_size(14).font_semibold()")
+    .replaceAll(".border_1().border_color(t.accent).bg(t.background)", ".bg(t.hover)")
+    .replace(/\.border(?:\(1\)|_1\(\))\s*\.border_color\(this\.inputFocused \? t\.accent : t\.input\)\s*\.bg\(t\.background\)/g,
+      ".bg(this.inputFocused ? t.hover : t.background)");
+  if (name === "machine-add") {
+    // Keep the warning tint and the action labels. Avoid framing each nested control.
+    code = code.replace(/\.border_1\(\)\s*\.border_color\(t\.(?:input|border|blocked \+ "40")\)/g, "");
+  }
+  if (name === "toast") {
+    code = hints + code.replace('div().flex_1().min_w(0).truncate().tooltip(command).text_size(12).text_color(t.muted).child(command)',
+      'hoverHint(t, "login-command", div().truncate().text_size(12).text_color(t.muted).child(command), command, div().flex_1().min_w(0))');
+  } else code = code.replace("cx.timer.after(600,", "if (!workspaceChecking()) cx.timer.after(600,");
+  const changes = [];
+  if (["worktree", "machine-add", "picker"].includes(name)) {
+    const task = "    cx.spawn(async (cx) => {";
+    if (!code.includes(task)) return null;
+    code = code.replace(task, "    if (workspaceChecking()) return;\n" + task);
+  }
+  if (name === "picker") {
+    changes.push(['run("tab.close", { id: sel.ctx.id });',
+      'const pins = shared("agent-workspace.pinned-tabs.v1"); if ((!Array.isArray(pins) || !pins.includes(sel.ctx.id)) && !workspaceDialog("tab.close", { id: sel.ctx.id })) run("tab.close", { id: sel.ctx.id });']);
+    // Checking a picker must not allocate project colors in a real layout.
+    changes.push(["if (changed) setShared(", "if (changed && !workspaceChecking()) setShared("]);
+  }
+  if (name === "worktree") {
+    // Even after asynchronous checks the user can still pin a tab or replace the checkout.
+    changes.push(["    if (s?.id) {\n      const tabs = new Set(s.tabs.map((tab) => tab.id));",
+      `    if (s?.id) {
+      const current = spaces().find(item => item.id === s.id);
+      if (!current || current.machine !== s.machine || current.folder !== s.folder ||
+          JSON.stringify(current.tabs.map(tab => tab.id)) !== JSON.stringify(s.tabs.map(tab => tab.id)))
+        return "The space changed. Reopen the worktree dialog.";
+      const tabs = new Set(s.tabs.map((tab) => tab.id));
+      const pins = workspaceShared("agent-workspace.pinned-tabs.v1");
+      if (Array.isArray(pins) && pins.some(id => tabs.has(id))) return "Unpin this space’s tabs before removing the worktree.";`]);
+    code = 'import { shared as workspaceShared } from "herdr";\n' + code;
+  }
+  return patch(code, changes);
+}
+
+// Patch the finished bar so existing private copies get the same hints as new
+// installs. Keep tab click/drag handlers on the tab and wrap just its label.
+export function tabHints(code) {
+  const changes = [];
+  if (!code.includes(hints)) changes.push(
+    [helpers, helpers + hints],
+    ['size = round ? 22 : 28) => div().id(id)', 'size = round ? 22 : 28) => hoverHint(t, id, div().id(id)'],
+    ['.tooltip(label).on_mouse_down("left", stop).on_click(action).child(icon);',
+      '.on_mouse_down("left", stop).on_click(action).child(icon), label);'],
+    ['const closeButton = () => div().id(`close-${c.id}`)', 'const closeButton = () => hoverHint(t, "close-" + c.id, div().id(`close-${c.id}`)'],
+    ['.tooltip("Close tab")', ''],
+    ['.child(svg("mods/pane/close.svg").size(12));', '.child(svg("mods/pane/close.svg").size(12)), "Close tab");'],
+    ['.tooltip(name)', ''],
+    ['div().min_w(0).max_w(170).truncate().child(name)',
+      'hoverHint(t, "tab-name-" + c.id, div().min_w(0).max_w(170).truncate().child(name), name, div().min_w(0).max_w(170))'],
+    ['.child(h_flex().id(`more-${side}`)', '.child(hoverHint(t, "more-" + side, h_flex().id(`more-${side}`)'],
+    ['.tooltip(`${hidden.length} more`)', ''],
+    ['`${hidden.length} ›`));', '`${hidden.length} ›`), `${hidden.length} more`));'],
+    ['return h_flex().id(`panel-${id}`)', 'return hoverHint(t, "panel-" + id, h_flex().id(`panel-${id}`)'],
+    ['.when(!panelLabels, el => el.tooltip(label))', ''],
+    ['.when(panelLabels, el => el.child(label));', '.when(panelLabels, el => el.child(label)), panelLabels ? null : label);'],
+    ['.child(Button.new("restore-sidebar")', '.child(hoverHint(t, "restore-sidebar", Button.new("restore-sidebar")'],
+    ['.tooltip("Show sidebar")', ''],
+    ['.on_click(toggleSidebar).child(svg("mods/workspace-chrome/sidebar.svg").size(15))',
+      '.on_click(toggleSidebar).child(svg("mods/workspace-chrome/sidebar.svg").size(15)), "Show sidebar")'],
+  );
+  if (code.includes('.tooltip("Pinned · Right-click to unpin")')) changes.push(
+    ['.when(pinned, el => el.child(div().size(16)', '.when(pinned, el => el.child(hoverHint(t, "pin-" + c.id, div().size(16)'],
+    ['.tooltip("Pinned · Right-click to unpin")', ''],
+    ['.child(svg("mods/workspace-chrome/pin.svg").size(13).text_color(t.accent))))',
+      '.child(svg("mods/workspace-chrome/pin.svg").size(13).text_color(t.accent)), "Pinned · Right-click to unpin")))'],
+  );
+  return changes.length ? patch(code, changes) ?? code : code;
+}
+
+// Wire only the known entry points in our private copies. Never change global commands.
+export function connectDialogs(name, code, companions) {
+  if (name === "menu" || name === "new-menu") {
+    if (companions.has("worktree")) code = code.replaceAll('openOverlay({ mod: "worktree", kind: "dialog",',
+      'openOverlay({ mod: "agent-workspace-worktree", kind: "dialog", frame: "none",');
+    if (name === "new-menu") return code;
+    if (companions.has("help") && !code.includes('mod: "agent-workspace-help"')) {
+      code = code.replace('if (it[1] === "worktree") openOverlay(',
+        'if (it[1] === "app.help") openOverlay({ mod: "agent-workspace-help", kind: "dialog", frame: "none", width: 640, height: .8 });\n    else if (it[1] === "worktree") openOverlay(');
+    }
+  }
+  const link = 'import { workspaceDialog } from "./workspace-glass.js";\n';
+  if (code.includes(link)) return code;
+  if (name === "menu") return patch(link + code, [
+    ['else run(it[1], it[2]);', 'else if (!workspaceDialog(it[1], it[2])) run(it[1], it[2]);'],
+  ]) ?? code;
+  if (name === "tabs") return patch(code, [
+    [helpers, helpers + link],
+    ['run("tab.close", { id: c.id });', '{ if (!workspaceDialog("tab.close", { id: c.id })) run("tab.close", { id: c.id }); }'],
+    ['run("tab.rename", { id: c.id });', '{ if (!workspaceDialog("tab.rename", { id: c.id })) run("tab.rename", { id: c.id }); }'],
+  ]) ?? code;
+  return code;
 }

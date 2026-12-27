@@ -1,3 +1,4 @@
+import { hoverHint } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { h_flex, Scrollbar, v_virtual_list } from "gpui-base";
@@ -25,9 +26,8 @@ function reviewLine(element, row, side, view, t) {
   if (!mark) return element;
   // Item renderers only paint. The virtual list owns all interaction handlers.
   return element.when(mark.selected, el => el.border_y(1).border_color(t.accent)).cursor_pointer()
-    .child(div().w(12).h_full().flex_none().flex().items_center().justify_center().text_color(t.accent)
-      .when(mark.commented, el => el.tooltip("Existing comment on this line · open Review to edit it"))
-      .child(mark.commented ? "●" : ""));
+    .child(hoverHint(t, `comment-${side}-${row?.old}-${row?.next}`, div().w(12).h_full().flex_none().flex().items_center().justify_center().text_color(t.accent)
+      .child(mark.commented ? "●" : ""), mark.commented ? "Existing comment on this line · open Review to edit it" : null, div().w(12).h_full().flex_none()));
 }
 
 function reviewPress(event) {
@@ -83,14 +83,14 @@ function lineText(line, color) {
 
 function splitCell(line, before, t, id, review = null) {
   const color = tone(line, t), wide = (line?.text.length ?? 0) > 36;
-  return reviewLine(h_flex().id(id).flex_1().min_w(0).h_full().items_center().overflow_hidden()
+  const cell = reviewLine(h_flex().id(id).flex_1().min_w(0).h_full().items_center().overflow_hidden()
     .when(!line, e => e.bg(t.dim + "0f"))
     .when(Boolean(color), e => e.bg(color + LINE))
-    .when(wide, e => e.tooltip(line.text))
     .child(div().w(3).h_full().flex_none().when(Boolean(color), e => e.bg(color + BAR)))
     .child(number(before ? line?.old : line?.next, t, color))
     .child(div().w(16).flex_none().pl(4).text_color(color ?? t.dim).child(color ? line.kind : ""))
     .child(lineText(line, color)), line, before ? "before" : "after", review, t);
+  return wide ? hoverHint(t, id, cell, line.text, div().flex_1().min_w(0).h_full()) : cell;
 }
 
 /** Both halves share one row, so they cannot drift; each half is exactly half the view. */

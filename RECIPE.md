@@ -24,6 +24,8 @@ A centered 460×290px dialog shows an action title, the captured target path, ei
 
 ## Glass look
 
+Use `hoverHint` on finished controls and `hoverDetails` for sidebar descriptions. Use the optional layout slot for growing labels, clipped paths and percentage widths. Keep handlers and accessibility labels on the trigger. Only the shared helper should call the native tooltip for other themes. Suppress live previews when names are hidden. Route workspace rename and close prompts through Sessions Plus. Check the target identity, membership and pins again before closing. Install only recognized Herdr templates as private companions and preserve custom layout bindings, terminal menus and toast providers.
+
 `workspace-look.mjs` gives a sheet layout the pack's only look, and `configure-toolbar.mjs` installs the tab bar it needs. Herdr paints the background picture once. The panes and the right panel are cards with a translucent fill, a 1px border, 14px corners and a shadow, 8px apart by default. The mods draw the sidebar card and the lit top edge of each card.
 
 For floating surfaces use a denser tint, soft shadow and 14px corners. Keep the surface, keyboard selection and shortcut text free of decorative borders. Use an 8px row inset, 14px icon, 9px gap and plain right-aligned hints. Reserve equal space on fixed and scrolling rows when the agent list scrolls. `workspace-menus.mjs` adapts recognized Herdr menu templates into private copies. Preserve the original actions, edited copies, custom terminal menus and shipped files. Herdr controls the terminal menu's outer frame.

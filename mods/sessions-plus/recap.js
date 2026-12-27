@@ -1,3 +1,4 @@
+import { hoverHint } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div, image, svg } from "gpui-kit";
@@ -376,12 +377,11 @@ export default class Recap {
     const feedback = this.feedback.get(key);
     const input = item.canReply ? this.inputs.get(key) : null;
 
-    const settleBtn = canSettle(item) ? div().id(`recap-settle-${item.address}`).h(24).px(8).flex_none().flex().items_center().justify_center().rounded(5)
+    const settleBtn = canSettle(item) ? hoverHint(t, `recap-settle-${item.address}`, div().id(`recap-settle-${item.address}`).h(24).px(8).flex_none().flex().items_center().justify_center().rounded(5)
       .bg(t.surface).text_size(TYPE.xs).text_color(t.muted).cursor_pointer()
       .hover(el => el.bg(t.hover).text_color(t.foreground))
-      .tooltip(item.settled ? "Return to its status group" : "Move to Settled until this agent starts new work or changes status")
       .on_click((_e, innerCx) => { innerCx?.stop_propagation?.(); this.toggleSettled(item, innerCx || cx); })
-      .child(item.settled ? "Unsettle" : "Settle") : null;
+      .child(item.settled ? "Unsettle" : "Settle"), item.settled ? "Return to its status group" : "Move to Settled until this agent starts new work or changes status") : null;
 
     const focusBtn = div().id(`recap-focus-${item.address}`).h(24).px(8).flex_none().flex().items_center().justify_center().rounded(5)
       .bg(t.surface).text_size(TYPE.xs).text_color(t.foreground).cursor_pointer()
@@ -419,8 +419,8 @@ export default class Recap {
       .child(h_flex().gap(8).items_center().min_w(0)
         .when(item.error, el => el.child(div().text_size(TYPE.xs).text_color(t.ansi1 || t.blocked).child("Error")))
         .when(Boolean(icon), el => el.child(icon.flex_none()))
-        .child(div().id(`recap-name-${item.address}`).flex_1().min_w(0).truncate().font_medium().tooltip(shownName).child(shownName))
-        .child(div().id(`recap-location-${item.address}`).max_w(220).truncate().text_size(TYPE.sm).text_color(t.muted).tooltip(shownLocation).child(shownLocation))
+        .child(hoverHint(t, `recap-name-${item.address}`, div().id(`recap-name-${item.address}`).flex_1().min_w(0).truncate().font_medium().child(shownName), shownName, div().flex_1().min_w(0)))
+        .child(hoverHint(t, `recap-location-${item.address}`, div().id(`recap-location-${item.address}`).max_w(220).truncate().text_size(TYPE.sm).text_color(t.muted).child(shownLocation), shownLocation))
         .when(Boolean(item.durationLabel), el => el.child(
           div().id(`recap-duration-${item.address}`).flex_none().text_size(TYPE.xs).text_color(statusColor).child(item.durationLabel)
         ))
@@ -468,7 +468,7 @@ export default class Recap {
       .when(!hidden, el => el.children(shown.map((entry, index) => h_flex().id(`recap-thread-${item.address}-${index}`).gap(6).min_w(0)
         .child(div().flex_none().w(34).text_color(entry.kind === "reply" ? t.accent || t.foreground : t.dim).child(entry.kind === "reply" ? "You" : "Agent"))
         .child(div().flex_none().text_color(t.dim).child(time(entry.at)))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).tooltip(entry.text).child(entry.text.replace(/\s+/g, " "))))));
+        .child(hoverHint(t, `thread-${item.address}-${index}`, div().flex_1().min_w(0).truncate().text_color(t.muted).child(entry.text.replace(/\s+/g, " ")), entry.text, div().flex_1().min_w(0))))));
   }
 
   render(cx) {
@@ -477,11 +477,11 @@ export default class Recap {
     const { groups, items, total, pending, elsewhere, active } = this.snapshot();
     this.ensureSelection(items);
 
-    const filter = (id, label, selected, action, hint) => h_flex().id("recap-" + id)
+    const filter = (id, label, selected, action, hint) => hoverHint(t, "recap-" + id, h_flex().id("recap-" + id)
       .h(26).px(9).flex_none().items_center().rounded(5).cursor_pointer()
       .bg(selected ? t.selected : t.raised).text_color(selected ? t.foreground : t.muted)
-      .hover(el => el.bg(t.hover)).tooltip(hint)
-      .on_click((_e, innerCx) => this.changeView(innerCx || cx, action)).child(label);
+      .hover(el => el.bg(t.hover))
+      .on_click((_e, innerCx) => this.changeView(innerCx || cx, action)).child(label), hint);
 
     return v_flex().id("recap-dialog").size_full().min_h(0).p(14).gap(10)
       .bg(t.surface).text_color(t.foreground).text_size(TYPE.md)
@@ -500,12 +500,11 @@ export default class Recap {
           this.inbox = true;
           this.folded.clear();
         }, "Show the inbox across all spaces")))
-        .child(div().id("recap-refresh").size(24).flex_none().flex().items_center().justify_center().rounded(4)
+        .child(hoverHint(t, "recap-refresh", div().id("recap-refresh").size(24).flex_none().flex().items_center().justify_center().rounded(4)
           .text_color(this.loading ? t.accent : t.muted).cursor_pointer()
           .hover(el => el.bg(t.hover).text_color(t.foreground))
-          .tooltip(this.loading ? "Refreshing terminal output…" : "Refresh terminal output")
           .on_click((_e, innerCx) => { innerCx?.stop_propagation?.(); this.refreshSnippets(innerCx || cx); })
-          .child(svg("mods/sessions-plus/refresh.svg").size(14).flex_none().when(this.loading, el => el.spin(850)))))
+          .child(svg("mods/sessions-plus/refresh.svg").size(14).flex_none().when(this.loading, el => el.spin(850))), this.loading ? "Refreshing terminal output…" : "Refresh terminal output")))
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("recap-list").flex_1().min_h(0).gap(6).track_scroll(this.scroll)
         .children(groups.flatMap(group => [
           h_flex().id(`recap-group-${group.status}`).h(24).px(4).gap(6).items_center().flex_none()

@@ -126,6 +126,7 @@ export function update({
     });
     const cloned = current.link_handlers === undefined ? source : { ...source, link_handlers: current.link_handlers };
     if (current.terminal_menu !== undefined) cloned.terminal_menu = current.terminal_menu;
+    if (current.toast !== undefined) cloned.toast = current.toast;
     const themed = current.theme !== undefined && !Object.hasOwn(cloned, "theme") ? { ...cloned, theme: current.theme } : cloned;
     const next = sessions ? withGlass(home, themed, notes) : null;
     if (next) return current.background && (isGlass(current) || current.background.image) ? { ...next, background: current.background } : next;

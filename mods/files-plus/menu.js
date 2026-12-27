@@ -1,4 +1,4 @@
-import { menuSurface, menuRow, openOverlay } from "./glass.js";
+import { hoverHint, menuSurface, menuRow, openOverlay } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
@@ -114,7 +114,7 @@ export default class Menu {
         if (event.key === "down" || event.key === "up") this.scroll.scroll_to_item(this.at);
         cx.stop_propagation(); cx.notify();
       })
-      .child(div().id("files-plus-menu-title").h(24).flex_none().px(8).pt(4).truncate().text_size(TYPE.sm).text_color(t.glass_side ? t.muted : t.dim).font_medium().tooltip(title).child(title))
+      .child(hoverHint(t, "files-plus-menu-title", div().id("files-plus-menu-title").h(24).flex_none().px(8).pt(4).truncate().text_size(TYPE.sm).text_color(t.glass_side ? t.muted : t.dim).font_medium().child(title), title, div().min_w(0)))
       .child(v_flex().id("files-plus-menu-items").flex_1().min_h(0).overflow_y_scroll().track_scroll(this.scroll).children(this.items.map((item, i) => v_flex().flex_none()
         .when(item.separator, el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
         .child(menuRow(t, h_flex().id(`files-plus-${item.id}`).h(31).px(8).items_center(), i === this.at, false, item.danger)

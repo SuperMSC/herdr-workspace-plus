@@ -1,4 +1,4 @@
-import { popoverSurface, openOverlay, menuRow } from "./glass.js";
+import { hoverHint, workspaceDialog, hasCompanion, popoverSurface, openOverlay, menuRow } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Popover } from "gpui-base";
@@ -154,6 +154,20 @@ export default class Footer {
       while (!this.disposed) {
         const command = await nextCommand();
         if (this.disposed) return;
+        if (command === "rename-space" || command === "rename-tab") {
+          const kind = command === "rename-tab" ? "tab" : "space", id = focused()?.[kind];
+          if (id && !workspaceDialog(kind + ".rename", { id })) run(kind + ".rename", { id });
+        }
+        if (command === "workspace-picker" || command === "workspace-help") {
+          const picker = command === "workspace-picker", name = picker ? "picker" : "help";
+          const available = theme().glass_side && await hasCompanion(name);
+          if (this.disposed) return;
+          if (available) openOverlay({ mod: "agent-workspace-" + name, kind: picker ? "popup" : "dialog",
+            frame: "none", width: 640, height: .8,
+            ...(picker ? { at: { x: Math.max(0, globalThis.window.viewport_size().width / 2 - 320), y: 40 } } : {}) });
+          else if (picker) run("mod.open", { name });
+          else run("app.help");
+        }
         if (command === "space-finder") {
           const count = spaces().reduce((sum, space) => sum + space.tabs.length, 0);
           openOverlay({ mod: "sessions-plus", kind: "dialog", width: 800, height: Math.min(640, 184 + Math.max(4, count) * 44), props: { role: "space-finder" } });
@@ -303,12 +317,11 @@ export default class Footer {
     for (const space of workspace) for (const tab of space.tabs || []) labels.set(tab.id, hn.name(space.name) + " / " + label(tab.name, tab.id));
     const names = new Map(allPanes.map(p => [p.pane, label(p.name || p.title || p.pane, p.tab, p.program?.name)]));
     const title = entry => labels.get(entry.tab) + " · " + names.get(entry.pane);
-    const arrow = (id, text, entry) => div().id("visit-" + id).w(20).h(24).text_size(TYPE.lg)
+    const arrow = (id, text, entry) => hoverHint(t, "visit-" + id, div().id("visit-" + id).w(20).h(24).text_size(TYPE.lg)
       .flex().items_center().justify_center().rounded(4).text_color(entry ? t.foreground : t.dim)
-      .tooltip(id + (entry ? " · " + title(entry) : "") + " · Right-click for history")
       .when(Boolean(entry), el => el.cursor_pointer().hover(el => el.bg(t.hover))
         .on_click((_e, cx) => { cx.stop_propagation(); this.navigate(entry); cx.notify(); }))
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.recentOpen = true; cx.notify(); }).child(text);
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.recentOpen = true; cx.notify(); }).child(text), id + (entry ? " · " + title(entry) : "") + " · Right-click for history");
     const trigger = h_flex().items_center()
       .child(arrow("Back", "‹", history.entries[history.index - 1]))
       .child(arrow("Forward", "›", history.entries[history.index + 1]));
@@ -321,9 +334,8 @@ export default class Footer {
         const entry = history.entries[i];
         if (seen.has(entry.pane) || entry.pane === history.entries[history.index]?.pane) continue;
         seen.add(entry.pane);
-        menu.child(menuRow(t, div().id("visit-entry-" + i).h(31).flex_none().px(8).flex().items_center().truncate(), false)
-          .tooltip(title(entry))
-          .on_click((_e, cx) => { this.navigate(entry); cx.notify(); }).child(title(entry)));
+        menu.child(hoverHint(t, "visit-entry-" + i, menuRow(t, div().id("visit-entry-" + i).h(31).flex_none().px(8).flex().items_center().truncate(), false)
+          .on_click((_e, cx) => { this.navigate(entry); cx.notify(); }).child(title(entry)), title(entry), div().w_full().min_w(0)));
       }
       if (!seen.size) menu.child(div().p(8).text_color(t.dim).child("No other recent panes"));
     }
@@ -355,14 +367,13 @@ export default class Footer {
       .child(div().child(text))
       .when(Boolean(keyText), el => el.child(div().id(id + "-key").text_color(t.dim).child(keyText)));
     const hasPopover = typeof Popover !== "undefined" && typeof v_flex === "function";
-    const agentsTrigger = h_flex().id("workspace-agents").h(24).line_height("16px").gap(6).items_center().cursor_pointer().hover(el => el.text_color(t.foreground))
-      .tooltip(hasPopover ? "Agent inbox, Recap and Agents" : "Open agents in a dialog")
+    const agentsTrigger = hoverHint(t, "workspace-agents", h_flex().id("workspace-agents").h(24).line_height("16px").gap(6).items_center().cursor_pointer().hover(el => el.text_color(t.foreground))
       .when(!hasPopover, el => el.on_click(() => this.showAgents()))
       .child(blocked > 0
         ? svg("mods/sessions-plus/warning.svg").size(13).flex_none().text_color(t.blocked)
         : svg("mods/workspace-chrome/circle-check.svg").size(13).flex_none())
       .child(`${list.length} agents`)
-      .when(blocked > 0, el => el.child(div().text_color(t.blocked).child(`· ${blocked} needs you`)));
+      .when(blocked > 0, el => el.child(div().text_color(t.blocked).child(`· ${blocked} needs you`))), hasPopover ? "Agent inbox, Recap and Agents" : "Open agents in a dialog");
     const agentsControl = hasPopover
       ? Popover.new("workspace-agents-popover").open(Boolean(this.agentsMenuOpen)).anchor("bottom_left")
           .on_open_change((open, cx) => { this.agentsMenuOpen = open; cx?.notify?.(); })
@@ -371,7 +382,7 @@ export default class Footer {
             .child(menuRow(t, h_flex().id("workspace-agents-menu-inbox").h(31).px(8).gap(8).items_center(), false)
               .on_click((_e, cx) => { this.agentsMenuOpen = false; cx?.notify?.(); this.showRecap(true); })
               .child(div().flex_1().child("Agent inbox"))
-              .child(div().text_size(TYPE.xs).text_color(blocked ? t.blocked : t.dim).tooltip(settled ? `${settled} settled not counted` : "Waiting, errored and completed agents").child(String(blocked + done - settled))))
+              .child(hoverHint(t, "agents-count", div().text_size(TYPE.xs).text_color(blocked ? t.blocked : t.dim).child(String(blocked + done - settled)), settled ? `${settled} settled not counted` : "Waiting, errored and completed agents")))
             .child(menuRow(t, h_flex().id("workspace-agents-menu-recap").h(31).px(8).gap(8).items_center(), false)
               .on_click((_e, cx) => { this.agentsMenuOpen = false; cx?.notify?.(); this.showRecap(); })
               .child(div().flex_1().child("Recap"))
@@ -391,7 +402,7 @@ export default class Footer {
       .child(div().id("workspace-quota-inline").flex_1().min_w(0).h_full().flex().items_center().child(this.status.render(cx)))
       .when(Boolean(this.ports), el => el.child(div().id("workspace-ports").h(24).line_height("16px").flex_none().flex().items_center().child(this.ports.render())))
       .child(div().id("workspace-resources").h(24).line_height("16px").flex_none().flex().items_center().child(this.resources.render()))
-      .child(shortcut("workspace-launcher-button", "Launch", this.launcherLabel()).tooltip("Quick launcher · Search agents, projects and commands").on_click(() => this.launcher()))
-      .child(shortcut("workspace-commands", "Commands", this.commandLabel()).tooltip("Command palette").on_click(() => run("app.palette")));
+      .child(hoverHint(t, "workspace-launcher", shortcut("workspace-launcher-button", "Launch", this.launcherLabel()).on_click(() => this.launcher()), "Quick launcher · Search agents, projects and commands"))
+      .child(hoverHint(t, "workspace-commands", shortcut("workspace-commands", "Commands", this.commandLabel()).on_click(() => run("app.palette")), "Command palette"));
   }
 }

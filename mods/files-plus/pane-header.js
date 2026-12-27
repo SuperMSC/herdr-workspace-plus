@@ -13,7 +13,7 @@ import { DIRTY_KEY } from "./editor-model.js";
 import { PANE_ACTION_KEY, claimable, paneMachine, paneMenuItems, paneMenuHeight } from "./pane-actions-model.js";
 import { clipboardImageKind, runPaneAction } from "./pane-actions.js";
 import { hn } from "./names.js";
-import { cardFill, rim, openOverlay } from "./glass.js";
+import { hoverHint, cardFill, rim, openOverlay, workspaceDialog } from "./glass.js";
 
 export const HEADER_ROLE = "pane-header";
 
@@ -82,7 +82,9 @@ export default class PaneHeader {
           if (Array.isArray(pins) && pins.includes(pane.tab) && panes().filter(p => p.tab === pane.tab).length <= 1) {
             notify({ title: "Unpin the tab before closing its last pane.", level: "warning" }); return;
           }
-          if (["working", "blocked", "error"].includes(pane.status)) {
+          const busy = ["working", "blocked", "error"].includes(pane.status);
+          if (workspaceDialog(command, args, busy)) return;
+          if (busy) {
             openOverlay({ mod: "confirm", kind: "dialog", width: 460, height: 205, props: {
               title: "Close active pane?", detail: (pane.title || pane.terminal) + " · " + pane.status,
               command: { name: command, args },
@@ -138,9 +140,9 @@ export default class PaneHeader {
   controls(t, p) {
     const pane = p.pane;
     return [
-      ...(p.terminal ? [div().id(`ph-m-${pane}`).p(3).rounded(4).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip("Pane actions · Attach, capture, open folder")
+      ...(p.terminal ? [hoverHint(t, `ph-m-${pane}`, div().id(`ph-m-${pane}`).p(3).rounded(4).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); this.openMenu(p, cx); })
-        .child(svg("mods/files-plus/icons/more.svg").size(14))] : []),
+        .child(svg("mods/files-plus/icons/more.svg").size(14)), "Pane actions · Attach, capture, open folder")] : []),
       this.button(t, `ph-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }),
       this.button(t, `ph-d-${pane}`, "split-down", "pane.split", { direction: "down", pane }),
       this.button(t, `ph-z-${pane}`, p.zoomed ? "unzoom" : "zoom", "pane.zoom", { pane }),
@@ -173,8 +175,8 @@ export default class PaneHeader {
     const pinned = row ? libraryFor(shared(LIBRARY_KEY), row.root, row.on ?? null).pinned.includes(path) : false;
     return this.frame(t, p)
       .child(path ? fileIcon(path) : div().w(16).flex_none())
-      .child(div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).tooltip(path ? hn.path(path, { inside: true }) : name).child(name))
-      .when(Boolean(row && shared(DIRTY_KEY)?.[row.previewId]), el => el.child(div().size(7).flex_none().rounded(4).bg(t.working).tooltip("Unsaved changes")))
+      .child(hoverHint(t, "file-name", div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name), path ? hn.path(path, { inside: true }) : name))
+      .when(Boolean(row && shared(DIRTY_KEY)?.[row.previewId]), el => el.child(hoverHint(t, "dirty-file", div().size(7).flex_none().rounded(4).bg(t.working), "Unsaved changes")))
       .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(where))
       .when(Boolean(row), el => el
         .child(iconButton(`ph-pin-${p.pane}`, "pin", pinned ? "Unpin file" : "Pin file", (_e, cx) => {

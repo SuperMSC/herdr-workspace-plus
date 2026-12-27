@@ -1,4 +1,4 @@
-import { openOverlay } from "./glass.js";
+import { hoverHint, openOverlay } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { fileIcon, closeButton } from "./icons.js";
 // Project search captures its folder when opened. Searching never writes; Replace (replace.js)
@@ -99,7 +99,7 @@ export default class Search {
   replaceBlocked() { return (this.roots?.length ? this.roots : [{ on: this.on }]).every(source => source.on) ? 'Replace works on folders on this computer; remote folders stay read only' : null; }
   toggleReplace(cx) { if (this.replaceBlocked() || this.replace?.busy) return; this.replace ??= new Replace(this); this.replace.toggle(cx); }
   close() { this.disposed = true; ++this.revision; this.refreshTimer?.cancel?.(); for (const state of [this.query, this.include, this.exclude]) state?.release(); this.replace?.close(); this.preview.close(); }
-  chip(id, label, active, action, t, tooltip) { return div().id(`search-${id}`).px(7).py(5).rounded(5).flex_none().cursor_pointer().bg(active ? t.selected : t.surface).hover(s => s.bg(t.hover)).tooltip(tooltip || label).on_click(action).child(label); }
+  chip(id, label, active, action, t, tooltip) { return hoverHint(t, `search-${id}`, div().id(`search-${id}`).px(7).py(5).rounded(5).flex_none().cursor_pointer().bg(active ? t.selected : t.surface).hover(s => s.bg(t.hover)).on_click(action).child(label), tooltip || label); }
   render(cx) {
     const t = theme(), groups = groupedMatches(this.matches), empty = !this.query.value().trim(), loading = Boolean(this.loading);
     const jump = this.mode === 'files' && !this.options.wholeWord && !this.options.regex;
@@ -107,15 +107,15 @@ export default class Search {
     const replaceRows = replacing && (this.replace.loading || this.replace.preview?.files.length || this.replace.preview?.skipped.length) ? this.replace.rows(cx, t) : null;
     const coordinates = match => match?.line ? `:${match.line}${match.column ? ':' + match.column : ''}` : '';
     return v_flex().id('project-search').size_full().min_h(0).min_w(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(TYPE.md).p(12).gap(8)
-      .child(h_flex().flex_none().gap(8).items_center().child(div().font_semibold().text_size(TYPE.lg).child(this.roots?.length > 1 ? 'Workspace search' : 'Project search')).child(div().flex_1().min_w(0).truncate().text_color(t.dim).tooltip(this.roots?.map(source => hn.path(source.root)).join(' · ') || hn.path(this.root) || '').child(this.roots?.length > 1 ? `${this.roots.length} folders` : hn.path(this.root) || 'No folder')))
+      .child(h_flex().flex_none().gap(8).items_center().child(div().font_semibold().text_size(TYPE.lg).child(this.roots?.length > 1 ? 'Workspace search' : 'Project search')).child(hoverHint(t, "search-roots", div().flex_1().min_w(0).truncate().text_color(t.dim).child(this.roots?.length > 1 ? `${this.roots.length} folders` : hn.path(this.root) || 'No folder'), this.roots?.map(source => hn.path(source.root)).join(' · ') || hn.path(this.root) || '', div().flex_1().min_w(0))))
       .child(h_flex().flex_none().gap(5).items_center().child(Input.new(this.query).h(32).flex_1().min_w(80).px(8).rounded(5).bg(t.surface).border_1().border_color(t.input))
         .child(this.chip('content', 'Content', this.mode === 'content', (_e, cx) => { this.mode = 'content'; this.schedule(cx); }, t))
         .child(this.chip('files', 'Files', this.mode === 'files', (_e, cx) => { this.mode = 'files'; this.schedule(cx); }, t, 'File name or initials · path:line:column · Enter previews the first result'))
-        .child(div().id('search-refresh').w(24).h(24).p(0).flex_none().flex().items_center().justify_center().rounded(4)
-          .text_color(loading ? t.accent : t.muted).disabled(loading).tooltip(`${loading ? 'Searching…' : 'Run search'}\nRead only · respects ignore rules · up to 500 matches / 30 per file · files up to 2 MiB`).accessibility_label('Run search')
+        .child(hoverHint(t, 'search-refresh', div().id('search-refresh').w(24).h(24).p(0).flex_none().flex().items_center().justify_center().rounded(4)
+          .text_color(loading ? t.accent : t.muted).disabled(loading).accessibility_label('Run search')
           .when(loading, el => el.cursor_default()).when(!loading, el => el.cursor_pointer().hover(s => s.bg(t.hover)))
           .on_click((_e, cx) => { if (!this.loading) this.run(cx); })
-          .child(svg('mods/files-plus/refresh.svg').id('search-refresh-icon').size(14).flex_none().when(loading, el => el.spin(850)))))
+          .child(svg('mods/files-plus/refresh.svg').id('search-refresh-icon').size(14).flex_none().when(loading, el => el.spin(850))), `${loading ? 'Searching…' : 'Run search'}\nRead only · respects ignore rules · up to 500 matches / 30 per file · files up to 2 MiB`)))
       .child(h_flex().flex_none().gap(5).items_center()
         .child(this.chip('case', 'Aa', this.options.caseSensitive, (_e, cx) => this.toggle('caseSensitive', cx), t, 'Match case'))
         .child(this.chip('word', 'Word', this.options.wholeWord, (_e, cx) => this.toggle('wholeWord', cx), t, 'Match whole word'))
@@ -133,7 +133,7 @@ export default class Search {
           .when(Boolean(replaceRows), el => el.when(this.replace.loading && !this.replace.preview, el => el.child(div().p(10).text_color(t.dim).child('Preparing replace preview…'))).children(replaceRows || []))
           .when(!replaceRows && !groups.length, el => el.child(div().p(10).text_color(t.dim).child(empty ? (jump ? 'Type a name or initials, e.g. ccc for chat-composer.component.ts. Add :line or :line:column and press Enter to preview.' : 'Enter text to search this folder. File filters accept comma-separated globs.') : this.loading ? 'Searching…' : this.error ? '' : 'No matches')))
           .children(replaceRows ? [] : groups.map(group => v_flex().flex_none().min_w(0).mb(6)
-            .child(h_flex().id(`search-file-${group.key || group.path}`).min_h(30).px(6).gap(6).items_center().cursor_pointer().bg(this.selected && group.matches.includes(this.selected) ? t.selected : t.surface).on_click((_e, cx) => { if (this.mode === 'files') this.choose(group.matches[0], cx); else { this.collapsed.has(group.key || group.path) ? this.collapsed.delete(group.key || group.path) : this.collapsed.add(group.key || group.path); cx.notify(); } }).child(div().text_color(t.dim).child(this.mode === 'files' ? '•' : this.collapsed.has(group.key || group.path) ? '▸' : '▾')).child(fileIcon(group.path)).child(div().flex_1().min_w(0).truncate().tooltip(group.root ? hn.path(`${group.root}/${group.path}`, { root: group.root }) : group.path).child(group.root ? `${rootLabel(group.rootName)} · ${group.path}` : group.path)).when(this.mode !== 'files', el => el.child(div().text_color(t.dim).child(String(group.matches.length))))
+            .child(h_flex().id(`search-file-${group.key || group.path}`).min_h(30).px(6).gap(6).items_center().cursor_pointer().bg(this.selected && group.matches.includes(this.selected) ? t.selected : t.surface).on_click((_e, cx) => { if (this.mode === 'files') this.choose(group.matches[0], cx); else { this.collapsed.has(group.key || group.path) ? this.collapsed.delete(group.key || group.path) : this.collapsed.add(group.key || group.path); cx.notify(); } }).child(div().text_color(t.dim).child(this.mode === 'files' ? '•' : this.collapsed.has(group.key || group.path) ? '▸' : '▾')).child(fileIcon(group.path)).child(hoverHint(t, "search-path-" + (group.key || group.path), div().flex_1().min_w(0).truncate().child(group.root ? `${rootLabel(group.rootName)} · ${group.path}` : group.path), group.root ? hn.path(`${group.root}/${group.path}`, { root: group.root }) : group.path, div().flex_1().min_w(0))).when(this.mode !== 'files', el => el.child(div().text_color(t.dim).child(String(group.matches.length))))
               .when(this.mode === 'files' && Boolean(group.matches[0].line), el => el.child(div().flex_none().text_color(t.accent).child(coordinates(group.matches[0])))))
             .when(this.mode !== 'files' && !this.collapsed.has(group.key || group.path), el => el.children(group.matches.map((match, i) => h_flex().id(`search-match-${group.key || group.path}-${i}`).min_h(28).px(8).gap(6).items_center().cursor_pointer().bg(this.selected === match ? t.selected : t.background).hover(s => s.bg(t.hover)).on_click((_e, cx) => this.choose(match, cx)).child(div().w(40).flex_none().text_right().text_color(t.dim).child(String(match.line))).child(div().flex_1().min_w(0).truncate().child(match.text))))))))
         .when(Boolean(this.selected), el => el.child(v_flex().id('search-preview-pane').flex_1().h_full().min_w(0).min_h(0).overflow_hidden().border_l(1).border_color(t.border)

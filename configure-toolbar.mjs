@@ -2,7 +2,7 @@
 // Gives the installed layout the glass look, or brings the tab bar of a glass layout up to date.
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { connectMenu, overflowMenu, styledMenu, pinBar, tabActions } from "./workspace-menus.mjs";
+import { companionOverlays, connectDialogs, styledCompanion, connectMenu, overflowMenu, styledMenu, pinBar, tabActions, tabHints } from "./workspace-menus.mjs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -71,14 +71,16 @@ function owned(path) {
 
 const helperFile = "workspace-glass.js";
 const helper = managedFile(["files-plus/glass.js", "sessions-plus/tab-actions-model.js"]
-  .map(file => readFileSync(new URL("./mods/" + file, import.meta.url), "utf8")).join("\n"));
+  .map(file => readFileSync(new URL("./mods/" + file, import.meta.url), "utf8")).join("\n")
+  .replace('import { TYPE } from "./type-scale.js";', readFileSync(new URL("./mods/files-plus/type-scale.js", import.meta.url), "utf8")));
 
-function privateMenu(mods, name, notes) {
+function privateMenu(mods, name, notes, companions) {
   const source = join(mods, name), path = join(source, "main.js");
   if (!info(source)?.isDirectory() || !info(path)?.isFile()) return false;
-  const styled = styledMenu(name, readFileSync(path, "utf8"));
+  const panel = Object.hasOwn(companionOverlays, name);
+  const styled = (panel ? styledCompanion : styledMenu)(name, readFileSync(path, "utf8"));
   const actions = styled && name === "menu" && tabActions(styled);
-  const code = actions || styled;
+  const code = panel || !styled ? styled : connectDialogs(name, actions || styled, companions);
   const target = join(mods, "agent-workspace-" + name), main = join(target, "main.js"), style = join(target, helperFile);
   if (!code) { notes.push("Unrecognized Herdr " + name + ". Kept the existing menu."); return false; }
   if (info(target)) {
@@ -96,7 +98,7 @@ function privateMenu(mods, name, notes) {
     try {
       writeFileSync(join(stage, "main.js"), managedFile(code));
       writeFileSync(join(stage, helperFile), helper);
-      const overlay = name === "menu" ? { width: 266, height: 260 } : { width: 270, height: 512 };
+      const overlay = panel ? (companionOverlays[name] ?? undefined) : name === "menu" ? { width: 266, height: 260 } : { width: 270, height: 512 };
       writeFileSync(join(stage, "mod.json"), JSON.stringify({ place: "none", title: "Agent Workspace " + name, overlay }) + "\n");
       renameSync(stage, target);
       notes.push("Made " + target + " from Herdr's " + name + ".");
@@ -154,9 +156,15 @@ export function withGlass(home, layout, notes = []) {
     return keep("Herdr's tab bar changed in a way this pack cannot patch." + missing);
   }
   // Only switch the layout or tab bar to a menu after its copy exists.
+  const companions = new Set();
+  for (const name of Object.keys(companionOverlays)) {
+    if (name === "toast" && glass.toast && !["toast", "agent-workspace-toast"].includes(glass.toast)) continue;
+    if (privateMenu(mods, name, notes, companions)) companions.add(name);
+  }
+  if (companions.has("toast")) glass.toast = "agent-workspace-toast";
   let canPin = false;
   for (const name of ["menu", "new-menu"]) {
-    const installed = privateMenu(mods, name, notes);
+    const installed = privateMenu(mods, name, notes, companions);
     if (!installed) continue;
     if (installed.actions) canPin = true;
     if (name === "menu" && (!glass.terminal_menu || glass.terminal_menu === "menu")) glass.terminal_menu = "agent-workspace-menu";
@@ -169,7 +177,7 @@ export function withGlass(home, layout, notes = []) {
     else {
       if (exists && before === null) writeFileSync(file, helper, { flag: "wx" });
       else if (before && before !== helper) replaceFile(file, before, helper);
-      bar.code = canPin ? pinBar(overflow) ?? overflow : overflow;
+      bar.code = tabHints(connectDialogs("tabs", canPin ? pinBar(overflow) ?? overflow : overflow, companions));
       if (canPin && !bar.code.includes("const pins = pinnedTabs(")) notes.push("This tab bar cannot show pins. Check your installed version.");
     }
   }
@@ -207,7 +215,7 @@ export function configureToolbar(home, notes = []) {
   else notes.push("The installed mods are older than this look. Run node update.mjs first.");
   const statsChanged = next && removeStatsOptions(next);
   const changed = next !== null && JSON.stringify(next) !== JSON.stringify(layout);
-  if (changed && (!isGlass(layout) || statsChanged || next.terminal_menu !== layout.terminal_menu)) {
+  if (changed && (!isGlass(layout) || statsChanged || next.terminal_menu !== layout.terminal_menu || next.toast !== layout.toast)) {
     // A hidden folder: Herdr lists every layouts/*.json as a layout, but not files in dot folders.
     backup = join(layouts, ".agent-workspace-backups", `${basename(path, ".json")}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
     mkdirSync(dirname(backup), { recursive: true });

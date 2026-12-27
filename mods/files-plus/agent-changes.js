@@ -1,3 +1,4 @@
+import { hoverHint } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { div } from "gpui-kit";
@@ -161,20 +162,18 @@ export default class AgentChanges {
     const start = this.page * 80, total = this.visible.length;
     return v_flex().w(248).min_h(0).flex_none().gap(6).border_r(1).border_color(t.border).pr(6)
       .child(v_flex().id("agent-changes-groups").max_h(180).flex_none().overflow_y_scrollbar().pr(12)
-        .children(groups.map(([key, title, detail], i) => h_flex().id("agent-changes-group-" + i).h(27).flex_none().items_center().gap(5).px(6).rounded(4)
-          .tooltip(detail || title).cursor_pointer().hover(el => el.bg(t.hover))
+        .children(groups.map(([key, title, detail], i) => hoverHint(t, "agent-changes-group-" + i, h_flex().id("agent-changes-group-" + i).h(27).flex_none().items_center().gap(5).px(6).rounded(4).cursor_pointer().hover(el => el.bg(t.hover))
           .when(this.group === key, el => el.bg(t.selected))
           .on_click((_event, cx) => this.choose({ group: key }, cx))
           .child(div().flex_1().min_w(0).truncate().text_color(key === "overlap" && this.counts.get(key) ? t.ansi3 : t.foreground).child(title))
-          .child(div().text_color(t.dim).child(String(this.counts.get(key) || 0))))))
+          .child(div().text_color(t.dim).child(String(this.counts.get(key) || 0))), detail || title, div().w_full().min_w(0)))))
       .child(div().h(1).flex_none().bg(t.border))
       .child(v_flex().id("agent-changes-files-" + this.page).min_h(0).flex_1().overflow_y_scrollbar().pr(12)
-        .children(this.visible.slice(start, start + 80).map((row, i) => h_flex().id("agent-changes-file-" + i).h(28).flex_none().items_center().gap(4).px(6).rounded(4)
-          .tooltip(row.path).cursor_pointer().hover(el => el.bg(t.hover)).when(row.path === this.selected, el => el.bg(t.selected))
+        .children(this.visible.slice(start, start + 80).map((row, i) => hoverHint(t, "agent-changes-file-" + i, h_flex().id("agent-changes-file-" + i).h(28).flex_none().items_center().gap(4).px(6).rounded(4).cursor_pointer().hover(el => el.bg(t.hover)).when(row.path === this.selected, el => el.bg(t.selected))
           .on_click((_event, cx) => this.pick(row, cx))
           .when(row.groups.has("overlap"), el => el.child(div().text_color(t.ansi3).child("⚠")))
           .child(div().flex_1().min_w(0).truncate().text_ellipsis_start().text_color(row.deleted ? t.ansi1 : t.foreground).child(row.path))
-          .when(Boolean(row.reason), el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child("Skipped")))))
+          .when(Boolean(row.reason), el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child("Skipped"))), row.path, div().w_full().min_w(0))))
         .when(!total && !this.loading, el => el.child(div().p(8).text_color(t.dim).child("No changes in this view."))))
       .when(total > 80, el => el.child(h_flex().items_center().gap(6)
         .child(button("prev", "Previous", false, !start, cx => { this.page--; this.pick(this.visible[start - 80], cx); }))
@@ -192,7 +191,7 @@ export default class AgentChanges {
       .on_key_down((event, cx) => { if (event.key === "escape") { cx.stop_propagation(); closeOverlay(this.p.overlay); } })
       .child(h_flex().flex_none().gap(6).items_center()
         .child(div().font_semibold().text_size(TYPE.lg).child("Agent changes"))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).tooltip(hn.path(this.p.root)).child((hn.branch(branch) || "") + " · " + hn.path(this.p.root)))
+        .child(hoverHint(t, "agent-changes-root", div().flex_1().min_w(0).truncate().text_color(t.muted).child((hn.branch(branch) || "") + " · " + hn.path(this.p.root)), hn.path(this.p.root), div().flex_1().min_w(0)))
         .child(refreshButton(t, "agent-changes-refresh", "Refresh agent changes", cx => this.refresh(cx), { loading: this.loading }))
         .child(button("mark", "Mark worktree reviewed…", false, disabled, cx => { this.confirm = !this.confirm; cx.notify(); })))
       .when(this.confirm, el => el.child(h_flex().flex_none().items_center().gap(6)
@@ -210,7 +209,7 @@ export default class AgentChanges {
         .child(this.list(t))
         .child(v_flex().flex_1().min_h(0).min_w(0).gap(5)
           .child(h_flex().flex_none().gap(6).items_center()
-            .child(div().flex_1().min_w(0).truncate().tooltip(this.selected || "").child(this.selected || "Working tree"))
+            .child(hoverHint(t, "agent-changes-selection", div().flex_1().min_w(0).truncate().child(this.selected || "Working tree"), this.selected || "", div().flex_1().min_w(0)))
             .child(button("split", split ? "Inline" : "Side by side", false, false, cx => { this.diffMode = split ? "inline" : "split"; this.diffScroll.scroll_to_item(0); cx.notify(); })))
           .when(Boolean(row?.writers.length), el => el.child(dialogScroll(v_flex().flex_none().max_h(88), v_flex().id("agent-writer-times").max_h(88).flex_none()
             .children(row.writers.map(writer => {

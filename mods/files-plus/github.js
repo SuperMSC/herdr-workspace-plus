@@ -1,4 +1,4 @@
-import { openOverlay } from "./glass.js";
+import { hoverHint, openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
@@ -343,7 +343,7 @@ export default class GithubPanel {
     const list = dialogScroll(v_flex().min_h(0), v_flex().id("github-pr-list").min_h(0).gap(5).children(this.prs.map(pr => div().id(`github-pr-${pr.number}`).p(8).rounded(5).bg(this.selected === pr.number ? t.selected : t.raised).cursor_pointer().hover(row => row.bg(t.hover))
       .on_click((_event, cx) => this.choose(pr.number, cx)).child(div().font_semibold().child(`#${pr.number} ${pr.title}`))
       .child(div().text_size(TYPE.xs).text_color(t.muted).child(statusText(pr)))
-      .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(hn.branch(pr.headRefName)).child(`${pr.headRefName === this.branch ? "Branch name match · " : ""}${hn.branch(pr.headRefName)}`)))), this.width >= 680 ? 0 : 14);
+      .child(hoverHint(t, "pr-branch-" + pr.number, div().text_size(TYPE.xs).text_color(t.dim).truncate().child(`${pr.headRefName === this.branch ? "Branch name match · " : ""}${hn.branch(pr.headRefName)}`), hn.branch(pr.headRefName), div().min_w(0))))), this.width >= 680 ? 0 : 14);
     const detail = this.detail;
     let preview = v_flex().id("github-pr-detail").flex_1().min_w(0).min_h(0).gap(8);
     if (detail) {
@@ -363,7 +363,7 @@ export default class GithubPanel {
         .child(div().font_semibold().text_size(TYPE.lg).child(`#${pr.number} ${pr.title}`))
         .child(div().text_size(TYPE.sm).text_color(t.muted).child(statusText(pr)))
         .child(div().text_size(TYPE.xs).text_color(t.dim).child(`${pr.headRefName} → ${pr.baseRefName}`))
-        .child(div().text_size(TYPE.xs).text_color(t.dim).tooltip(pr.headRefOid).child(`Head ${pr.headRefOid.slice(0, 12)} · ${pr.mergeStateStatus || "Merge state unavailable"}`))
+        .child(hoverHint(t, "pr-hash-" + pr.number, div().text_size(TYPE.xs).text_color(t.dim).child(`Head ${pr.headRefOid.slice(0, 12)} · ${pr.mergeStateStatus || "Merge state unavailable"}`), pr.headRefOid))
         .when(this.detailStale || this.stale, el => el.child(div().text_color(t.ansi3).child("Stale snapshot · refresh failed or newer data is loading")))
         .when(Boolean(this.actionStatus), el => el.child(div().id("github-action-status").text_size(TYPE.sm).text_color(t.ansi2).child(this.actionStatus)))
         .child(div().font_semibold().child(checks.length ? `${counts.passed} passed · ${counts.failed} failed · ${counts.pending} pending` : "No checks reported"))
@@ -433,7 +433,7 @@ export default class GithubPanel {
         .child(refreshButton(t, "github-refresh", "Refresh pull requests", cx => this.refresh(cx), {
           loading: busy, disabled: !this.context, hint: `Manual refresh · ${this.fetched ? new Date(this.fetched).toLocaleString() : "No successful read yet"}`
         })))
-      .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(this.context ? `${this.context.on ? hn.machine(this.context.on) : "This computer"} · ${hn.path(this.context.root)}` : "").child(this.repo ? `${hn.on() ? this.repo.nameWithOwner.split("/").map(part => hn.name(part)).join("/") : this.repo.nameWithOwner} · ${this.context.on ? hn.machine(this.context.on) : "This computer"}` : this.context ? `${this.context.on ? hn.machine(this.context.on) : "This computer"} · ${hn.path(this.context.root)}` : "No captured repository"))
+      .child(hoverHint(t, "github-context", div().flex_none().text_size(TYPE.xs).text_color(t.dim).truncate().child(this.repo ? `${hn.on() ? this.repo.nameWithOwner.split("/").map(part => hn.name(part)).join("/") : this.repo.nameWithOwner} · ${this.context.on ? hn.machine(this.context.on) : "This computer"}` : this.context ? `${this.context.on ? hn.machine(this.context.on) : "This computer"} · ${hn.path(this.context.root)}` : "No captured repository"), this.context ? `${this.context.on ? hn.machine(this.context.on) : "This computer"} · ${hn.path(this.context.root)}` : "", div().min_w(0)))
       .when(Boolean(this.setup && !setupEmpty), el => el.child(v_flex().id("github-setup-banner").flex_none().gap(2).p(8).rounded(5).bg(t.raised)
         .child(div().text_size(TYPE.sm).font_medium().text_color(t.muted).child(this.setup.title))
         .child(div().text_size(TYPE.xs).text_color(t.dim).child(this.setup.hint))))

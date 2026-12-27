@@ -11,7 +11,7 @@ import { headerShown } from "./pane-header.js";
 import { DIRTY_KEY } from "./editor-model.js";
 import { LIBRARY_KEY, libraryFor, updateLibrary, validRelative } from "./library-model.js";
 import { CHANGE_KEY, applyPathChange, targetFor, menuSize } from "./model.js";
-import { cardFill, openOverlay } from "./glass.js";
+import { hoverHint, cardFill, openOverlay } from "./glass.js";
 
 // A clicked line is shown once, and not again when the tab comes back after a restart.
 const GOTO_TTL = 15000;
@@ -94,8 +94,8 @@ export default class FilePreview {
       // The workspace pane header already shows this file, its pin and its actions.
       .when(!headerShown(), el => el.child(h_flex().h(40).flex_none().px(10).gap(8).items_center().border_b(1).border_color(t.border)
         .child(fileIcon(this.path || ""))
-        .child(div().flex_1().min_w(0).truncate().tooltip(`${this.on ? this.on + ":" : ""}${this.root}/${this.path}`).child(this.path || "File preview"))
-        .when(Boolean(shared(DIRTY_KEY)?.[this.p.previewId]), el => el.child(div().size(7).flex_none().rounded(4).bg(t.working).tooltip("Unsaved changes")))
+        .child(hoverHint(t, "file-path", div().flex_1().min_w(0).truncate().child(this.path || "File preview"), `${this.on ? this.on + ":" : ""}${this.root}/${this.path}`, div().flex_1().min_w(0)))
+        .when(Boolean(shared(DIRTY_KEY)?.[this.p.previewId]), el => el.child(hoverHint(t, "file-dirty", div().size(7).flex_none().rounded(4).bg(t.working), "Unsaved changes")))
         .when(!this.error, el => el
           .child(iconButton("file-tab-pin", "pin", pinned ? "Unpin file" : "Pin file", (_e, cx) => { setShared(LIBRARY_KEY, updateLibrary(shared(LIBRARY_KEY), this.root, this.on, "pin", this.path)); cx.notify(); }, t, pinned))
           .child(iconButton("file-tab-actions", "more", "File actions", (_e, cx) => this.menu(cx), t)))))

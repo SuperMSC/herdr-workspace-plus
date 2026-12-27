@@ -14,7 +14,7 @@ import { diagramLook } from './mermaid-model.js';
 import { renderDiagrams } from './mermaid.js';
 import MarkdownEditor from './markdown-editor.js';
 import { clip } from "./text-safe.js";
-import { cardFill } from "./glass.js";
+import { hoverHint, cardFill } from "./glass.js";
 const LANG = { ts: 'js', tsx: 'js', mts: 'js', cts: 'js', jsx: 'js', mjs: 'js', toml: 'yaml', jsonc: 'json', svelte: 'html', vue: 'html', md: 'markdown' };
 const syntaxColors = t => ({ keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 });
 
@@ -282,8 +282,8 @@ export default class Preview {
     const found = this.anchor ? blocks.findIndex(block => block.heading?.slug === this.anchor) : 0, start = Math.max(0, found);
     const body = v_flex().id('markdown-navigation').flex_1().min_h(0).min_w(0);
     if (this.contents) body.child(v_flex().id('markdown-contents').h(Math.min(180, this.headings.length * 28)).flex_none().overflow_y_scrollbar().border_b(1).border_color(t.border).pr(16)
-      .children(this.headings.map(heading => div().id('markdown-heading-' + heading.slug).h(28).flex_none().pl(10 + (heading.level - 1) * 12).pr(8).text_size(TYPE.sm).truncate().tooltip(heading.title).cursor_pointer().hover(s => s.bg(t.hover))
-        .on_click((_e, cx) => this.followMarkdown('#' + encodeURIComponent(heading.slug), cx)).child(heading.title))));
+      .children(this.headings.map(heading => hoverHint(t, 'markdown-heading-' + heading.slug, div().id('markdown-heading-' + heading.slug).h(28).flex_none().pl(10 + (heading.level - 1) * 12).pr(8).text_size(TYPE.sm).truncate().cursor_pointer().hover(s => s.bg(t.hover))
+        .on_click((_e, cx) => this.followMarkdown('#' + encodeURIComponent(heading.slug), cx)).child(heading.title), heading.title, div().min_w(0)))));
     if (this.anchor) body.child(this.button('whole-document', '↑ Whole document', false, (_e, cx) => this.followMarkdown('#', cx), t).flex_none());
     if (this.headingsLimited || this.diagramsLimited) body.child(div().px(10).py(4).flex_none().text_size(TYPE.xs).text_color(t.dim).child(this.headingsLimited ? 'Contents limited to 200 headings.' : 'Only the first 24 Mermaid diagrams are rendered; later diagrams remain source.'));
     if (this.markdownBusy) body.child(div().px(10).py(4).flex_none().text_size(TYPE.xs).text_color(t.dim).child('Rendering diagrams…'));
@@ -321,31 +321,30 @@ export default class Preview {
     }
     const switchable = !this.editing && ['markdown', 'json', 'csv', 'tsv'].includes(kind), dirty = this.dirty(), blocker = this.blocker();
     body.child(h_flex().flex_none().flex_wrap().min_h(30).px(8).gap(5).items_center()
-      .when(Boolean(this.history.length), row => row.child(this.button('back-document', '← Back', false, (_e, cx) => this.backMarkdown(cx), t).tooltip('Return to the previous file or heading')))
-      .when(kind === 'markdown' && !this.editing && Boolean(this.headings.length), row => row.child(this.button('contents', 'Contents', this.contents, (_e, cx) => { this.contents = !this.contents; cx.notify(); }, t).tooltip('Document headings')))
+      .when(Boolean(this.history.length), row => row.child(hoverHint(t, 'back-document', this.button('back-document', '← Back', false, (_e, cx) => this.backMarkdown(cx), t), 'Return to the previous file or heading')))
+      .when(kind === 'markdown' && !this.editing && Boolean(this.headings.length), row => row.child(hoverHint(t, 'contents', this.button('contents', 'Contents', this.contents, (_e, cx) => { this.contents = !this.contents; cx.notify(); }, t), 'Document headings')))
       .when(switchable, row => row.child(this.button('rendered', 'Preview', this.mode === 'preview', (_e, cx) => { this.mode = 'preview'; this.line = null; cx.notify(); }, t)).child(this.button('source', 'Source', this.mode === 'source', (_e, cx) => { this.mode = 'source'; cx.notify(); }, t)))
       .when(kind === 'image', row => row.child(this.button('zoom-out', '−', false, (_e, cx) => { this.zoom = Math.max(0.25, this.zoom / 1.5); cx.notify(); }, t)).child(this.button('fit', this.zoom === 1 ? 'Fit' : `${Math.round(this.zoom * 100)}%`, false, (_e, cx) => { this.zoom = 1; cx.notify(); }, t)).child(this.button('zoom-in', '+', false, (_e, cx) => { this.zoom = Math.min(4, this.zoom * 1.5); cx.notify(); }, t)))
       .child(div().flex_1())
       .when(typeof data.text === 'string', row => row.child(h_flex().flex_none().gap(2).items_center()
-        .child(this.button('font-smaller', 'A−', false, (_e, cx) => this.setFontSize(this.fontSize - 1, cx), t).disabled(this.fontSize <= 10).tooltip('Decrease text size').accessibility_label('Decrease text size'))
-        .child(this.button('font-reset', `${this.fontSize}px`, false, (_e, cx) => this.setFontSize(12, cx), t).tooltip('Reset text size to 12px').accessibility_label('Reset text size to 12px'))
-        .child(this.button('font-larger', 'A+', false, (_e, cx) => this.setFontSize(this.fontSize + 1, cx), t).disabled(this.fontSize >= 24).tooltip('Increase text size').accessibility_label('Increase text size'))))
-      .when(typeof data.text === 'string' && !this.editing, row => row.child(this.button('find', 'Find', this.find.visible, (_e, cx) => this.find.show(cx), t).tooltip('Find in file · ⌘F / Ctrl+F').accessibility_label('Find in file')))
+        .child(hoverHint(t, 'font-smaller', this.button('font-smaller', 'A−', false, (_e, cx) => this.setFontSize(this.fontSize - 1, cx), t).disabled(this.fontSize <= 10).accessibility_label('Decrease text size'), 'Decrease text size'))
+        .child(hoverHint(t, 'font-reset', this.button('font-reset', `${this.fontSize}px`, false, (_e, cx) => this.setFontSize(12, cx), t).accessibility_label('Reset text size to 12px'), 'Reset text size to 12px'))
+        .child(hoverHint(t, 'font-larger', this.button('font-larger', 'A+', false, (_e, cx) => this.setFontSize(this.fontSize + 1, cx), t).disabled(this.fontSize >= 24).accessibility_label('Increase text size'), 'Increase text size'))))
+      .when(typeof data.text === 'string' && !this.editing, row => row.child(hoverHint(t, 'find', this.button('find', 'Find', this.find.visible, (_e, cx) => this.find.show(cx), t).accessibility_label('Find in file'), 'Find in file · ⌘F / Ctrl+F')))
       .when(this.editing, row => row
         .when(kind === 'markdown', row => row.child(this.button('edit-mode', this.blockEditor ? 'Edit source' : 'Edit blocks', Boolean(this.blockEditor), (_e, cx) => { if (this.blockEditor) { this.blockEditor.close(); this.blockEditor = null; } else this.blockEditor = new MarkdownEditor(this); cx.notify(); }, t)))
         .child(div().text_size(TYPE.xs).text_color(this.status === 'Saved' ? t.done : dirty ? t.working : t.dim).child(this.status || (dirty ? 'Unsaved changes' : 'Editing')))
-        .child(this.button('edit-done', this.armed === 'discard' ? 'Discard changes?' : 'Done', false, (_e, cx) => this.finish(cx), t).when(this.armed === 'discard', el => el.text_color(t.blocked)).tooltip(dirty ? 'Stop editing (asks before discarding changes)' : 'Stop editing'))
-        .child(div().id('preview-edit-save').px(9).py(4).rounded(5).text_size(TYPE.sm).font_medium().bg(t.solid).text_color(t.solid_foreground)
-          .when(!dirty || this.saving, el => el.opacity(0.45).cursor_default()).when(dirty && !this.saving, el => el.cursor_pointer().hover(s => s.opacity(0.88)))
-          .tooltip('Save · ⌘S / Ctrl+S').on_click((_e, cx) => this.save(cx)).child(this.saving ? 'Saving…' : 'Save')))
-      .when(!this.editing && !blocker, row => row.child(this.button('edit', this.status || 'Edit', false, (_e, cx) => this.startEdit(cx), t).tooltip('Edit this file')))
-      .when(kind === 'markdown' && !this.editing && !blocker, row => row.child(this.button('edit-blocks', 'Edit blocks', false, (_e, cx) => this.startEdit(cx, null, true), t).tooltip('Edit paragraphs, lists and table cells in the preview')))
-      .when(!this.editing && Boolean(blocker), row => row.child(div().text_size(TYPE.xs).text_color(t.dim).tooltip(blocker === 'Read only' ? '' : blocker).child(this.loading ? 'Refreshing…' : data.truncated ? 'First 400 KB' : 'Read only')))
-      .child(div().id('preview-refresh').w(24).h(24).p(0).flex_none().flex().items_center().justify_center().rounded(4)
-        .text_color(loading ? t.accent : t.muted).disabled(loading).tooltip(loading ? 'Refreshing file…' : 'Refresh file preview').accessibility_label('Refresh file preview')
+        .child(hoverHint(t, 'edit-done', this.button('edit-done', this.armed === 'discard' ? 'Discard changes?' : 'Done', false, (_e, cx) => this.finish(cx), t).when(this.armed === 'discard', el => el.text_color(t.blocked)), dirty ? 'Stop editing (asks before discarding changes)' : 'Stop editing'))
+        .child(hoverHint(t, 'preview-edit-save', div().id('preview-edit-save').px(9).py(4).rounded(5).text_size(TYPE.sm).font_medium().bg(t.solid).text_color(t.solid_foreground)
+          .when(!dirty || this.saving, el => el.opacity(0.45).cursor_default()).when(dirty && !this.saving, el => el.cursor_pointer().hover(s => s.opacity(0.88))).on_click((_e, cx) => this.save(cx)).child(this.saving ? 'Saving…' : 'Save'), 'Save · ⌘S / Ctrl+S')))
+      .when(!this.editing && !blocker, row => row.child(hoverHint(t, 'edit', this.button('edit', this.status || 'Edit', false, (_e, cx) => this.startEdit(cx), t), 'Edit this file')))
+      .when(kind === 'markdown' && !this.editing && !blocker, row => row.child(hoverHint(t, 'edit-blocks', this.button('edit-blocks', 'Edit blocks', false, (_e, cx) => this.startEdit(cx, null, true), t), 'Edit paragraphs, lists and table cells in the preview')))
+      .when(!this.editing && Boolean(blocker), row => row.child(hoverHint(t, "edit-blocker", div().text_size(TYPE.xs).text_color(t.dim).child(this.loading ? 'Refreshing…' : data.truncated ? 'First 400 KB' : 'Read only'), blocker === 'Read only' ? '' : blocker)))
+      .child(hoverHint(t, 'preview-refresh', div().id('preview-refresh').w(24).h(24).p(0).flex_none().flex().items_center().justify_center().rounded(4)
+        .text_color(loading ? t.accent : t.muted).disabled(loading).accessibility_label('Refresh file preview')
         .when(loading, el => el.cursor_default()).when(!loading, el => el.cursor_pointer().hover(s => s.bg(t.hover)))
         .on_click((_e, cx) => { if (!this.loading) { this.refresh(cx); cx.notify(); } })
-        .child(svg('mods/files-plus/refresh.svg').id('preview-refresh-icon').size(14).flex_none().when(loading, el => el.spin(850)))));
+        .child(svg('mods/files-plus/refresh.svg').id('preview-refresh-icon').size(14).flex_none().when(loading, el => el.spin(850))), loading ? 'Refreshing file…' : 'Refresh file preview')));
     if (this.draft && !this.editing) body.child(this.banner(t, t.working, `Unsaved edits from ${draftAge(this.draft.saved)}.`, [
       this.button('draft-restore', 'Restore', false, (_e, cx) => this.startEdit(cx, this.draft), t),
       this.button('draft-discard', this.armed === 'draft' ? 'Discard?' : 'Discard', false, (_e, cx) => this.confirm('draft', cx, () => { dropDraft(this.root, this.path); this.draft = null; cx.notify(); }), t)]));

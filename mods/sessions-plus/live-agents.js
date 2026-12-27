@@ -1,4 +1,4 @@
-import { openOverlay } from "./glass.js";
+import { hoverHint, openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from './type-scale.js';
 import { div, image, svg } from 'gpui-kit';
@@ -53,11 +53,11 @@ export default class LiveAgents {
               props: { role: "agent-menu", address: row.address, created: row.created } });
           })
           .when(Boolean(icon), el => el.child(icon.flex_none()))
-          .child(v_flex().flex_1().min_w(0).gap(4).child(div().truncate().tooltip(name).child(name))
+          .child(v_flex().flex_1().min_w(0).gap(4).child(hoverHint(t, "live-" + row.address, div().truncate().child(name), name, div().min_w(0)))
             .child(div().text_size(TYPE.sm).text_color(t.muted).truncate().child(`${row.space_name ? hn.name(row.space_name) : 'No project'} · ${row.program?.name || row.app || 'Agent'} · ${row.address}`)))
           .child(div().text_size(TYPE.xs).text_color(color).child(LABEL[row.status] || row.status))
-          .child(div().id('live-agent-pin-' + row.address).size(24).flex_none().flex().items_center().justify_center().rounded(4).tooltip(row.pinned ? 'Unpin agent' : 'Pin agent').hover(s => s.bg(t.selected))
-            .on_click((_e, cx) => { cx.stop_propagation(); this.pin(row); }).child(svg(`mods/workspace-chrome/${row.pinned ? 'pin-off' : 'pin'}.svg`).size(13))));
+          .child(hoverHint(t, 'live-agent-pin-' + row.address, div().id('live-agent-pin-' + row.address).size(24).flex_none().flex().items_center().justify_center().rounded(4).hover(s => s.bg(t.selected))
+            .on_click((_e, cx) => { cx.stop_propagation(); this.pin(row); }).child(svg(`mods/workspace-chrome/${row.pinned ? 'pin-off' : 'pin'}.svg`).size(13)), row.pinned ? 'Unpin agent' : 'Pin agent')));
         return elements;
       })).when(!rows.length, el => el.child(div().p(12).text_color(t.dim).child(all.length ? 'No matching agents.' : 'No running agents report a status yet.')))));
   }

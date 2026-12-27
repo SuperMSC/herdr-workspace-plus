@@ -1,4 +1,4 @@
-import { openOverlay } from "./glass.js";
+import { hoverHint, openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
@@ -279,9 +279,8 @@ export default class Preview {
       .track_focus(this.handle).on_key_down((event, cx) => {
         if (event.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); }
       })
-      .child(row().child(div().id("preview-info").flex_1().min_w(0).truncate().font_semibold().text_size(TYPE.lg)
-        .tooltip("Read-only excerpts and complete answers · No generated summary or persistent message index.")
-        .child((latest ? "Last Answer" : "Answer") + " · " + (hn.title(this.target?.title) || "Session")))
+      .child(row().child(hoverHint(t, "preview-info", div().id("preview-info").flex_1().min_w(0).truncate().font_semibold().text_size(TYPE.lg)
+        .child((latest ? "Last Answer" : "Answer") + " · " + (hn.title(this.target?.title) || "Session")), "Read-only excerpts and complete answers · No generated summary or persistent message index.", div().flex_1().min_w(0)))
         .child(button("newer", "Newer", cx => this.move(false, cx), this.loading || !this.index && !this.history.length))
         .child(button("older", "Older", cx => this.move(true, cx), this.loading || this.index + 1 >= this.entries.length && !this.older))
         .child(latest || this.error

@@ -14,7 +14,7 @@ import { REVIEW_KEY, reviewState, saveReview, reviewFileKey, anchorFor, viewedVe
 import { compareGroups, stashGroups, fileHistoryFile } from "./compare-model.js";
 import { reviewOrder, viewedProgress, nextUnviewed } from "./review-order.js";
 import { hn } from "./names.js";
-import { cardFill, rim, popoverSurface, openOverlay, menuRow } from "./glass.js";
+import { hoverHint, cardFill, rim, popoverSurface, openOverlay, menuRow } from "./glass.js";
 // Compare text names the refs it was opened with ("main...feature-x", "WIP on feature-x: …");
 // under Hide names they read as aliases. HEAD, commit IDs, stashes and the working tree stay.
 function compareText(text, selection) {
@@ -27,7 +27,13 @@ function compareText(text, selection) {
 const PAGE_NAMES = { changes: "Changes", history: "History", compare: "Compare", "file-history": "File history" };
 
 function location() { const { cwd, on } = projectContext(); return { cwd, on }; }
-const button = (id, label, selected, action, t) => div().id(id).px(7).py(4).rounded(5).text_size(TYPE.sm).flex_none().h(24).py(0).flex().items_center().justify_center().cursor_pointer().when(selected, el => el.bg(t.selected)).text_color(selected ? t.foreground : t.muted).hover(e => e.bg(t.hover)).tooltip(id === "git-expand" ? "Open larger diff preview" : id === "git-refresh" ? "Refresh Git data" : label).accessibility_label(id === "git-expand" ? "Open larger diff preview" : id === "git-refresh" ? "Refresh Git data" : label).on_click((_e, cx) => action(cx)).child(label);
+function button(id, label, selected, action, t, hint) {
+  const title = id === "git-expand" ? "Open larger diff preview" : id === "git-refresh" ? "Refresh Git data" : label;
+  const control = div().id(id).px(7).rounded(5).text_size(TYPE.sm).flex_none().h(24).flex().items_center().justify_center()
+    .cursor_pointer().when(selected, el => el.bg(t.selected)).text_color(selected ? t.foreground : t.muted)
+    .hover(e => e.bg(t.hover)).accessibility_label(title).on_click((_e, cx) => action(cx)).child(label);
+  return hoverHint(t, id, control, hint || title);
+}
 
 export default class Changes {
   init(props, cx) {
@@ -354,14 +360,13 @@ export default class Changes {
     const viewed = file && viewedVersion(current, file, this.reviewVersion);
     const ordered = this.orderedFiles(), progress = viewedProgress(ordered, item => this.fileViewed(item, current));
     const action = (id, label, callback, disabled = false) => div().id(id).px(7).py(4).rounded(5).text_size(TYPE.xs).flex_none().text_color(disabled ? t.dim : t.muted).when(!disabled, el => el.cursor_pointer().hover(row => row.bg(t.hover))).on_click((_event, cx) => { if (!disabled) callback(cx); }).child(label);
-    return h_flex().flex_none().min_h(28).px(5).gap(4).items_center().border_b(1).border_color(t.border)
+    return hoverHint(t, "git-review-toolbar", h_flex().flex_none().min_h(28).px(5).gap(4).items_center().border_b(1).border_color(t.border)
       .child(action("git-comment", selection ? `Comment ${selection.side} ${selection.start}${selection.end === selection.start ? "" : `–${selection.end}`}` : "Comment file", cx => this.addComment(cx), !file || !this.reviewVersion || this.diffLoading || Boolean(current.delivery)))
       .when(Boolean(selection), el => el.child(action("git-clear-selection", "×", cx => { this.reviewSelection = null; cx.notify(); })))
       .child(action("git-viewed", viewed ? "☑ Viewed" : "☐ Viewed", cx => this.markViewed(cx), !file || !this.reviewComplete || this.diffLoading))
       .when(ordered.length > 0, el => el.child(action("git-next-unviewed", "Next unviewed ↓", cx => this.nextUnviewed(cx), this.diffLoading || progress.viewed >= progress.total))
         .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child(this.reviewNotice && progress.viewed >= progress.total ? `All ${progress.total} viewed` : `${progress.viewed} of ${progress.total} viewed`)))
-      .child(div().flex_1()).child(action("git-review", `Review (${count})`, () => this.openReview()))
-      .tooltip(!file ? "Select a file in the larger preview to comment or mark it viewed" : !this.reviewComplete ? "Viewed requires a complete, verified text diff. Click a line, Shift-click for a range, then Comment. Right-click adds a comment; Alt-click selects Before in inline context lines." : "Click a line, Shift-click for a range, then Comment. Right-click adds a comment; Alt-click selects Before in inline context lines. Viewed expires when content changes. Marking a file viewed opens the next unviewed file; keys: V viewed, N next unviewed.");
+      .child(div().flex_1()).child(action("git-review", `Review (${count})`, () => this.openReview())), !file ? "Select a file in the larger preview to comment or mark it viewed" : !this.reviewComplete ? "Viewed requires a complete, verified text diff. Click a line, Shift-click for a range, then Comment. Right-click adds a comment; Alt-click selects Before in inline context lines." : "Click a line, Shift-click for a range, then Comment. Right-click adds a comment; Alt-click selects Before in inline context lines. Viewed expires when content changes. Marking a file viewed opens the next unviewed file; keys: V viewed, N next unviewed.", div().w_full().min_w(0));
   }
 
   selectHunkHeader(header, cx) {
@@ -400,7 +405,7 @@ export default class Changes {
       .when(Boolean(hunk), el => el.child(action("git-hunk-prev", "↑", cx => this.moveHunk(-1, cx))).child(action("git-hunk-next", "↓", cx => this.moveHunk(1, cx)))
         .child(div().text_size(TYPE.xs).text_color(t.dim).child(`Hunk ${this.activeHunk + 1}/${hunks.length}`))
         .child(action("git-hunk-apply", file?.section === "staged" ? "Unstage hunk" : "Stage hunk", cx => this.openHunk(cx, captured), disabled)))
-      .child(div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).tooltip([hunk?.header, hunk?.reason || this.hunkError || "Click a @@ header to choose a hunk. Working files are kept."].filter(Boolean).join("\n")).child(hunk?.reason || this.hunkError || ""));
+      .child(hoverHint(t, "git-hunk", div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(hunk?.reason || this.hunkError || ""), [hunk?.header, hunk?.reason || this.hunkError || "Click a @@ header to choose a hunk. Working files are kept."].filter(Boolean).join("\n"), div().flex_1().min_w(0)));
   }
 
   pick(file, cx, force = false) {
@@ -569,9 +574,9 @@ export default class Changes {
     return h_flex().id(`change-${fileKey(file)}`).h(this.compact ? 26 : 28).flex_none().pl(8 + (file.depth || 0) * 12).pr(8).gap(6).items_center().rounded(5).cursor_pointer()
       .when(selected && fileKey(selected) === fileKey(file), e => e.bg(t.selected)).hover(e => e.bg(t.hover)).on_click((_e, cx) => this.pick(file, cx)).on_mouse_down("right", (_e, cx) => this.menu(file, cx))
       .child(div().w(14).flex_none().text_size(TYPE.sm).text_color(file.status === "A" ? t.ansi2 : ["D", "U"].includes(file.status) ? t.ansi1 : t.blocked).child(file.status))
-      .when(this.fileViewed(file), el => el.child(div().text_size(TYPE.xs).text_color(t.ansi2).tooltip("Viewed this content version").child("✓")))
-      .child(fileIcon(file.path)).child(div().flex_1().min_w(0).truncate().tooltip(file.path).child(name))
-      .when(this.page === "changes" && this.overlaps?.has(file.path), e => e.child(div().text_color(t.ansi3).tooltip("Multiple agents wrote here in the last 15 minutes. Open By agent for details.").child("⚠")))
+      .when(this.fileViewed(file), el => el.child(hoverHint(t, "viewed-" + fileKey(file), div().text_size(TYPE.xs).text_color(t.ansi2).child("✓"), "Viewed this content version")))
+      .child(fileIcon(file.path)).child(hoverHint(t, "path-" + fileKey(file), div().flex_1().min_w(0).truncate().child(name), file.path, div().flex_1().min_w(0)))
+      .when(this.page === "changes" && this.overlaps?.has(file.path), e => e.child(hoverHint(t, "overlap-" + fileKey(file), div().text_color(t.ansi3).child("⚠"), "Multiple agents wrote here in the last 15 minutes. Open By agent for details.")))
       .when(file.binary, e => e.child(div().text_size(TYPE.xs).text_color(t.dim).child("binary")))
       .when(file.add > 0, e => e.child(div().flex_none().text_size(TYPE.xs).text_color(t.ansi2).child(`+${file.add}`)))
       .when(file.del > 0, e => e.child(div().flex_none().text_size(TYPE.xs).text_color(t.ansi1).child(`−${file.del}`)));
@@ -601,8 +606,8 @@ export default class Changes {
 
   foldAllButton(t) {
     const folders = this.folders(), open = folders.some(key => !this.collapsed.has(key)), label = open ? "Collapse all folders" : "Expand all folders";
-    return div().id("git-fold-all").w(24).h(24).p(0).flex_none().flex().items_center().justify_center().rounded(4)
-      .text_color(t.muted).tooltip(label).accessibility_label(label)
+    return hoverHint(t, "git-fold-all", div().id("git-fold-all").w(24).h(24).p(0).flex_none().flex().items_center().justify_center().rounded(4)
+      .text_color(t.muted).accessibility_label(label)
       .when(!folders.length, el => el.cursor_default().opacity(0.45))
       .when(folders.length > 0, el => el.cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground)))
       .on_click((_e, cx) => {
@@ -610,7 +615,7 @@ export default class Changes {
         for (const key of folders) open ? this.collapsed.add(key) : this.collapsed.delete(key);
         cx.notify();
       })
-      .child(svg(`mods/files-plus/${open ? "collapse" : "expand"}-all.svg`).size(14).flex_none());
+      .child(svg(`mods/files-plus/${open ? "collapse" : "expand"}-all.svg`).size(14).flex_none()), label);
   }
 
   fileList(t) {
@@ -643,7 +648,7 @@ export default class Changes {
     const selection = this.props.selection || {}, spec = selection.compare;
     const detail = spec ? `${spec.base.label} ${spec.base.hash.slice(0, 8)} → ${spec.target.hash ? `${spec.target.label} ${spec.target.hash.slice(0, 8)}` : "working tree"} · ${spec.mode === "two-dot" ? "two-dot: base to target" : "merge base: changes on the target since it left the base"}` : selection.stash ? `${selection.stash.ref || "stash"} · ${selection.stash.subject || ""} · read only` : "";
     return h_flex().flex_none().min_h(28).px(8).gap(6).items_center().border_b(1).border_color(t.border)
-      .child(div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.muted).tooltip(compareText(`${detail}${spec && !spec.target.hash ? "\nUntracked files are not included; see Changes." : ""}\nCommit IDs were captured when this compare opened. Refresh rereads them.`, selection)).child(compareText(this.compare?.label || (spec ? `${spec.base.label}${spec.mode === "two-dot" ? ".." : "..."}${spec.target.label}` : selection.stash?.ref || "Compare"), selection)))
+      .child(hoverHint(t, "git-comparison", div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.muted).child(compareText(this.compare?.label || (spec ? `${spec.base.label}${spec.mode === "two-dot" ? ".." : "..."}${spec.target.label}` : selection.stash?.ref || "Compare"), selection)), compareText(`${detail}${spec && !spec.target.hash ? "\nUntracked files are not included; see Changes." : ""}\nCommit IDs were captured when this compare opened. Refresh rereads them.`, selection), div().flex_1().min_w(0)))
       .when(Boolean(spec), el => el.child(button("git-compare-change", "Change…", false, () => this.openCompare(), t)));
   }
 
@@ -651,7 +656,7 @@ export default class Changes {
   fileHistoryList(t) {
     const path = this.fileHistoryPath || this.props.selection?.fileHistory?.path || "";
     return v_flex().id("git-file-history").flex_1().min_h(0).overflow_y_scrollbar().p(5).pr(16)
-      .child(div().flex_none().px(7).py(3).truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(path).child(`History of ${path}`))
+      .child(hoverHint(t, "git-file-history", div().flex_none().px(7).py(3).truncate().text_size(TYPE.xs).text_color(t.dim).child(`History of ${path}`), path, div().min_w(0)))
       .children(this.fileCommits.map(entry => {
         const file = this.fileHistoryFiles.find(file => file.commit === entry.hash), viewed = file && this.fileViewed(file);
         return v_flex().id(`git-file-commit-${entry.hash}`).flex_none().px(7).py(5).rounded(5).cursor_pointer()
@@ -659,7 +664,7 @@ export default class Changes {
           .on_click((_e, cx) => this.selectFileHistoryCommit(entry, cx))
           .child(h_flex().gap(6).items_center().child(div().w(14).flex_none().text_size(TYPE.sm).text_color(entry.status === "A" ? t.ansi2 : entry.status === "D" ? t.ansi1 : t.blocked).child(entry.status || "·"))
             .child(div().flex_1().min_w(0).truncate().child(entry.subject || "(no subject)"))
-            .when(Boolean(viewed), e => e.child(div().text_size(TYPE.xs).text_color(t.ansi2).tooltip("Viewed this content version").child("✓"))))
+            .when(Boolean(viewed), e => e.child(hoverHint(t, "viewed-" + entry.hash, div().text_size(TYPE.xs).text_color(t.ansi2).child("✓"), "Viewed this content version"))))
           .child(div().truncate().text_size(TYPE.xs).text_color(t.dim).child(`${entry.hash.slice(0, 8)} · ${entry.author} · ${new Date(entry.time * 1000).toLocaleDateString()}${entry.oldPath ? ` · ${entry.status === "C" ? "copied" : "renamed"} from ${entry.oldPath}` : entry.path !== path ? ` · as ${entry.path}` : ""}`));
       }))
       .when(this.fileHistoryMore && !this.fileHistoryLoading, e => e.child(button("file-history-more", "Load 50 more", false, cx => this.loadFileHistory(cx), t)))
@@ -712,7 +717,7 @@ export default class Changes {
       .when(this.page === "changes", e => e
         .child(h_flex().flex_none().p(8).gap(6)
           .child(div().id("commit-message").flex_1().min_w(0).h(28).px(7).flex().items_center().rounded(5).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.input).h_full().text_size(TYPE.md).text_color(t.foreground)))
-          .child(div().id("commit").h(28).px(8).flex_none().flex().items_center().rounded(5).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(TYPE.sm).tooltip(this.on || window()?.platform !== "macos" ? "Index actions and commits require local macOS." : "Commit uses staged changes. Right-click a file to stage or unstage.").when(enabled, e => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy ? "Committing…" : "Commit Staged"))));
+          .child(hoverHint(t, "commit", div().id("commit").h(28).px(8).flex_none().flex().items_center().rounded(5).bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim).text_size(TYPE.sm).when(enabled, e => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy ? "Committing…" : "Commit Staged"), this.on || window()?.platform !== "macos" ? "Index actions and commits require local macOS." : "Commit uses staged changes. Right-click a file to stage or unstage."))));
   }
 
   headerItems(kind) {
@@ -747,9 +752,9 @@ export default class Changes {
 
   headerPopover(kind, t) {
     const open = this.headerMenu === kind, items = this.headerItems(kind), name = kind === "mode" ? PAGE_NAMES[this.page] || "Changes" : "Repository actions";
-    const trigger = h_flex().id("git-header-" + kind).h(24).when(kind === "more", el => el.w(24)).px(kind === "mode" ? 4 : 0).gap(4).flex_none().items_center().justify_center().rounded(4).text_size(TYPE.sm).text_color(t.muted).cursor_pointer().hover(el => el.bg(t.hover).text_color(t.foreground)).accessibility_label(name).tooltip(kind === "mode" && this.page === "history" ? items.find(item => item.id === "git-history-tab").tooltip : name)
+    const trigger = hoverHint(t, "git-header-" + kind, h_flex().id("git-header-" + kind).h(24).when(kind === "more", el => el.w(24)).px(kind === "mode" ? 4 : 0).gap(4).flex_none().items_center().justify_center().rounded(4).text_size(TYPE.sm).text_color(t.muted).cursor_pointer().hover(el => el.bg(t.hover).text_color(t.foreground)).accessibility_label(name)
       .when(kind === "mode", el => el.child(name).child(svg("mods/files-plus/chevron-down.svg").size(10)))
-      .when(kind === "more", el => el.child(svg("mods/files-plus/icons/more.svg").size(14)));
+      .when(kind === "more", el => el.child(svg("mods/files-plus/icons/more.svg").size(14))), kind === "mode" && this.page === "history" ? items.find(item => item.id === "git-history-tab").tooltip : name);
     const menu = popoverSurface(t, v_flex().id("git-header-menu-" + kind).w(210).p(5)).text_color(t.foreground).text_size(TYPE.md)
       .on_key_down((event, cx) => {
         const key = String(event.key || "").toLowerCase();
@@ -757,10 +762,10 @@ export default class Changes {
         else if (key === "enter") { cx.stop_propagation(); this.chooseHeader(items[this.headerMenuIndex || 0], cx); }
         else if (key === "escape") { cx.stop_propagation(); this.headerMenu = null; cx.notify(); }
       })
-      .children(items.map((item, index) => menuRow(t, h_flex().id(item.id).h(31).px(8).gap(6).items_center(), open && index === this.headerMenuIndex, item.disabled)
-        .text_color(item.disabled ? t.dim : t.foreground).tooltip(item.tooltip || item.label)
+      .children(items.map((item, index) => hoverHint(t, item.id, menuRow(t, h_flex().id(item.id).h(31).px(8).gap(6).items_center(), open && index === this.headerMenuIndex, item.disabled)
+        .text_color(item.disabled ? t.dim : t.foreground)
         .on_click((_event, cx) => { cx.stop_propagation(); this.chooseHeader(item, cx); })
-        .child(div().w(13).flex_none().text_color(t.accent).child(item.checked ? "✓" : "")).child(item.label)));
+        .child(div().w(13).flex_none().text_color(t.accent).child(item.checked ? "✓" : "")).child(item.label), item.tooltip || item.label, div().w_full().min_w(0))));
     return div().flex_none().child(Popover.new("git-header-popover-" + kind).open(open).anchor("top_left")
       .on_open_change((next, cx) => { this.headerMenu = next ? kind : this.headerMenu === kind ? null : this.headerMenu; if (next) { this.headerMenuIndex = 0; this.headerTarget = { key: this.contextKey(), root: this.root, on: this.on }; } cx.notify(); }).trigger(trigger).content(menu));
   }
@@ -786,12 +791,12 @@ export default class Changes {
       .child(v_flex().id("git-context-header").flex_none().px(8).pt(this.props.bare ? 3 : 2).pb(this.props.bare ? 3 : 2)
         .child(h_flex().h(26).gap(3).items_center()
           .child(h_flex().flex_1().min_w(0).h(24).px(5).gap(6).items_center()
-            .child(div().min_w(0).truncate().text_size(TYPE.md).text_color(t.foreground).tooltip(where).child(title))
-            .child(div().flex_none().max_w(110).truncate().text_size(TYPE.sm).text_color(t.dim).tooltip(this.branch.upstream ? branch + " → " + hn.branch(this.branch.upstream) + " · " + counts : branch).child(branch)))
+            .child(hoverHint(t, "git-root", div().min_w(0).truncate().text_size(TYPE.md).text_color(t.foreground).child(title), where, div().min_w(0)))
+            .child(hoverHint(t, "git-upstream", div().flex_none().max_w(110).truncate().text_size(TYPE.sm).text_color(t.dim).child(branch), this.branch.upstream ? branch + " → " + hn.branch(this.branch.upstream) + " · " + counts : branch)))
           .when(this.listMode === "tree", el => el.child(this.foldAllButton(t)))
           .when(this.props.expanded, el => el.child(button("git-preview-files", "Files", Boolean(this.showFiles), cx => { this.showFiles = !this.showFiles; cx.notify(); }, t)))
-          .child(div().id("git-refresh").size(24).p(0).flex_none().flex().items_center().justify_center().rounded(4)
-            .text_color(loading ? t.accent : t.muted).disabled(loading).tooltip(loading ? "Refreshing Git data…" : "Refresh Git data").accessibility_label("Refresh Git data")
+          .child(hoverHint(t, "git-refresh", div().id("git-refresh").size(24).p(0).flex_none().flex().items_center().justify_center().rounded(4)
+            .text_color(loading ? t.accent : t.muted).disabled(loading).accessibility_label("Refresh Git data")
             .when(loading, el => el.cursor_default()).when(!loading, el => el.cursor_pointer().hover(el => el.bg(t.hover)))
             .on_click((_event, cx) => {
               if (this.loading || this.historyLoading) return;
@@ -801,14 +806,13 @@ export default class Changes {
               if (this.page === "file-history") this.loadFileHistory(cx, true);
               cx.notify();
             })
-            .child(svg("mods/files-plus/refresh.svg").id("git-refresh-icon").size(14).flex_none().when(loading, el => el.spin(850))))
+            .child(svg("mods/files-plus/refresh.svg").id("git-refresh-icon").size(14).flex_none().when(loading, el => el.spin(850))), loading ? "Refreshing Git data…" : "Refresh Git data"))
           .child(this.headerPopover("more", t))))
       .child(div().id("git-header-divider").h(1).flex_none().bg(t.border))
       .child(h_flex().id("git-subheader").flex_none().h(28).px(8).gap(3).items_center()
         .child(this.headerPopover("mode", t))
         .child(div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(this.page === "history" ? this.commits.length + " commits" : this.page === "compare" ? `${this.compareFiles.length} files` : this.page === "file-history" ? `${this.fileCommits.length}${this.fileHistoryMore ? "+" : ""} commits` : (this.fileCount ?? this.files.length) + " files"))
-        .when(this.page === "changes" && this.root && !this.on, el => el.child(button("git-agent-changes", "By agent", false, () => this.openRepositoryTool("agent-changes"), t)
-          .tooltip("Filter writes by session or prompt and compare against the last review"))))
+        .when(this.page === "changes" && this.root && !this.on, el => el.child(button("git-agent-changes", "By agent", false, () => this.openRepositoryTool("agent-changes"), t, "Filter writes by session or prompt and compare against the last review"))))
       .child(this.panes(t));
   }
 }

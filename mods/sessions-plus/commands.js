@@ -1,3 +1,4 @@
+import { hoverHint } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
@@ -202,7 +203,7 @@ export default class Commands {
       .child(Input.new(this.cwd).h(32).border_1().border_color(t.border).rounded(5))
       .child(div().text_size(TYPE.xs).text_color(t.muted).child("Literal argv · JSON array · shell syntax requires an explicit shell executable"))
       .child(div().flex_1().min_h(100).border_1().border_color(t.border).rounded(5).child(Textarea.new(this.argv).size_full()))
-      .child(h_flex().gap(8).justify_end().child(button("commands-form-back", "Back · keep draft", cx => this.back(cx)).tooltip("Form drafts are kept locally.")).child(button("commands-form-save", "Save command", cx => this.save(cx), false, true)));
+      .child(h_flex().gap(8).justify_end().child(hoverHint(t, "commands-back", button("commands-form-back", "Back · keep draft", cx => this.back(cx)), "Form drafts are kept locally.")).child(button("commands-form-save", "Save command", cx => this.save(cx), false, true)));
     else body = v_flex().flex_1().min_h(0).gap(8)
       .child(h_flex().flex_none().gap(8).items_center().child(button("commands-new", "New command", cx => this.openForm(null, cx), !this.context)).child(div().flex_1())
         .child(refreshButton(t, "commands-refresh", "Check runs", cx => this.refresh(cx), { loading: this.refreshing, disabled: !project.runs.length })))
@@ -216,8 +217,8 @@ export default class Commands {
             .child(button(`command-edit-${command.id}`, "Edit", cx => this.openForm(command, cx), activeFor(command)))
             .child(button(`command-delete-${command.id}`, "Remove", cx => { this.confirmDelete = { id: command.id, revision: commandRevision(command) }; cx.notify(); }, activeFor(command)))
             .child(button(`command-start-${command.id}`, "Run", cx => this.start(command, cx), activeFor(command) || Boolean(this.busyToken), true)))
-          .child(div().text_size(TYPE.xs).text_color(t.muted).truncate().tooltip(JSON.stringify(command.argv)).child(JSON.stringify(command.argv)))
-          .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(hn.path(command.cwd)).child(hn.path(command.cwd)))
+          .child(hoverHint(t, "argv-" + command.id, div().text_size(TYPE.xs).text_color(t.muted).truncate().child(JSON.stringify(command.argv)), JSON.stringify(command.argv), div().min_w(0)))
+          .child(hoverHint(t, "cwd-" + command.id, div().text_size(TYPE.xs).text_color(t.dim).truncate().child(hn.path(command.cwd)), hn.path(command.cwd), div().min_w(0)))
           .when(this.confirmDelete?.id === command.id, el => el.child(h_flex().gap(6).items_center().child(div().flex_1().child("Remove this saved command? Existing task output stays in core."))
             .child(button(`command-remove-no-${command.id}`, "Keep", cx => { this.confirmDelete = null; cx.notify(); }))
             .child(button(`command-remove-yes-${command.id}`, "Remove command", cx => this.remove(command, cx)))))
@@ -227,12 +228,12 @@ export default class Commands {
         .child(div().text_size(TYPE.sm).text_color(t.muted).child("Unfinished command forms"))
         .children(project.drafts.map(draft => h_flex().id(`command-draft-${draft.draftId}`).gap(6).items_center()
           .child(div().flex_1().truncate().child(draft.title || "Untitled command"))
-          .child(button(`command-restore-${draft.draftId}`, "Restore copy", cx => this.openForm(null, cx, draft)).tooltip("Restore opens a separate copy; its original stays until discarded."))
+          .child(hoverHint(t, "restore-" + draft.draftId, button(`command-restore-${draft.draftId}`, "Restore copy", cx => this.openForm(null, cx, draft)), "Restore opens a separate copy; its original stays until discarded."))
           .child(button(`command-discard-${draft.draftId}`, this.confirmDraft === draft.draftId ? "Confirm discard" : "Discard", cx => { if (this.confirmDraft === draft.draftId) this.discardDraft(draft, cx); else { this.confirmDraft = draft.draftId; cx.notify(); } })))))));
     return v_flex().id("project-commands").size_full().min_h(0).p(14).gap(10).overflow_hidden().bg(t.popover).text_color(t.foreground).text_size(TYPE.md)
       .track_focus(this.handle).on_key_down((event, cx) => { if (event.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } })
       .child(h_flex().gap(8).items_center().child(svg("mods/sessions-plus/commands.svg").size(16).text_color(t.muted)).child(div().flex_1().font_semibold().text_size(TYPE.lg).child("Project commands")))
-      .when(Boolean(this.context), el => el.child(div().truncate().text_size(TYPE.xs).text_color(t.dim).tooltip(`${this.context.on ? hn.machine(this.context.on) : "This computer"} · ${hn.path(this.context.root)}`).child(`${this.context.on ? hn.machine(this.context.on) : "This computer"} · ${hn.path(this.context.root)}`)))
+      .when(Boolean(this.context), el => el.child(hoverHint(t, "commands-folder", div().truncate().text_size(TYPE.xs).text_color(t.dim).child(`${this.context.on ? hn.machine(this.context.on) : "This computer"} · ${hn.path(this.context.root)}`), `${this.context.on ? hn.machine(this.context.on) : "This computer"} · ${hn.path(this.context.root)}`, div().min_w(0))))
       .child(body)
       .when(Boolean(this.error), el => el.child(div().text_color(t.blocked).child(this.error)));
   }

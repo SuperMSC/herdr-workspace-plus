@@ -1,4 +1,4 @@
-import { openOverlay } from "./glass.js";
+import { hoverHint, hoverDetails, openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
@@ -104,11 +104,13 @@ export default class ScreenPicker {
       .child(h_flex().gap(7).items_center().child(div().flex_1().font_semibold().text_size(TYPE.lg).child("Screen picker"))
         .child(button("screen-picker-depth", this.history ? "+ 200 history lines" : "Screen only", cx => { this.history = this.history ? 0 : SCREEN_LIMITS.history; this.refresh(cx); }, disabled || !this.client))
         .child(refreshButton(t, "screen-picker-refresh", "Refresh terminal screen", cx => this.refresh(cx), { loading: this.loading, disabled: this.busy || !this.client })))
-      .child(div().text_size(TYPE.xs).text_color(t.dim).truncate().tooltip(`${this.target?.address || ""}\n${hn.path(this.target?.cwd || "")}\nRoot: ${hn.path(this.target?.root) || "unverified"}`).child(this.target ? `${this.target.on ? hn.machine(this.target.on) : "This computer"} · ${this.target.address} · ${hn.path(this.target.cwd) || "Folder unknown"}` : "No captured live terminal"))
+      .child(hoverDetails(t, "screen-source", div().text_size(TYPE.xs).text_color(t.dim).truncate()
+        .child(this.target ? `${this.target.on ? hn.machine(this.target.on) : "This computer"} · ${this.target.address} · ${hn.path(this.target.cwd) || "Folder unknown"}` : "No captured live terminal"),
+        `${this.target?.address || ""}\n${hn.path(this.target?.cwd || "")}\nRoot: ${hn.path(this.target?.root) || "unverified"}`))
       .child(Input.new(this.input).h(32).flex_none())
       .child(h_flex().flex_1().min_h(0).min_w(0).items_stretch().gap(9)
         .child(v_flex().w(310).h_full().flex_none().min_h(0).gap(5).overflow_y_scrollbar().pr(16).children(shown.map((row, index) => div().id(`screen-picker-row-${row.id}`).px(8).py(7).rounded(5).bg(selected?.id === row.id ? t.selected : t.raised).cursor_pointer().hover(el => el.bg(t.hover)).on_click((_event, cx) => this.choose(row, cx))
-          .child(h_flex().gap(6).items_center().child(div().w(16).font_semibold().text_color(t.muted).child(String.fromCharCode(97 + index))).child(div().flex_1().truncate().tooltip(row.value).child(row.value)))
+          .child(h_flex().gap(6).items_center().child(div().w(16).font_semibold().text_color(t.muted).child(String.fromCharCode(97 + index))).child(hoverHint(t, "screen-" + row.id, div().flex_1().truncate().child(row.value), row.value, div().flex_1().min_w(0))))
           .child(div().text_size(TYPE.xs).text_color(t.dim).child(`${row.kind} · screen line ${row.sourceLine}`))))
           .when(!shown.length, el => el.child(div().p(10).text_color(t.muted).child(this.loading ? "Reading the captured screen…" : "No literal URLs or paths match this snapshot."))))
         .child(div().flex_1().h_full().min_w(0).min_h(0).border_1().border_color(t.border).rounded(5).child(Editor.new(this.editor).size_full())))
