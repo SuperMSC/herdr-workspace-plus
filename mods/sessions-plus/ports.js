@@ -1,10 +1,11 @@
+import { popoverSurface, openOverlay } from "./glass.js";
 import { refreshButton } from "./refresh-button.js";
 // Local listening-port discovery in the status bar: a plug badge and count that open a
 // popover grouped by Herdr space / checkout, with Open and confirmed Stop actions.
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover } from "gpui-base";
-import { checking, exec, openOverlay, panes, spaces, theme, window } from "herdr";
+import { checking, exec, panes, spaces, theme, window } from "herdr";
 import { privacyEnabled } from "./privacy.js";
 import { hn } from "./names.js";
 import {
@@ -271,7 +272,7 @@ export default class Ports {
         cx.notify();
       })
       .trigger(this.trigger(t, snapshot))
-      .content(div().w(340).h(380).rounded(9).border_1().border_color(t.border).bg(t.surface).overflow_hidden().child(this.panel(t, snapshot, hidden)));
+      .content(popoverSurface(t, div().w(340).h(380), 9, t.surface).overflow_hidden().child(this.panel(t, snapshot, hidden)));
   }
 
   close() {

@@ -1,8 +1,9 @@
+import { openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { appHome, checking, exec, theme, shared, setShared, window, settings, openOverlay, closeOverlay } from "herdr";
+import { appHome, checking, exec, theme, shared, setShared, window, settings, closeOverlay } from "herdr";
 import { statsMinutes } from "./quota-model.js";
 import StatsSettings from "./stats-settings.js";
 import { PROVIDERS, UUID, sessionKey } from "./model.js";
@@ -248,7 +249,7 @@ export default class UsageStats {
       if (providers.length && !checking()) cx.timer.after(0, cx => this.load(cx));
     }
     const t = theme(), range = this.range(), view = this.data?.ranges?.[range], days = this.data?.days ?? [];
-    const content = v_flex().id(this.compact ? "usage-stats-compact" : "usage-stats").when(this.compact, el => el.w_full().flex_initial()).when(!this.compact, el => el.size_full()).min_h(0).when(this.compact, el => el.pl(8).pt(7).pb(8)).when(!this.compact, el => el.p(14)).gap(8).bg(t.surface).text_color(t.foreground).text_size(TYPE.md)
+    const content = v_flex().id(this.compact ? "usage-stats-compact" : "usage-stats").when(this.compact, el => el.w_full().flex_initial()).when(!this.compact, el => el.size_full()).min_h(0).when(this.compact, el => el.pl(8).pt(7).pb(8)).when(!this.compact, el => el.p(14)).gap(8).bg(this.compact && t.glass_side ? "#00000000" : t.surface).text_color(t.foreground).text_size(TYPE.md)
       .when(!this.compact, el => el.track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } }));
     if (!providers.length) return content.items_center().justify_center()
       .child(div().text_size(TYPE.lg).font_semibold().child(options.usage_stats ? "No CLI selected for usage stats" : "Usage stats are off"))

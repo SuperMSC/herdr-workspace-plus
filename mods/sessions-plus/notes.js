@@ -1,9 +1,10 @@
+import { openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState } from "gpui-base";
-import { appHome, readTextFile, writeTextFile, agents, terminals, panes, focused, theme, exec, setShared, openOverlay, closeOverlay } from "herdr";
+import { appHome, readTextFile, writeTextFile, agents, terminals, panes, focused, theme, exec, setShared, closeOverlay } from "herdr";
 import { mkdir, unlink } from "fs/promises";
 import { promptTargets } from "./prompt-queue-model.js";
 import { createNativeNotesClient } from "./notes-client.js";

@@ -1,3 +1,4 @@
+import { popoverSurface } from "./glass.js";
 import { refreshButton } from "./refresh-button.js";
 // Herdr's resource use in the status bar, after Orca's resource manager: a memory badge and
 // terminal count that open a panel with CPU and memory for Herdr and each terminal.
@@ -127,7 +128,7 @@ export default class Resources {
     return Popover.new("workspace-resources-popover").open(this.open).anchor("bottom_right")
       .on_open_change((open, cx) => { this.open = open; if (open) this.sample(cx); cx.notify(); })
       .trigger(this.trigger(t))
-      .content(div().w(300).h(380).rounded(9).border_1().border_color(t.border).bg(t.surface).overflow_hidden().child(this.panel(t)));
+      .content(popoverSurface(t, div().w(300).h(380), 9, t.surface).overflow_hidden().child(this.panel(t)));
   }
 
   close() { this.disposed = true; }

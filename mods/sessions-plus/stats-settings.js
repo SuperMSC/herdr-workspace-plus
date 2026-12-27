@@ -1,6 +1,7 @@
+import { openOverlay } from "./glass.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, NumberInput } from "gpui-base";
-import { checking, closeOverlay, openOverlay, setShared, settings, shared, theme } from "herdr";
+import { checking, closeOverlay, setShared, settings, shared, theme } from "herdr";
 import { DEFAULT_STATS_MINUTES, MAX_STATS_MINUTES, statsMinutes } from "./quota-model.js";
 import { PROVIDERS } from "./model.js";
 import { providerIcon } from "./icons.js";
@@ -76,8 +77,8 @@ export default class StatsSettings {
         .when(active[key], el => el.justify_end()).child(div().size(16).rounded(8).bg(active[key] ? t.accent_foreground : t.muted)));
     const tile = id => {
       const key = `stats_${id}`, on = active[key], label = PROVIDERS[id];
-      return edit(v_flex().flex_1().min_w(114).gap(5).p(10).rounded(9).border_1()
-        .border_color(on ? t.accent : t.border).bg(on ? t.selected : t.raised), key, label)
+      return edit(v_flex().flex_1().min_w(114).gap(5).p(10).rounded(9)
+        .bg(on ? t.selected : t.glass_side ? t.hover : t.raised), key, label)
         .child(h_flex().items_center().justify_between().mb(3).child(providerIcon(id, 23))
           .child(div().size(16).rounded(8).border_1().border_color(on ? t.accent : t.muted).flex().items_center().justify_center()
             .when(on, el => el.bg(t.accent).text_color(t.accent_foreground).child(svg("mods/workspace-chrome/check.svg").size(12)))))
@@ -90,14 +91,15 @@ export default class StatsSettings {
     return v_flex().id("stats-settings").size_full().min_h(0).p(14).gap(10).bg(t.surface).text_size(TYPE.md).text_color(t.foreground)
       .track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } })
       .child(h_flex().flex_none().items_center().px(4).gap(9)
-        .child(svg("mods/sessions-plus/stats-settings.svg").size(17).text_color(t.accent))
+        .child(h_flex().size(28).rounded(8).bg(t.raised).items_center().justify_center()
+          .child(svg("mods/sessions-plus/stats-settings.svg").size(17).text_color(t.accent)))
         .child(div().flex_1().text_size(TYPE.lg).font_semibold().child("CLI statistics"))
-        .child(div().id("stats-reset").px(9).py(4).rounded(6).border_1().border_color(t.border).text_size(TYPE.sm).text_color(t.muted)
+        .child(div().id("stats-reset").px(9).py(4).rounded(6).text_size(TYPE.sm).text_color(t.muted)
           .tooltip("Turn off all five switches and restore the 15 min interval").child("Reset all")
           .when(!ready || !canReset, el => el.disabled(true).opacity(.55))
           .when(ready && canReset, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click((_e, cx) => this.save(null, cx)))))
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("stats-settings-options").flex_1().min_h(0).gap(10)
-        .child(v_flex().flex_none().p(2).rounded(10).border_1().border_color(t.border).bg(t.raised)
+        .child(v_flex().flex_none().p(2).rounded(10).bg(t.glass_side ? t.hover : t.raised)
           .child(row("status_stats", "Status bar stats", "Show quota and reset times in the status bar."))
           .child(div().mx(10).h(1).bg(t.border))
           .child(row("usage_stats", "Usage stats", "Show token counts and estimated cost for 7 or 30 days."))

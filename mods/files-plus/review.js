@@ -1,8 +1,9 @@
+import { openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
-import { agents, terminals, exec, hc, readTextFile, shared, setShared, theme, closeOverlay, openOverlay } from "herdr";
+import { agents, terminals, exec, hc, readTextFile, shared, setShared, theme, closeOverlay } from "herdr";
 import { createGitReader } from "./git-reader.js";
 import { REVIEW_KEY, MESSAGE_LIMIT, reviewState, saveReview, reviewFileKey, reviewMessage, commentLabel, reviewTargets, validateReviewTarget, validateReviewCoreTarget, reviewSendAcknowledged } from "./review-model.js";
 import { hn } from "./names.js";

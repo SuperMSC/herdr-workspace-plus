@@ -1,9 +1,10 @@
+import { openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, TextView, TextareaState, Textarea } from "gpui-base";
-import { appHome, exec, theme, openOverlay, closeOverlay, shared, setShared, pickFolder, writeTextFile, checking } from "herdr";
+import { appHome, exec, theme, closeOverlay, shared, setShared, pickFolder, writeTextFile, checking } from "herdr";
 import { PROVIDERS } from "./model.js";
 import { activityTarget } from "./activity-model.js";
 import { BOOKMARK_KEY, MAX_QUOTES, sectionDisplay, quoteSelection, annotatedReply, bookmarks, toggleBookmark } from "./answer-model.js";

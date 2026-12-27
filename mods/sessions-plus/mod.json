@@ -2,6 +2,7 @@
   "place": "none",
   "palette": [
     { "title": "Quick launcher", "command": "sessions-plus.launcher", "words": "launch agents projects sessions search", "group": "Agent Workspace" },
+    { "title": "Space finder", "command": "sessions-plus.space-finder", "words": "tab search jump status blocked done working idle", "group": "Agent Workspace" },
     { "title": "Agent inbox", "command": "sessions-plus.inbox", "words": "needs you waiting done errors", "group": "Agent Workspace" },
     { "title": "Recap of all agents", "command": "sessions-plus.recap", "words": "status output reply", "group": "Agent Workspace" },
     { "title": "Running agents", "command": "sessions-plus.agents", "words": "list live", "group": "Agent Workspace" },
@@ -11,6 +12,7 @@
     { "title": "Project presets", "command": "sessions-plus.presets", "words": "workspace", "group": "Agent Workspace" },
     { "title": "CLI statistics settings", "command": "sessions-plus.stats-settings", "words": "quota usage limits status bar claude codex antigravity", "group": "Agent Workspace" },
     { "title": "Usage stats", "command": "sessions-plus.usage-stats", "words": "tokens cost quota", "group": "Agent Workspace" },
+    { "title": "Git Workbench", "command": "sessions-plus.workbench", "words": "multi repository staged unstaged files diff", "group": "Agent Workspace" },
     { "title": "Git overview", "command": "sessions-plus.git-overview", "words": "repositories changes unpushed stash", "group": "Agent Workspace" },
     { "title": "Docker", "command": "sessions-plus.docker", "words": "compose containers logs", "group": "Agent Workspace" },
     { "title": "Open with…", "command": "sessions-plus.open-with", "words": "editor finder folder", "group": "Agent Workspace" },

@@ -1,20 +1,27 @@
+import { openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, closeOverlay, focused, openOverlay, panes, run, spaces, terminals, theme } from "herdr";
+import { shared, notify, agents, closeOverlay, focused, panes, run, spaces, terminals, theme } from "herdr";
+import { protectsTab, TAB_PINS } from "./tab-actions-model.js";
 import { closePlan } from "./workspace-model.js";
 import { TYPE } from "./type-scale.js";
 import { hn } from "./names.js";
 
 function capture(command, focus) {
-  return closePlan(command, focus, spaces(), panes(), agents(), terminals());
+  const all = panes();
+  if (command !== "quit" && protectsTab(shared(TAB_PINS), focus?.tab, all, command === "close-pane")) return null;
+  return closePlan(command, focus, spaces(), all, agents(), terminals());
 }
 
 export function requestClose(command) {
   const focus = focused();
   const target = { space: focus?.space, tab: focus?.tab, pane: focus?.pane };
   const plan = capture(command, target);
-  if (!plan) return;
+  if (!plan) {
+    if (protectsTab(shared(TAB_PINS), target.tab, panes(), command === "close-pane")) notify({ title: "Unpin the tab before closing it.", level: "warning" });
+    return;
+  }
   if (!plan.busy.length) {
     run(plan.name, plan.args);
     return;

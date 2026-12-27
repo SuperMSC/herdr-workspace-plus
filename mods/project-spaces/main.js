@@ -16,11 +16,11 @@ import {
   gitAlerts, statusIcon, projectIconFile, PALETTE, STATE_KEY, FILTER_KEY, DENSITY_KEY, ICONS_KEY, ICONS_REFRESH_KEY, SIDEBAR_COLUMNS, projectDensity, groupPath, spacePath, echoesName, filterProjectGroups, projectIconRoot, projectMark, projectInitial, normalizeState, buildGroups, targetOrder, moves, assignSpace, moveGroup, toggleFold, prune, sameState,
 } from "./model.js";
 import { menuTooltipState, menuTooltipKey, endMenuTooltip } from "./menu-tooltip.js";
-import { Menu, openMenu, menuRows } from "./menus.js";
+import { Menu, openMenu } from "./menus.js";
 import Prompt from "./prompt.js";
 import IconPicker from "./icon-picker.js";
 import UnifiedSidebar from "./unified.js";
-import { rim } from "./glass.js";
+import { rim, glassDialog } from "./glass.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -433,7 +433,7 @@ export default class ProjectSpaces extends View {
       groups: (this.lastProjects ?? []).map(g => ({ key: g.key, name: g.name })),
       ...(this.unifiedView ? { unified: true } : {}),
     };
-    openMenu("space-menu", props, menuRows("space-menu", props), this.menuScope());
+    openMenu("space-menu", props, this.menuScope());
   }
 
   groupMenu(group) {
@@ -444,12 +444,12 @@ export default class ProjectSpaces extends View {
       sort: st.sort,
       ...(this.unifiedView ? { unified: true, members: group.rows.map(row => ({ id: row.w.id, machine: row.w.machine ?? null, autoKey: row.auto.key })) } : {}),
     };
-    openMenu("group-menu", props, menuRows("group-menu", props), this.menuScope());
+    openMenu("group-menu", props, this.menuScope());
   }
 
   viewMenu() {
     const props = { keys: (this.lastGroups ?? []).filter(g => g.header).map(g => g.key), ...(this.unifiedView ? { unified: true } : {}) };
-    openMenu("view-menu", props, menuRows("view-menu", props), this.menuScope());
+    openMenu("view-menu", props, this.menuScope());
   }
 
   // ---- drawing ----
@@ -637,7 +637,7 @@ export default class ProjectSpaces extends View {
 
   render(cx) {
     const mask = privacyGuard("Projects", this.p); if (mask) { this.unifiedView?.resetPreview?.(); return mask; }
-    if (this.role) return this.role.render(cx);
+    if (this.role) return glassDialog(this.p, this.role.render(cx));
     const filter = shared(FILTER_KEY);
     if (["all", "active", "attention"].includes(filter)) this.projectFilter = filter;
     const t = theme();

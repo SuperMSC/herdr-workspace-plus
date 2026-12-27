@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Gives the installed layout the glass look, or brings the tab bar of a glass layout up to date.
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { connectMenu, overflowMenu, styledMenu, pinBar, tabActions } from "./workspace-menus.mjs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -57,10 +59,57 @@ function replaceFile(path, before, text) {
   }
 }
 
-function createTabs(home, source, target, code) {
+// Protect local changes in private copies. The digest is over the exact text
+// we wrote, including the style imports, not the current Herdr release.
+const fingerprint = text => "// Agent Workspace menu " + createHash("sha256").update(text).digest("hex") + "\n";
+const managedFile = text => fingerprint(text) + text;
+function owned(path) {
+  if (!info(path)?.isFile()) return false;
+  const current = readFileSync(path, "utf8");
+  return current === managedFile(current.slice(current.indexOf("\n") + 1)) ? current : false;
+}
+
+const helperFile = "workspace-glass.js";
+const helper = managedFile(["files-plus/glass.js", "sessions-plus/tab-actions-model.js"]
+  .map(file => readFileSync(new URL("./mods/" + file, import.meta.url), "utf8")).join("\n"));
+
+function privateMenu(mods, name, notes) {
+  const source = join(mods, name), path = join(source, "main.js");
+  if (!info(source)?.isDirectory() || !info(path)?.isFile()) return false;
+  const styled = styledMenu(name, readFileSync(path, "utf8"));
+  const actions = styled && name === "menu" && tabActions(styled);
+  const code = actions || styled;
+  const target = join(mods, "agent-workspace-" + name), main = join(target, "main.js"), style = join(target, helperFile);
+  if (!code) { notes.push("Unrecognized Herdr " + name + ". Kept the existing menu."); return false; }
+  if (info(target)) {
+    if (!info(target).isDirectory() || !info(join(target, "mod.json"))?.isFile() || !owned(main) || !owned(style)) {
+      notes.push("Left the edited or incomplete menu at " + target + " unchanged.");
+      return false;
+    }
+    for (const [file, next] of [[style, helper], [main, managedFile(code)]]) {
+      const current = owned(file);
+      if (!current) throw new Error(file + " changed while refreshing menus.");
+      if (current !== next) replaceFile(file, current, next);
+    }
+  } else {
+    const stage = mkdtempSync(join(mods, ".agent-workspace-"));
+    try {
+      writeFileSync(join(stage, "main.js"), managedFile(code));
+      writeFileSync(join(stage, helperFile), helper);
+      const overlay = name === "menu" ? { width: 266, height: 260 } : { width: 270, height: 512 };
+      writeFileSync(join(stage, "mod.json"), JSON.stringify({ place: "none", title: "Agent Workspace " + name, overlay }) + "\n");
+      renameSync(stage, target);
+      notes.push("Made " + target + " from Herdr's " + name + ".");
+    } finally { rmSync(stage, { force: true, recursive: true }); }
+  }
+  return { actions: Boolean(actions) };
+}
+
+function createTabs(home, source, target, code, overflow) {
   const stage = mkdtempSync(join(dirname(target), ".agent-workspace-"));
   try {
     writeFileSync(join(stage, "main.js"), code);
+    if (overflow) writeFileSync(join(stage, helperFile), helper);
     for (const name of readdirSync(source)) if (name.endsWith(".js") && name !== "main.js") copyFileSync(join(source, name), join(stage, name));
     writeFileSync(join(stage, "mod.json"), JSON.stringify({ place: "none", title: "Agent Workspace tabs" }) + "\n");
     seedPanelChoices(home);
@@ -104,8 +153,28 @@ export function withGlass(home, layout, notes = []) {
     if (!(error instanceof UnsupportedTabs)) throw error;
     return keep("Herdr's tab bar changed in a way this pack cannot patch." + missing);
   }
+  // Only switch the layout or tab bar to a menu after its copy exists.
+  let canPin = false;
+  for (const name of ["menu", "new-menu"]) {
+    const installed = privateMenu(mods, name, notes);
+    if (!installed) continue;
+    if (installed.actions) canPin = true;
+    if (name === "menu" && (!glass.terminal_menu || glass.terminal_menu === "menu")) glass.terminal_menu = "agent-workspace-menu";
+    bar.code = connectMenu(bar.code, name);
+  }
+  const overflow = overflowMenu(bar.code);
+  if (overflow) {
+    const file = join(target, helperFile), before = info(file) ? owned(file) : null;
+    if (before === false) notes.push("Left the edited tab menu helper at " + file + " unchanged.");
+    else {
+      if (exists && before === null) writeFileSync(file, helper, { flag: "wx" });
+      else if (before && before !== helper) replaceFile(file, before, helper);
+      bar.code = canPin ? pinBar(overflow) ?? overflow : overflow;
+      if (canPin && !bar.code.includes("const pins = pinnedTabs(")) notes.push("This tab bar cannot show pins. Check your installed version.");
+    }
+  }
   if (!exists) {
-    createTabs(home, source, target, bar.code);
+    createTabs(home, source, target, bar.code, overflow);
     notes.push(`Made ${target} from this Herdr release's sheet-tabs.`);
   } else if (bar.code !== current) {
     replaceFile(path, current, bar.code);
@@ -138,7 +207,7 @@ export function configureToolbar(home, notes = []) {
   else notes.push("The installed mods are older than this look. Run node update.mjs first.");
   const statsChanged = next && removeStatsOptions(next);
   const changed = next !== null && JSON.stringify(next) !== JSON.stringify(layout);
-  if (changed && (!isGlass(layout) || statsChanged)) {
+  if (changed && (!isGlass(layout) || statsChanged || next.terminal_menu !== layout.terminal_menu)) {
     // A hidden folder: Herdr lists every layouts/*.json as a layout, but not files in dot folders.
     backup = join(layouts, ".agent-workspace-backups", `${basename(path, ".json")}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
     mkdirSync(dirname(backup), { recursive: true });

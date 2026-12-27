@@ -1,10 +1,11 @@
+import { openOverlay } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { fileIcon, closeButton } from "./icons.js";
 // Project search captures its folder when opened. Searching never writes; Replace (replace.js)
 // writes local files only after a preview and a confirmation.
 import { div, svg } from 'gpui-kit';
 import { v_flex, h_flex, Input, InputState } from 'gpui-base';
-import { exec, appHome, theme, spaces, panes, focused, shared, setShared, openOverlay, readTextFile } from 'herdr';
+import { exec, appHome, theme, spaces, panes, focused, shared, setShared, readTextFile } from 'herdr';
 import { LIBRARY_KEY, updateLibrary } from "./library-model.js";
 import { projectContext } from "./file-tabs.js";
 import Preview from './preview.js';

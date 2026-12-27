@@ -1,9 +1,10 @@
+import { openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { appHome, exec, theme, openOverlay, closeOverlay } from "herdr";
+import { appHome, exec, theme, closeOverlay } from "herdr";
 import { createActivityClient } from "./activity-client.js";
 import { activityTarget, activityReference } from "./activity-model.js";
 import { hn } from "./names.js";

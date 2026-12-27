@@ -3,7 +3,7 @@ import * as libraryModel from "../mods/files-plus/library-model.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { targetFor, localActions, menuItems, menuHeight, menuSize, menuScrolls, copyValue, creationFolder, applyPathChange, CHANGE_KEY, SHOW_HIDDEN_KEY, visibleEntry } from "../mods/files-plus/model.js";
+import { targetFor, localActions, menuItems, menuHeight, menuSize, copyValue, creationFolder, applyPathChange, CHANGE_KEY, SHOW_HIDDEN_KEY, visibleEntry } from "../mods/files-plus/model.js";
 import * as previewModel from "../mods/files-plus/preview-model.js";
 import { validateName } from "../mods/files-plus/filesystem.js";
 
@@ -58,7 +58,7 @@ function menuHarness(target) {
     exec: (...args) => executions.push(args), shared: () => state, setShared: (_key, value) => { state = value; changes.push(value); },
     createFilesystem: () => ({ reveal: async path => executions.push(["reveal", path]) }),
     createGitActions: () => ({ stage: async path => executions.push(["stage", path]), unstage: async path => executions.push(["unstage", path]) }),
-    settings: () => ({ zoom: 1 }), CHANGE_KEY, SHOW_HIDDEN_KEY, menuItems, menuHeight, menuScrolls, copyValue, localActions, parentPath: path => path.slice(0, path.lastIndexOf("/")) || "/" });
+    settings: () => ({ zoom: 1 }), CHANGE_KEY, SHOW_HIDDEN_KEY, menuItems, menuHeight, copyValue, localActions, parentPath: path => path.slice(0, path.lastIndexOf("/")) || "/" });
   const env = context(), menu = new Menu();
   menu.init({ target, overlay: "menu1" }, env.cx);
   return { ...env, menu, overlays, closed, changes, executions };

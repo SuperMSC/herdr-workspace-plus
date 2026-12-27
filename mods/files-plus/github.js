@@ -1,9 +1,10 @@
+import { openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
-import { shared, setShared, exec, appHome, theme, settings, readTextFile, openOverlay, closeOverlay, run, spaces, panes, focused } from "herdr";
+import { shared, setShared, exec, appHome, theme, settings, readTextFile, closeOverlay, run, spaces, panes, focused } from "herdr";
 import { createGithubClient } from "./github-client.js";
 import { GITHUB_LIMITS, GITHUB_CONFIRM_MS, githubContext, githubRepo, githubPr, githubCounts, githubUrl, githubLogTarget, githubSummary, githubSetupState, githubError, githubActionError, githubCommentBody, createConfirmGate } from "./github-model.js";
 import { hn } from "./names.js";

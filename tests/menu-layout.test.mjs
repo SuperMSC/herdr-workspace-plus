@@ -1,3 +1,4 @@
+import { styledMenu } from "../workspace-menus.mjs";
 import { uiFunction } from "./helpers/ui-function.mjs";
 import * as libraryModel from "../mods/files-plus/library-model.js";
 import assert from "node:assert/strict";
@@ -65,10 +66,10 @@ for (const kind of ["browser", "changes"]) {
     assert.equal(f.tree.attrs.h, f.maximum);
     const list = nodes(f.tree).find(node => node.attrs.id === "files-plus-menu-items");
     assert.equal(list.attrs.min_h, 0);
-    assert.equal(list.attrs.overflow_y_scrollbar, true);
+    assert.equal(list.attrs.overflow_y_scroll, true);
     assert.equal(list.childNodes.length, f.menu.items.length);
-    assert.equal(list.attrs.pr, 16, "a scrolling menu keeps its scrollbar gutter");
-    assert.equal(f.spec.width, model.menuWidth(f.spec.props.target, { preferences: true }) + 16);
+    assert.equal(list.attrs.overflow_y_scrollbar, undefined);
+    assert.equal(f.spec.width, model.menuWidth(f.spec.props.target, { preferences: true }));
   });
 }
 
@@ -85,7 +86,7 @@ for (const kind of ["browser", "changes"]) {
     assert(f.menu.items.some(item => item.label === "Add reference to pending prompts"));
     assert.equal(f.spec.width, model.menuWidth(f.spec.props.target, { preferences: f.spec.props.preferences }));
     assert(f.spec.width >= longest * 6.4 + 24, `${f.spec.width}px for ${longest} characters`);
-    assert.equal(nodes(f.tree).find(node => node.attrs.id === "files-plus-menu-items").attrs.pr, 0, "no scrollbar gutter when the menu fits");
+    assert.equal(nodes(f.tree).find(node => node.attrs.id === "files-plus-menu-items").attrs.pr, undefined, "no scrollbar gutter when the menu fits");
     assert(f.spec.width <= 320);
   });
 }
@@ -96,4 +97,68 @@ test("the file name heading never widens the popup and labels carry no trailing 
   assert.equal(model.menuWidth(long), model.menuWidth(short));
   assert.equal(model.menuHeight(long), model.menuHeight(short));
   assert(model.menuItems(short).every(item => !item.label.endsWith("…")));
+});
+
+test("glass file menu shows action icons, danger tint and keyboard selection in the scrolling list", t => {
+  const colors = { glass_side: "#2a313d80", glass_rim: "#ffffff47", background: "#1c2029", accent: "#90b1e0", ansi1: "#e78588" };
+  const previous = globalThis.window;
+  t.after(() => { globalThis.window = previous; });
+  globalThis.window = { viewport_size: () => ({ height: 360 }) };
+  const reveal = [], handle = { scroll_to_item: i => reveal.push(i) };
+  const Menu = view("menu", { ...model, shared: () => false, settings: () => ({ zoom: 2 }), theme: () => colors,
+    div: element, h_flex: element, v_flex: element, svg: name => element().file(name), ScrollHandle: { new: () => handle } });
+  const menu = new Menu(), cx = { focus_handle: () => ({ focus() {} }), stop_propagation() {}, notify() {} };
+  menu.init({ target: model.targetFor("/work", "a.js", false, null, "macos") }, cx);
+  const tree = menu.render(), all = nodes(tree), trash = all.find(item => item.attrs.id === "files-plus-trash");
+  assert.equal(tree.attrs.rounded, 14);
+  assert.equal(tree.attrs.p, 5);
+  assert.equal(all.some(n => n.attrs.border_1), false);
+  assert.equal(trash.attrs.text_color, colors.ansi1);
+  assert.equal(trash.childNodes[0].attrs.file, "mods/files-plus/trash.svg");
+  assert.equal(all.filter(n => n.attrs.file).length, menu.items.length);
+  assert.equal(all.find(n => n.attrs.id === "files-plus-menu-items").attrs.track_scroll, handle);
+  tree.attrs.on_key_down({ key: "up" }, cx);
+  assert.deepEqual(reveal, [menu.items.length - 1]);
+  assert.equal(nodes(menu.render()).find(n => n.attrs.id === "files-plus-refresh").attrs.bg, colors.accent + "2b");
+});
+
+test("the add menu aligns commands, the agent list and plain hints with and without a scrollbar", () => {
+  const source = `export default class NewMenu extends View {
+    init() { this.handle.focus(); }
+    row(id, icon, name, action, hint, enabled = true) {
+      const t = theme();
+      return h_flex().id(id).h(31).px(9).gap(10).rounded(7).items_center().flex_none()
+        .when(enabled, el => el.hover(s => s.bg(t.selected)))
+        .child(icon).child(div().flex_1().child(name)).child(div().text_size(11).text_color(t.dim).child(hint));
+    }
+    render(choices) {
+      const t = theme();
+      return v_flex().min_h(0).w_full().h(Math.min(491, 167 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 31)).bg(t.popover).p(5).text_size(12.8)
+        .child(this.row("terminal", svg().size(14), "Terminal", null, "⌘T"))
+        .child(div().px(9).pt(8).pb(4).child("Start an agent"))
+        .child(v_flex().overflow_y_scrollbar().children(choices.map(id => this.row(id, svg().size(14), id, null, "1")))
+          .when(!choices.length, el => el.child(div().px(9).py(6))))
+        .child(div().h(1).mx(4).my(5))
+        .child(this.row("space", div().w(14).child("+"), "Space", null, "⌘N"))
+        .child(this.row("worktree", svg().size(14), "New"))
+        .child(this.row("worktree-open", svg().size(14), "Open"));
+    }
+  }`;
+  const code = styledMenu("new-menu", source);
+  assert.ok(code);
+  const deps = { View: class {}, h_flex: element, v_flex: element, div: element, svg: element,
+    theme: () => ({ glass_side: "#12345680", glass_rim: "#ffffff23", background: "#1c2029" }) };
+  const Menu = uiFunction(...Object.keys(deps), code.replace(/^import .*;\n/gm, "").replace("export default class", "return class"))(...Object.values(deps));
+  for (const [count, gutter] of [[4, 0], [10, 0], [11, 16]]) {
+    const tree = new Menu().render(Array.from({ length: count }, (_, i) => "agent-" + i));
+    const [terminal, title, list, , space, create, open] = tree.childNodes;
+    assert.equal(list.attrs.pr ?? 0, gutter);
+    for (const row of [terminal, space, create, open]) assert.equal(row.attrs.mr ?? 0, gutter);
+    for (const row of [terminal, space, create, open, ...list.childNodes]) {
+      assert.equal(row.attrs.px + row.childNodes[0].attrs.size + row.attrs.gap, title.attrs.pl);
+      assert.equal(row.childNodes[2].attrs.flex_none, true);
+      assert.equal(row.childNodes[2].attrs.bg, undefined);
+    }
+    assert.equal(nodes(tree).some(n => n.attrs.border_1), false);
+  }
 });

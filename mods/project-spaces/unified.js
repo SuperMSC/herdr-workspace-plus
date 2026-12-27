@@ -1,7 +1,8 @@
+import { popoverSurface, openOverlay, menuRow } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Input, Popover, ScrollHandle } from "gpui-base";
-import { checking, window, nextCommand, terminalRows, exec, agents, terminals, spaces, panes, focused, theme, run, openOverlay, shared, setShared, setAgentOrder, layoutOptions } from "herdr";
+import { checking, window, nextCommand, terminalRows, exec, agents, terminals, spaces, panes, focused, theme, run, shared, setShared, setAgentOrder, layoutOptions } from "herdr";
 import { menuTooltipKey } from "./menu-tooltip.js";
 import { hn } from "./names.js";
 import { statusIcon, modelName, cacheNote, RECENT_LIMIT_KEY, recentLimit, screenSummary, FILTER_KEY, SIDEBAR_COLUMNS, spacePath, echoesName } from "./model.js";
@@ -521,7 +522,7 @@ export default class UnifiedSidebar {
     const changeFilter = (filter, cx) => { owner.projectFilter = filter; setShared(FILTER_KEY, filter); this.page = 0; this.cacheKey = null; cx.notify(); };
     const dropdown = (id, trigger, options, current, choose) => {
       const pick = (key, cx) => { this.toolbarMenu = null; choose(key, cx); };
-      const menu = v_flex().id(id + "-items").w(184).p(5).rounded(8).border_1().border_color(t.border).bg(t.popover || t.surface).text_size(TYPE.md).text_color(t.foreground)
+      const menu = popoverSurface(t, v_flex().id(id + "-items").w(184).p(5)).text_size(TYPE.md).text_color(t.foreground)
         .on_key_down((event, cx) => {
           const key = String(event.key || "").toLowerCase();
           if (["up", "arrowup", "down", "arrowdown"].includes(key)) this.toolbarIndex = ((this.toolbarIndex || 0) + (key === "up" || key === "arrowup" ? -1 : 1) + options.length) % options.length;
@@ -530,7 +531,8 @@ export default class UnifiedSidebar {
           else return;
           cx.stop_propagation(); cx.notify();
         })
-        .children(options.map(([key, title], index) => h_flex().id(id + "-" + key).h(31).px(8).gap(7).items_center().rounded(7).cursor_pointer().when(this.toolbarMenu === id && this.toolbarIndex === index, el => el.bg(t.selected)).hover(el => el.bg(t.hover))
+        .children(options.map(([key, title], index) => menuRow(t, h_flex().id(id + "-" + key).h(31).px(8).gap(7).items_center(),
+          this.toolbarMenu === id && this.toolbarIndex === index)
           .on_click((_event, cx) => { cx.stop_propagation(); pick(key, cx); })
           .child(div().size(13).flex_none().when(key === current, el => el.child(svg(chrome("check")).size(13).text_color(t.accent))))
           .child(div().flex_1().child(title))));

@@ -1,10 +1,11 @@
+import { openOverlay } from "./glass.js";
 // Compare picker: choose a base and a target, or a stash, then read the diff in the larger
 // Changes preview. Read only; choices are captured as commit IDs when Compare is pressed.
 import { TYPE } from "./type-scale.js";
 import { refreshButton } from "./refresh-button.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { exec, readTextFile, theme, settings, openOverlay, closeOverlay } from "herdr";
+import { exec, readTextFile, theme, settings, closeOverlay } from "herdr";
 import { createGitReader } from "./git-reader.js";
 import { compareChoices, defaultBase, validateCompare, compareLabel } from "./compare-model.js";
 import { hn } from "./names.js";

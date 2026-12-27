@@ -1,9 +1,10 @@
+import { openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Textarea, TextareaState } from "gpui-base";
-import { appHome, exec, theme, shared, setShared, readTextFile, openOverlay, closeOverlay } from "herdr";
+import { appHome, exec, theme, shared, setShared, readTextFile, closeOverlay } from "herdr";
 import { projectContext } from "./project-context.js";
 import { DELIVERABLE_DRAFTS, DELIVERABLE_CHANGED, deliverableScope, deliverableDrafts, deliverableDraftRevision, deliverableDraftContent, saveDeliverableDraft, removeDeliverableDraft, safeDeliverableUrl } from "./deliverables-model.js";
 import { createDeliverablesClient } from "./deliverables-client.js";

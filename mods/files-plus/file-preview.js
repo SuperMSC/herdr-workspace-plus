@@ -2,7 +2,7 @@
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, theme, shared, setShared, spaces, panes, run, openOverlay, settings, window } from "herdr";
+import { checking, theme, shared, setShared, spaces, panes, run, settings, window } from "herdr";
 import Preview from "./preview.js";
 import { fileIcon, iconButton } from "./icons.js";
 import { fileIconPath } from "./icon-model.js";
@@ -11,7 +11,7 @@ import { headerShown } from "./pane-header.js";
 import { DIRTY_KEY } from "./editor-model.js";
 import { LIBRARY_KEY, libraryFor, updateLibrary, validRelative } from "./library-model.js";
 import { CHANGE_KEY, applyPathChange, targetFor, menuSize } from "./model.js";
-import { cardFill } from "./glass.js";
+import { cardFill, openOverlay } from "./glass.js";
 
 // A clicked line is shown once, and not again when the tab comes back after a restart.
 const GOTO_TTL = 15000;

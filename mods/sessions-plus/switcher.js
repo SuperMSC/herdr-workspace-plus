@@ -1,3 +1,4 @@
+import { menuRow } from "./glass.js";
 // Hold Ctrl, tap Tab, let go. The footer owns the list and the steps (it hears the shortcut); this draws them.
 import { TYPE } from "./type-scale.js";
 import { div, image, svg } from "gpui-kit";
@@ -59,8 +60,7 @@ export default class Switcher {
       .children(rows.map(({ item, index, agent }) => {
         const program = agent.program, selected = index === state.index, color = t[agent.status] || t.dim;
         const name = hn.label(agent.title || agent.tab_name || program?.name || agent.address, program?.name);
-        return h_flex().id("switch-" + item.address).h(SWITCH_ROW).flex_none().px(10).gap(10).items_center().rounded(7).cursor_pointer()
-          .bg(selected ? t.selected : "#00000000").when(!selected, el => el.hover(s => s.bg(t.hover)))
+        return menuRow(t, h_flex().id("switch-" + item.address).h(SWITCH_ROW).flex_none().px(10).gap(10).items_center(), selected)
           .on_click(() => this.go(item))
           .child(div().size(16).flex_none().when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(16) : image(program.icon).size(16))))
           .child(div().flex_1().min_w(0).truncate().child(name))

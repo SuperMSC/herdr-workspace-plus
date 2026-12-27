@@ -1,10 +1,11 @@
+import { openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from './type-scale.js';
 import { div, image, svg } from 'gpui-kit';
 import { h_flex, v_flex, Input, InputState } from 'gpui-base';
 import { markedAgents, UNREAD_KEY } from "./workspace-model.js";
 import { hn } from "./names.js";
-import { agents, terminals, theme, run, closeOverlay, shared, openOverlay } from 'herdr';
+import { agents, terminals, theme, run, closeOverlay, shared } from 'herdr';
 const LABEL = { blocked: 'Needs you', done: 'Done', working: 'Working', idle: 'Idle' };
 const RANK = { blocked: 0, done: 1, working: 2, idle: 3 };
 

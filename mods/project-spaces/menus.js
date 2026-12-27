@@ -1,10 +1,11 @@
+import { menuSurface, menuRow, openOverlay } from "./glass.js";
 // Popup menus for Project Spaces: a space's menu, a project group's menu, and the view menu.
 // Each is the same mod opened as an overlay with props.role; changes go through shared state.
 
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
-import { run, closeOverlay, openOverlay, theme, shared, setShared, spaces } from "herdr";
+import { v_flex, h_flex, ScrollHandle } from "gpui-base";
+import { notify, run, closeOverlay, theme, shared, setShared, spaces, settings } from "herdr";
 import { RECENT_LIMIT_KEY, recentLimit, STATE_KEY, DENSITY_KEY, DENSITIES, ICONS_KEY, ICONS_REFRESH_KEY, projectDensity, MODES, SORTS, PALETTE, normalizeState, assignSpace, setGroupColor, stepGroup, ungroup, foldAll } from "./model.js";
 import { PICKER_WIDTH, PICKER_HEIGHT } from "./icon-picker.js";
 import { beginMenuTooltip, endMenuTooltip } from "./menu-tooltip.js";
@@ -45,11 +46,14 @@ function iconItem(key, name) {
 }
 
 /** Open a menu role at the pointer, sized to its rows. */
-export function openMenu(role, props, rows, tooltipScope = null) {
+export function openMenu(role, props, tooltipScope = null) {
   const tooltipToken = tooltipScope ? beginMenuTooltip(tooltipScope) : null;
   try {
-    const overlay = openOverlay({ mod: MOD, kind: "popup", width: 220, height: Math.min(role === "view-menu" && props.unified ? 520 : 460, 14 + rows * 31),
-      props: { role, ...props, ...(tooltipToken ? { tooltipScope, tooltipToken } : {}) } });
+    const viewport = globalThis.window?.viewport_size?.()?.height;
+    const limit = viewport ? viewport / (settings().zoom || 1) * 0.85 : Infinity;
+    const height = Math.min(limit, role === "view-menu" && props.unified ? 720 : 680, 10 + itemsHeight(menuItems(role, props)));
+    const overlay = openOverlay({ mod: MOD, kind: "popup", width: 236, height,
+      props: { role, ...props, menuHeight: height, ...(tooltipToken ? { tooltipScope, tooltipToken } : {}) } });
     if (typeof overlay !== "string" || !overlay) throw new Error("The workspace menu could not be opened.");
     return overlay;
   } catch (error) {
@@ -84,7 +88,13 @@ function spaceItems(p) {
   if (p.key !== p.auto.key || st.assign[s.id]) {
     items.push({ label: `Back to ${hn.name(p.auto.name)}`, icon: "folder", hint: "auto", act: () => save(assignSpace(state(), s.id, p.auto.key, p.auto.key)) });
   }
-  items.push({ separator: true }, { label: "Close space", icon: "x", danger: true, act: () => run("space.close", { id: s.id }) });
+  items.push({ separator: true }, { label: "Close space", icon: "x", danger: true, act: () => {
+    const pins = shared("agent-workspace.pinned-tabs.v1");
+    if (spaces().find(item => item.id === s.id)?.tabs?.some(tab => Array.isArray(pins) && pins.includes(tab.id))) {
+      notify({ title: "Unpin this space’s tabs before closing it.", level: "warning" }); return;
+    }
+    run("space.close", { id: s.id });
+  } });
   return items;
 }
 
@@ -147,17 +157,17 @@ function viewItems(p) {
   return items;
 }
 
-/** How many rows a menu needs, for its popup height. */
-export function menuRows(role, p) {
-  const list = role === "space-menu" ? spaceItems(p) : role === "group-menu" ? groupItems(p) : viewItems(p);
-  return list.reduce((n, it) => n + (it.separator ? 0.3 : it.section ? 0.8 : 1), 0);
+const itemsHeight = list => list.reduce((n, it) => n + (it.separator ? 9 : it.section ? 24 : 31), 0);
+
+function menuItems(role, p) {
+  return role === "space-menu" ? spaceItems(p) : role === "group-menu" ? groupItems(p) : viewItems(p);
 }
 
 export class Menu {
   init(p, cx) {
     this.p = p;
     try {
-      this.handle = cx.focus_handle();
+      this.scroll = ScrollHandle.new(); this.handle = cx.focus_handle();
       this.handle.focus();
       this.at = this.items().findIndex(it => it.act && !it.disabled);
     } catch (error) {
@@ -181,7 +191,7 @@ export class Menu {
   }
 
   items() {
-    return this.p.role === "space-menu" ? spaceItems(this.p) : this.p.role === "group-menu" ? groupItems(this.p) : viewItems(this.p);
+    return menuItems(this.p.role, this.p);
   }
 
   choose(i, cx, it = this.items()[i]) {
@@ -196,6 +206,7 @@ export class Menu {
     if (!usable.length) return;
     const now = usable.indexOf(this.at);
     this.at = usable[(now + by + usable.length) % usable.length];
+    if (itemsHeight(list) + 10 > this.p.menuHeight) this.scroll.scroll_to_item(this.at);
   }
 
   swatches(key, t) {
@@ -205,7 +216,7 @@ export class Menu {
       .when(!color, el => el.border_color(current === null ? t.foreground : t.border))
       .tooltip(color ? "Project color" : "Automatic color")
       .on_click((_e, cx) => { save(setGroupColor(state(), key, color)); cx.notify(); });
-    return h_flex().h(31).px(9).gap(8).items_center()
+    return h_flex().h(31).flex_none().px(8).gap(8).items_center()
       .children([...PALETTE.map((c, n) => dot(c, n)), dot(null, "auto")]);
   }
 
@@ -217,8 +228,7 @@ export class Menu {
   content() {
     const t = theme();
     const list = this.items();
-    // A popup is as tall as its content: no flex_1 or scroll wrapper, or it measures 0.
-    return v_flex().id("project-spaces-menu").track_focus(this.handle).w_full().min_h(0).p(5).bg(t.popover).text_size(TYPE.md)
+    const body = menuSurface(t, v_flex().id("project-spaces-menu").track_focus(this.handle).w_full().min_h(0).p(5)).text_size(TYPE.md)
       .on_key_down((e, cx) => {
         if (e.key === "down") this.step(list, 1);
         else if (e.key === "up") this.step(list, -1);
@@ -227,22 +237,24 @@ export class Menu {
         else return;
         cx.stop_propagation();
         cx.notify();
-      })
-      .children(list.map((it, i) => {
-        if (it.separator) return div().mx(7).my(4).h(1).flex_none().bg(t.border);
-        if (it.section) return div().h(24).flex_none().px(9).pt(6).text_size(TYPE.sm).text_color(t.dim).child(it.section);
-        if (it.swatches) return this.swatches(it.key, t);
-        const tint = it.disabled ? t.dim : it.danger ? t.ansi1 : t.foreground;
-        return h_flex().id(`pm-${i}`).h(31).flex_none().px(8).gap(9).rounded(7).items_center().text_color(tint)
-          .when(!it.disabled, el => el.cursor_pointer().hover(s => s.bg(t.hover)))
-          .when(i === this.at && !it.disabled, el => el.bg(t.selected))
-          .on_mouse_move((_e, cx) => { if (it.act && !it.disabled && this.at !== i) { this.at = i; cx.notify(); } })
-          .on_click((_e, cx) => this.choose(i, cx, it))
-          .child(it.checked !== undefined
-            ? div().size(14).flex_none().child(it.checked ? svg(icon("check")).size(14).text_color(t.accent) : div())
-            : svg(icon(it.icon ?? "terminal")).size(14).flex_none().text_color(it.danger ? t.ansi1 : t.muted))
-          .child(div().flex_1().min_w(0).truncate().child(it.label))
-          .when(Boolean(it.hint), el => el.child(div().flex_none().max_w(110).truncate().text_size(TYPE.sm).text_color(t.dim).child(it.hint)));
-      }));
+      });
+    const rows = list.map((it, i) => {
+      if (it.separator) return div().mx(7).my(4).h(1).flex_none().bg(t.border);
+      if (it.section) return div().h(24).flex_none().pl(31).pt(6).text_size(TYPE.sm).text_color(t.glass_side ? t.muted : t.dim).font_medium().child(it.section);
+      if (it.swatches) return this.swatches(it.key, t);
+      const tint = it.disabled ? t.dim : it.danger ? t.ansi1 : t.foreground;
+      return menuRow(t, h_flex().id(`pm-${i}`).h(31).flex_none().px(8).gap(9).items_center(), i === this.at, it.disabled, it.danger)
+        .text_color(tint)
+        .on_mouse_move((_e, cx) => { if (it.act && !it.disabled && this.at !== i) { this.at = i; cx.notify(); } })
+        .on_click((_e, cx) => this.choose(i, cx, it))
+        .child(it.checked !== undefined
+          ? div().size(14).flex_none().child(it.checked ? svg(icon("check")).size(14).text_color(t.accent) : div())
+          : svg(icon(it.icon ?? "terminal")).size(14).flex_none().text_color(it.danger ? t.ansi1 : t.glass_side && i === this.at ? t.accent : t.muted))
+        .child(div().flex_1().min_w(0).truncate().child(it.label))
+        .when(Boolean(it.hint), el => el.child(div().flex_none().max_w(110).truncate().text_size(TYPE.sm).text_color(t.dim).child(it.hint)));
+    });
+    if (itemsHeight(list) + 10 <= (this.p.menuHeight ?? Infinity)) return body.children(rows);
+    return body.h(this.p.menuHeight).child(v_flex().id("project-menu-items").flex_1().min_h(0)
+      .overflow_y_scroll().track_scroll(this.scroll).children(rows));
   }
 }

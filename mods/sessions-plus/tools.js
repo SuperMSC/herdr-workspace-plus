@@ -1,8 +1,9 @@
+import { openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, openOverlay, closeOverlay, settings, shared, setShared } from "herdr";
+import { theme, closeOverlay, settings, shared, setShared } from "herdr";
 import { privacyToggle } from "./privacy.js";
 import { namesHidden, namesToggle } from "./names.js";
 import { DOCK_BADGE_KEY, KEEP_AWAKE_KEY } from "./desk-model.js";
@@ -47,6 +48,7 @@ export default class WorkspaceTools {
     const t = theme();
     const rows = [
       ["launcher", "Quick launcher", "Find agents, projects and saved commands."],
+      ["space-finder", "Space finder", "Find tabs across spaces by name, branch or status."],
       ["docker", "Docker", "Local Compose projects, resources, mounts and logs."],
       ["git-overview", "Git overview", "Pending changes, unpushed commits, stash and conflicts across repositories."],
       ["usage-stats", "Usage stats", "Tokens and estimated cost for selected CLIs over the last 7 or 30 days. Enable in CLI statistics settings."],

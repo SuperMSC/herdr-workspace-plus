@@ -1,9 +1,10 @@
+import { openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
 import { div, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, v_virtual_list, VirtualListScrollHandle, Input, InputState } from "gpui-base";
-import { exec, appHome, theme, settings, openOverlay, closeOverlay } from "herdr";
+import { exec, appHome, theme, settings, closeOverlay } from "herdr";
 import { projectContext } from "./file-tabs.js";
 import { createGraphClient } from "./graph-reader.js";
 import { validateGraphData } from "./graph-model.js";

@@ -1,7 +1,8 @@
+import { popoverSurface, openOverlay, menuRow } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Popover } from "gpui-base";
-import { appHome, home, checking, exec, notify, shared, setShared, focused, spaces, agents, terminals, panes, machines, theme, run, window, keys, nextCommand, openOverlay, closeOverlay, layout } from "herdr";
+import { appHome, home, checking, exec, notify, shared, setShared, focused, spaces, agents, terminals, panes, machines, theme, run, window, keys, nextCommand, closeOverlay, layout } from "herdr";
 import { VisitHistory, UNREAD_KEY, reconcileUnread, markedAgents } from "./workspace-model.js";
 import { INBOX_SETTLED, settledAgent } from "./inbox-model.js";
 import { requestClose } from "./close-guard.js";
@@ -153,6 +154,11 @@ export default class Footer {
       while (!this.disposed) {
         const command = await nextCommand();
         if (this.disposed) return;
+        if (command === "space-finder") {
+          const count = spaces().reduce((sum, space) => sum + space.tabs.length, 0);
+          openOverlay({ mod: "sessions-plus", kind: "dialog", width: 800, height: Math.min(640, 184 + Math.max(4, count) * 44), props: { role: "space-finder" } });
+        }
+        if (command === "workbench") openOverlay({ mod: "files-plus", kind: "dialog", width: 850, height: 680, props: { role: "workbench" } });
         if (command === "launcher") this.launcher();
         if (command === "stats-settings") StatsSettings.open();
         if (command === "open-with") this.openWith();
@@ -307,7 +313,7 @@ export default class Footer {
       .child(arrow("Back", "‹", history.entries[history.index - 1]))
       .child(arrow("Forward", "›", history.entries[history.index + 1]));
     const count = this.recentOpen ? new Set(history.entries.map(entry => entry.pane)).size : 0;
-    const menu = v_flex().w(320).max_h(360).min_h(0).p(5).rounded(8).bg(t.popover).border_1().border_color(t.border)
+    const menu = popoverSurface(t, v_flex().w(320).max_h(360).min_h(0).p(5))
       .text_size(TYPE.md).text_color(t.foreground).overflow_y_scrollbar().when(12 + count * 31 > 360, el => el.pr(16));
     if (this.recentOpen) {
       const seen = new Set();
@@ -315,8 +321,8 @@ export default class Footer {
         const entry = history.entries[i];
         if (seen.has(entry.pane) || entry.pane === history.entries[history.index]?.pane) continue;
         seen.add(entry.pane);
-        menu.child(div().id("visit-entry-" + i).h(31).flex_none().px(8).flex().items_center().rounded(7).truncate()
-          .tooltip(title(entry)).cursor_pointer().hover(el => el.bg(t.hover))
+        menu.child(menuRow(t, div().id("visit-entry-" + i).h(31).flex_none().px(8).flex().items_center().truncate(), false)
+          .tooltip(title(entry))
           .on_click((_e, cx) => { this.navigate(entry); cx.notify(); }).child(title(entry)));
       }
       if (!seen.size) menu.child(div().p(8).text_color(t.dim).child("No other recent panes"));
@@ -361,16 +367,16 @@ export default class Footer {
       ? Popover.new("workspace-agents-popover").open(Boolean(this.agentsMenuOpen)).anchor("bottom_left")
           .on_open_change((open, cx) => { this.agentsMenuOpen = open; cx?.notify?.(); })
           .trigger(agentsTrigger)
-          .content(v_flex().id("workspace-agents-menu").w(196).p(5).rounded(8).border_1().border_color(t.border).bg(t.popover || t.surface).text_size(TYPE.md).text_color(t.foreground)
-            .child(h_flex().id("workspace-agents-menu-inbox").h(31).px(8).gap(8).items_center().rounded(7).cursor_pointer().hover(el => el.bg(t.hover))
+          .content(popoverSurface(t, v_flex().id("workspace-agents-menu").w(196).p(5)).text_size(TYPE.md).text_color(t.foreground)
+            .child(menuRow(t, h_flex().id("workspace-agents-menu-inbox").h(31).px(8).gap(8).items_center(), false)
               .on_click((_e, cx) => { this.agentsMenuOpen = false; cx?.notify?.(); this.showRecap(true); })
               .child(div().flex_1().child("Agent inbox"))
               .child(div().text_size(TYPE.xs).text_color(blocked ? t.blocked : t.dim).tooltip(settled ? `${settled} settled not counted` : "Waiting, errored and completed agents").child(String(blocked + done - settled))))
-            .child(h_flex().id("workspace-agents-menu-recap").h(31).px(8).gap(8).items_center().rounded(7).cursor_pointer().hover(el => el.bg(t.hover))
+            .child(menuRow(t, h_flex().id("workspace-agents-menu-recap").h(31).px(8).gap(8).items_center(), false)
               .on_click((_e, cx) => { this.agentsMenuOpen = false; cx?.notify?.(); this.showRecap(); })
               .child(div().flex_1().child("Recap"))
               .when(blocked > 0, el => el.child(div().text_size(TYPE.xs).text_color(t.blocked).child(`${blocked} needs you`))))
-            .child(h_flex().id("workspace-agents-menu-agents").h(31).px(8).gap(8).items_center().rounded(7).cursor_pointer().hover(el => el.bg(t.hover))
+            .child(menuRow(t, h_flex().id("workspace-agents-menu-agents").h(31).px(8).gap(8).items_center(), false)
               .on_click((_e, cx) => { this.agentsMenuOpen = false; cx?.notify?.(); this.showAgents(); })
               .child(div().flex_1().child("Agents"))
               .child(div().text_size(TYPE.xs).text_color(t.dim).child(String(list.length)))))

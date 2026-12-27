@@ -1,14 +1,24 @@
+import { menuSurface, menuRow, openOverlay } from "./glass.js";
 import { TYPE } from "./type-scale.js";
-import { div } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
-import { closeOverlay, openOverlay, theme, exec, shared, setShared, settings, appHome, readTextFile } from "herdr";
+import { div, svg } from "gpui-kit";
+import { v_flex, h_flex, ScrollHandle } from "gpui-base";
+import { closeOverlay, theme, exec, shared, setShared, settings, appHome, readTextFile } from "herdr";
 import { createFilesystem } from "./filesystem.js";
-import { CHANGE_KEY, SHOW_HIDDEN_KEY, menuItems, copyValue, localActions, parentPath, menuHeight, menuScrolls } from "./model.js";
+import { CHANGE_KEY, SHOW_HIDDEN_KEY, menuItems, copyValue, localActions, parentPath, menuHeight } from "./model.js";
 
 import { LIBRARY_KEY, remapLibrary } from "./library-model.js";
 import { applyPathChange } from "./model.js";
 import { OPEN_WITH_SIZE } from "./open-with-model.js";
 import { hn } from "./names.js";
+
+const icons = {
+  open: "files-plus/icons/menu/open", reveal: "workspace-chrome/folder", openWith: "workspace-chrome/monitor",
+  copyPath: "files-plus/icons/menu/copy", copyRelative: "files-plus/icons/menu/path", copyName: "files-plus/icons/menu/label",
+  queueReference: "files-plus/icons/menu/attach", fileHistory: "files-plus/icons/history",
+  stage: "workspace-chrome/plus", unstage: "workspace-chrome/minus", upload: "files-plus/icons/menu/upload",
+  download: "files-plus/icons/menu/download", createFile: "files-plus/file", createFolder: "workspace-chrome/folder-plus",
+  rename: "workspace-chrome/square-pen", trash: "files-plus/trash", refresh: "files-plus/refresh", toggleHidden: "files-plus/icons/menu/hidden",
+};
 
 export function changed(target, action, name) {
   if (["rename", "trash"].includes(action)) {
@@ -27,7 +37,7 @@ export default class Menu {
     this.at = 0;
     this.busy = false;
     this.error = "";
-    this.handle = cx.focus_handle();
+    this.scroll = ScrollHandle.new(); this.handle = cx.focus_handle();
     this.handle.focus();
   }
 
@@ -89,10 +99,10 @@ export default class Menu {
   render() {
     const t = theme();
     const available = globalThis.window.viewport_size().height / (settings().zoom || 1) * 0.85;
-    const height = menuHeight(this.target, this.options, available), gutter = menuScrolls(this.target, this.options, available) ? 16 : 0;
+    const height = menuHeight(this.target, this.options, available);
     const title = (this.target?.isRoot ? hn.name(this.target.name) : hn.path(this.target?.name, { inside: true })) ?? "Files";
     const hint = localActions(this.target) || this.target?.on ? "↑ ↓ select · Enter run · Esc close" : "File actions require local macOS";
-    return v_flex().id("files-plus-menu").w_full().h(height).min_h(0).p(5).bg(t.popover).text_size(TYPE.md).text_color(t.foreground)
+    return menuSurface(t, v_flex().id("files-plus-menu").w_full().h(height).min_h(0).p(5)).text_size(TYPE.md).text_color(t.foreground)
       .track_focus(this.handle)
       .on_key_down((event, cx) => {
         if (this.busy || !this.items.length) return;
@@ -101,18 +111,20 @@ export default class Menu {
         else if (event.key === "enter") this.choose(this.at, cx);
         else if (event.key === "escape") closeOverlay(this.p.overlay);
         else return;
+        if (event.key === "down" || event.key === "up") this.scroll.scroll_to_item(this.at);
         cx.stop_propagation(); cx.notify();
       })
-      .child(div().id("files-plus-menu-title").h(24).flex_none().px(8).pt(4).truncate().text_size(TYPE.sm).text_color(t.dim).tooltip(title).child(title))
-      .child(v_flex().id("files-plus-menu-items").flex_1().min_h(0).overflow_y_scrollbar().pr(gutter).children(this.items.map((item, i) => v_flex().flex_none()
+      .child(div().id("files-plus-menu-title").h(24).flex_none().px(8).pt(4).truncate().text_size(TYPE.sm).text_color(t.glass_side ? t.muted : t.dim).font_medium().tooltip(title).child(title))
+      .child(v_flex().id("files-plus-menu-items").flex_1().min_h(0).overflow_y_scroll().track_scroll(this.scroll).children(this.items.map((item, i) => v_flex().flex_none()
         .when(item.separator, el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
-        .child(h_flex().id(`files-plus-${item.id}`).h(31).px(8).rounded(7).items_center().cursor_pointer().hover(el => el.bg(t.hover))
+        .child(menuRow(t, h_flex().id(`files-plus-${item.id}`).h(31).px(8).items_center(), i === this.at, false, item.danger)
           .text_color(item.danger ? t.ansi1 : t.foreground)
-          .when(i === this.at, el => el.bg(t.selected))
+          .when(Boolean(t.glass_side), el => el.gap(9).child(svg("mods/" + icons[item.id] + ".svg").size(14).flex_none()
+            .text_color(item.danger ? t.ansi1 : i === this.at ? t.accent : t.muted)))
           .on_mouse_move((_event, cx) => { if (!this.busy && this.at !== i) { this.at = i; cx.notify(); } })
-          .on_click((_event, cx) => this.choose(i, cx)).child(div().flex_1().child(item.label))
+          .on_click((_event, cx) => this.choose(i, cx)).child(div().flex_1().min_w(0).truncate().child(item.label))
           .when(item.checked === true, el => el.child(div().flex_none().child("✓")))))))
-      .child(div().h(22).flex_none().overflow_y_scrollbar().px(8).pt(3).text_size(TYPE.xs)
-        .text_color(this.error ? t.ansi1 : t.dim).pr(gutter).child(this.error || (this.busy ? "Working…" : hint)));
+      .child(div().h(22).flex_none().overflow_y_scroll().px(8).pt(3).text_size(TYPE.xs)
+          .text_color(this.error ? t.ansi1 : t.dim).child(this.error || (this.busy ? "Working…" : hint)));
   }
 }

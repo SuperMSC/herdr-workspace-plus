@@ -1,8 +1,9 @@
+import { openOverlay, menuRow } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
-import { theme, spaces, agents, terminals, focused, shared, run, knownAgents, openOverlay, closeOverlay, keys } from "herdr";
+import { theme, spaces, agents, terminals, focused, shared, run, knownAgents, closeOverlay, keys } from "herdr";
 import { markedAgents, UNREAD_KEY } from "./workspace-model.js";
 import { COMMANDS_KEY } from "./commands-model.js";
 import { PRESETS_KEY } from "./presets-model.js";
@@ -94,6 +95,7 @@ export default class Launcher {
     if (row.kind === "space") { this.dismiss(false); run("space.select", { id: row.space }); return; }
     if (row.kind === "command") { this.open("commands", { context: row.context, commandId: row.commandId }); return; }
     if (row.kind === "preset") { this.open("presets", { presetId: row.presetId }); return; }
+    if (row.action === "workbench" || row.action === "space-finder") { this.dismiss(); run("sessions-plus." + row.action); return; }
     if (row.action === "new-agent") { this.reset("spaces", cx); return; }
     if (row.action === "inbox") { this.open("recap", { inbox: true }); return; }
     if (row.action === "zen") { this.dismiss(); run("layout.toggle", { id: ZEN_FOOTER }); return; }
@@ -109,13 +111,14 @@ export default class Launcher {
         if (["up", "down"].includes(e.key)) { cx.stop_propagation(); this.index = Math.max(0, Math.min(rows.length - 1, this.index + (e.key === "down" ? 1 : -1))); this.scroll.scroll_to_item(this.index); cx.notify(); }
       })
       .child(div().font_semibold().text_size(TYPE.lg).child(this.stage === "main" ? "Quick launcher" : this.stage === "spaces" ? "Choose a space" : `Start an agent · ${hn.name(this.spaceName)}`))
-      .child(Input.new(this.input).w_full())
+      .child(Input.new(this.input).w_full().when(Boolean(t.glass_side), el => el.h(36).rounded(8).px(10).bg(t.hover)))
       .when(Boolean(this.error), el => el.child(div().text_color(t.blocked).child(this.error)))
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("launcher-results").flex_1().min_h(0).gap(3).track_scroll(this.scroll)
-        .children(rows.map((real, i, _rows, row = shownLauncherRow(real, spaceList)) => v_flex().id(`launcher-row-${row.id}`).min_h(54).flex_none().p(8).gap(3).rounded(6).bg(i === this.index ? t.selected : t.surface).cursor_pointer().hover(el => el.bg(t.hover))
+        .children(rows.map((real, i, _rows, row = shownLauncherRow(real, spaceList)) => menuRow(t,
+          v_flex().id(`launcher-row-${row.id}`).min_h(54).flex_none().p(8).gap(3), i === this.index)
           .when(Boolean(row.group && row.group !== rows[i - 1]?.group), el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child(row.group)))
           .on_click((_e, cx) => this.activate(real, cx)).child(h_flex().gap(8).child(div().flex_1().truncate().child(row.title))
-            .child(div().text_size(TYPE.xs).text_color(t.dim).child(row.kind === "interrupted" ? this.resuming ? "Resuming…" : "Resume" : row.kind)))
+            .child(div().text_size(TYPE.xs).text_color(t.dim).when(Boolean(t.glass_side), el => el.text_color(i === this.index ? t.accent : t.muted)).child(row.kind === "interrupted" ? this.resuming ? "Resuming…" : "Resume" : row.kind)))
           .child(div().truncate().text_size(TYPE.sm).text_color(t.muted).tooltip(row.detail).child(row.detail))))
         .when(!rows.length, el => el.child(div().p(12).text_color(t.dim).child(this.loading ? "Finding installed agents…" : "No matches")))))
       .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child("↑ ↓ Select · Enter Open · Esc Back / Close · Saved commands open for review before Run"));

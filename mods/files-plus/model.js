@@ -88,20 +88,15 @@ export function creationFolder(target) {
 // the key hint 10.5px text (≈ 5.4px).
 const LABEL_CHAR = 6.4, HINT_CHAR = 5.4, HINT = 34;
 /** Popup width that fits the longest label and the key hint, at most 320px. The file name heading never widens it.
- *  The 16px scrollbar gutter is added only when the menu is taller than `maximumHeight` and scrolls. */
-export function menuWidth(target, options, maximumHeight = Infinity) {
+ *  Scrolling uses the same inset as a short menu. */
+export function menuWidth(target, options) {
   const longest = Math.max(0, ...menuItems(target, options).map(item => [...String(item.label ?? "")].length));
-  const gutter = menuScrolls(target, options, maximumHeight) ? 16 : 0;
-  // Popup padding 10 + row padding 16; the hint has popup 10 + its own 16.
-  return Math.min(320, Math.max(Math.ceil(longest * LABEL_CHAR) + 26, Math.ceil(HINT * HINT_CHAR) + 26) + gutter);
-}
-/** Whether the menu's natural height exceeds `maximumHeight`, so its list scrolls. */
-export function menuScrolls(target, options, maximumHeight = Infinity) {
-  return menuHeight(target, options) > maximumHeight;
+  // Popup and row padding (26), glass icon and gap (23), text rounding (2).
+  return Math.min(320, Math.max(Math.ceil(longest * LABEL_CHAR) + 51, Math.ceil(HINT * HINT_CHAR) + 26));
 }
 /** Popup width and height for `openOverlay`. */
 export function menuSize(target, options, maximumHeight = Infinity) {
-  return { width: menuWidth(target, options, maximumHeight), height: menuHeight(target, options, maximumHeight) };
+  return { width: menuWidth(target, options), height: menuHeight(target, options, maximumHeight) };
 }
 export function menuHeight(target, options, maximum = Infinity) {
   const items = menuItems(target, options);

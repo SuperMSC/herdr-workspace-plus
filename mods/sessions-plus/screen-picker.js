@@ -1,9 +1,10 @@
+import { openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Editor, EditorState } from "gpui-base";
-import { appHome, exec, terminals, theme, readTextFile, openOverlay, closeOverlay } from "herdr";
+import { appHome, exec, terminals, theme, readTextFile, closeOverlay } from "herdr";
 import { SCREEN_LIMITS, capturedScreenTarget, sameScreenTerminal, screenPath, screenReference } from "./screen-picker-model.js";
 import { createScreenPickerClient } from "./screen-picker-client.js";
 import { hn } from "./names.js";

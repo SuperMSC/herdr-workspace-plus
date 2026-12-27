@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -20,6 +20,12 @@ function bindLayoutKey(source, layoutName, shortcut, action, matches = binding =
 export function launcherKeys(source, layoutName) {
   const shortcut = process.platform === "darwin" ? "cmd-alt-p" : "ctrl-shift-space";
   return bindLayoutKey(source, layoutName, shortcut, "sessions-plus.launcher");
+}
+
+export function finderKeys(source, layoutName, layout, platform = process.platform) {
+  const shortcut = platform === "darwin" ? "cmd-alt-t" : "ctrl-alt-t";
+  if (!zenFooter(layout)) return { keys: source, changed: false, shortcut, unavailable: true };
+  return bindLayoutKey(source, layoutName, shortcut, "sessions-plus.space-finder");
 }
 
 export function zenKeys(source, layoutName, layout, platform = process.platform) {
@@ -103,7 +109,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try { layout = JSON.parse(readFileSync(join(layouts, `${name}.json`), "utf8")); }
   catch (error) { if (error.code !== "ENOENT") throw error; }
   const before = readFileSync(path, "utf8"), launcher = launcherKeys(JSON.parse(before), name);
-  const zen = zenKeys(launcher.keys, name, layout);
+  const finder = existsSync(join(home, "mods/sessions-plus/space-finder.js")) ? finderKeys(launcher.keys, name, layout) : { keys: launcher.keys };
+  if (finder.conflict) console.log("Preserved existing shortcut " + finder.shortcut);
+  if (finder.changed) console.log("Space finder shortcut " + finder.shortcut);
+  const zen = zenKeys(finder.keys, name, layout);
   const attention = attentionKeys(zen.keys, name, layout);
   if (attention.conflict) console.log("Preserved existing shortcut " + attention.shortcut);
   const openWith = openWithKeys(attention.keys, name, layout);
@@ -112,7 +121,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const guard = workspaceKeys(switcher.keys, name, layout);
   if (guard.added.length) console.log("Close protection enabled for " + guard.added.join(", "));
   if (guard.skipped.length) console.log("Preserved custom bindings for " + guard.skipped.join(", "));
-  if (launcher.changed || zen.changed || attention.changed || openWith.changed || hideNames.changed || switcher.changed || guard.added.length) {
+  if (launcher.changed || finder.changed || zen.changed || attention.changed || openWith.changed || hideNames.changed || switcher.changed || guard.added.length) {
     if (readFileSync(path, "utf8") !== before) throw new Error("Keys changed; retry without overwriting them.");
     writeFileSync(path, JSON.stringify(guard.keys, null, 2) + "\n");
   }

@@ -3,7 +3,7 @@ import { privacyGuard } from "./privacy.js";
 import { hn } from "./names.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
-import { closeOverlay, appHome, checking, exec, hc, spaces, panes, terminals, agents, machines, focused, theme, run, props, window, settings, shared, setShared, openOverlay, layout } from "herdr";
+import { closeOverlay, appHome, checking, exec, hc, spaces, panes, terminals, agents, machines, focused, theme, run, props, window, settings, shared, setShared, layout } from "herdr";
 import { NAMES, PENDING, OPERATIONS, CHANGE_KEY, OPERATION_TTL, LIVE_KEY, FORK_REQUEST, TERMINAL_SESSIONS_KEY, interruptedSessions, canFork, operationPending, PROVIDERS, ORIGINS, historyGroup, historyTime, sessionRows, filterRows, launchCommand, resumeArgv, liveIdentity, sessionKey, actionsHeight } from "./model.js";
 import { RECENT_KEY, recentEntries, currentInterruption, interruptionTitle, localLayoutReady, sameSession, hereTarget, resumeFlags, shellLine, promptState } from "./live-model.js";
 import Rename from "./rename.js";
@@ -26,6 +26,7 @@ import Deliverables from "./deliverables.js";
 import ScreenPicker from "./screen-picker.js";
 import LiveAgents from "./live-agents.js";
 import Recap from "./recap.js";
+import SpaceFinder from "./space-finder.js";
 import Launcher from "./launcher.js";
 import Switcher from "./switcher.js";
 import Docker from "./docker.js";
@@ -39,7 +40,7 @@ import { createTrashClient } from "./trash-client.js";
 import { providerIcon } from "./icons.js";
 import { projectContext } from "./project-context.js";
 import { reconcileZen, zenFooter } from "./zen-model.js";
-import { cardFill, rim } from "./glass.js";
+import { cardFill, rim, glassDialog, popoverSurface, openOverlay, menuRow } from "./glass.js";
 
 function location() {
   const context = projectContext();
@@ -54,7 +55,7 @@ export default class SessionsPlus extends View {
       if (!checking()) cx.timer.after(0, cx => this.reopen(cx));
       return;
     }
-    const Role = this.p.role === "docker" ? Docker : this.p.role === "agent-menu" ? AgentMenu : this.p.role === "close-guard" ? CloseGuard : this.p.role === "sidebar-footer" ? SidebarFooter : this.p.role === "live-agents" ? LiveAgents : this.p.role === "recap" ? Recap : this.p.role === "launcher" ? Launcher : this.p.role === "switcher" ? Switcher : this.p.role === "git-overview" ? GitOverview : this.p.role === "stats-settings" ? StatsSettings : this.p.role === "usage-stats" ? UsageStats : this.p.role === "timeline" ? Timeline : this.p.role === "gallery" ? SessionGallery : this.p.role === "deliverables" ? Deliverables : this.p.role === "screen-picker" ? ScreenPicker : this.p.role === "tools" ? WorkspaceTools : this.p.role === "presets" ? WorkspacePresets : this.p.role === "notes" ? Notes : this.p.role === "commands" ? Commands : this.p.role === "prompt-queue" ? PromptQueue : this.p.role === "preview" ? Preview : this.p.role === "rename" ? Rename : this.p.role === "actions" ? Actions : this.p.role === "trash-dialog" ? TrashDialog : this.p.role === "toolbar" ? Toolbar : this.p.role === "statusbar" ? StatusBar : this.p.role === "footer" ? Footer : null;
+    const Role = this.p.role === "docker" ? Docker : this.p.role === "agent-menu" ? AgentMenu : this.p.role === "close-guard" ? CloseGuard : this.p.role === "sidebar-footer" ? SidebarFooter : this.p.role === "live-agents" ? LiveAgents : this.p.role === "recap" ? Recap : this.p.role === "space-finder" ? SpaceFinder : this.p.role === "launcher" ? Launcher : this.p.role === "switcher" ? Switcher : this.p.role === "git-overview" ? GitOverview : this.p.role === "stats-settings" ? StatsSettings : this.p.role === "usage-stats" ? UsageStats : this.p.role === "timeline" ? Timeline : this.p.role === "gallery" ? SessionGallery : this.p.role === "deliverables" ? Deliverables : this.p.role === "screen-picker" ? ScreenPicker : this.p.role === "tools" ? WorkspaceTools : this.p.role === "presets" ? WorkspacePresets : this.p.role === "notes" ? Notes : this.p.role === "commands" ? Commands : this.p.role === "prompt-queue" ? PromptQueue : this.p.role === "preview" ? Preview : this.p.role === "rename" ? Rename : this.p.role === "actions" ? Actions : this.p.role === "trash-dialog" ? TrashDialog : this.p.role === "toolbar" ? Toolbar : this.p.role === "statusbar" ? StatusBar : this.p.role === "footer" ? Footer : null;
     if (Role) {
       this.role = new Role();
       if (this.p.role === "launcher") {
@@ -397,10 +398,10 @@ export default class SessionsPlus extends View {
   render(cx) {
     this.scheduleZen(cx);
     const mask = privacyGuard("Sessions", this.p); if (mask) { this.transcriptRequest = null; return mask; }
-    if (this.p?.role === "reopen") return v_flex().size_full().p(16).gap(8).bg(theme().popover).text_color(theme().foreground).text_size(TYPE.md)
+    if (this.p?.role === "reopen") return glassDialog(this.p, v_flex().size_full().p(16).gap(8).bg(theme().popover).text_color(theme().foreground).text_size(TYPE.md)
       .child(this.error || "Checking session…")
-      .child(div().id("reopen-close").cursor_pointer().text_color(theme().accent).child("Close").on_click(() => closeOverlay(this.p.overlay)));
-    if (this.role) return this.role.render(cx);
+      .child(div().id("reopen-close").cursor_pointer().text_color(theme().accent).child("Close").on_click(() => closeOverlay(this.p.overlay))));
+    if (this.role) return glassDialog(this.p, this.role.render(cx));
     this.consumeChange(cx);
     this.consumeFork(cx);
     if (this.p.role === "sessions") return this.renderSessions(cx);
@@ -434,7 +435,7 @@ export default class SessionsPlus extends View {
       .when(Boolean(current.provider), el => el.child(providerIcon(current.provider, 15)))
       .tooltip(current.label).accessibility_label(current.label)
       .child(div().flex_1().min_w(0).truncate().child(current.label)).child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child("▾"));
-    const content = v_flex().id(`${id}-menu`).w(190).p(5).rounded(8).border_1().border_color(t.border).bg(t.popover || t.surface)
+    const content = popoverSurface(t, v_flex().id(`${id}-menu`).w(190).p(5))
       .text_size(TYPE.md).text_color(t.foreground)
       .on_key_down((event, cx) => {
         const key = String(event.key ?? "").toLowerCase();
@@ -444,8 +445,8 @@ export default class SessionsPlus extends View {
           cx.notify();
         } else if (key === "enter") select(options[this.filterIndex] ?? current, cx);
       })
-      .children(options.map((option, index) => h_flex().id(`${id}-option-${option.value}`).h(31).px(8).gap(7).items_center().rounded(7)
-        .when(open && this.filterIndex === index, el => el.bg(t.selected)).cursor_pointer().hover(el => el.bg(t.hover))
+      .children(options.map((option, index) => menuRow(t, h_flex().id(`${id}-option-${option.value}`).h(31).px(8).gap(7).items_center(),
+        open && this.filterIndex === index)
         .on_click((_event, cx) => select(option, cx))
         .child(div().w(14).text_color(t.accent).child(option.value === value ? "✓" : ""))
         .when(Boolean(option.provider), el => el.child(providerIcon(option.provider, 16)))
@@ -489,7 +490,7 @@ export default class SessionsPlus extends View {
     const rowHeight = 31, padding = 5, border = 1;
     const viewport = globalThis.window?.viewport_size?.()?.height ?? Infinity, zoom = Number(settings().zoom) || 1;
     const natural = 2 * (padding + border) + items.length * rowHeight, menuHeight = Math.min(340, viewport / zoom * 0.85, natural);
-    return v_flex().id("sessions-tools-menu").w(220).h(menuHeight).min_h(0).overflow_y_scrollbar().p(padding).rounded(8).border_1().border_color(t.border).bg(t.popover || t.surface).text_color(t.foreground).text_size(TYPE.md).when(natural > menuHeight, el => el.pr(16))
+    return popoverSurface(t, v_flex().id("sessions-tools-menu").w(220).h(menuHeight).min_h(0).overflow_y_scrollbar().p(padding)).text_color(t.foreground).text_size(TYPE.md).when(natural > menuHeight, el => el.pr(16))
       .on_key_down((event, cx) => {
         const key = String(event.key || "").toLowerCase();
         if (["down", "arrowdown", "up", "arrowup"].includes(key)) {
@@ -498,9 +499,9 @@ export default class SessionsPlus extends View {
         else return;
         cx.stop_propagation(); cx.notify();
       })
-      .children(items.map((item, index) => h_flex().id(item.id).h(rowHeight).flex_none().px(8).gap(8).items_center().rounded(7).cursor_pointer()
-        .when(this.panelMenu === "sessions-more-actions" && this.toolIndex === index, el => el.bg(t.selected))
-        .hover(el => el.bg(t.hover)).tooltip(item.title).accessibility_label(item.title)
+      .children(items.map((item, index) => menuRow(t, h_flex().id(item.id).h(rowHeight).flex_none().px(8).gap(8).items_center(),
+        this.panelMenu === "sessions-more-actions" && this.toolIndex === index)
+        .tooltip(item.title).accessibility_label(item.title)
         .on_click((_event, cx) => { cx.stop_propagation(); choose(item, cx); })
         .child(svg("mods/sessions-plus/" + item.icon + ".svg").size(14).flex_none()).child(item.title)));
   }
@@ -537,7 +538,7 @@ export default class SessionsPlus extends View {
     const rows = matching ? inScope.flatMap(row => matching.has(row) ? [row] : transcript.hits.has(row.key) ? [{ ...row, inTranscript: true }] : []) : textMatches;
     const smallButton = (id, label, callback) => div().id(id).px(6).py(3).rounded(4).cursor_pointer().text_color(t.muted).hover(el => el.bg(t.hover)).on_click(callback).child(label);
     const folder = hn.name(context.cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop()) || context.cwd || "No folder", contextPath = hn.path(context.cwd);
-    const filters = v_flex().id("sessions-filter-content").w(220).p(8).gap(6).rounded(6).border_1().border_color(t.border).bg(t.popover || t.surface).text_color(t.foreground).text_size(TYPE.md)
+    const filters = popoverSurface(t, v_flex().id("sessions-filter-content").w(220).p(8).gap(6), 6).text_color(t.foreground).text_size(TYPE.md)
       .child(div().px(1).text_size(TYPE.sm).text_color(t.muted).child("Agent"))
       .child(this.filterDropdown("sessions-provider", this.provider, [
         { value: "all", label: "All agents" }, ...Object.entries(PROVIDERS).map(([value, label]) => ({ value, label, provider: value })),

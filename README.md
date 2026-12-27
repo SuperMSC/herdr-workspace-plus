@@ -6,11 +6,19 @@ Native Herdr mods for files, Git changes, saved agent sessions, project navigati
 
 ![Agent Workspace with a Markdown preview and the Changes panel, using sample data](preview.png)
 
-## Unreleased
+## 0.28.0
 
+To update an existing installation, run `node update.mjs`, `node configure-toolbar.mjs` and `node configure-launcher.mjs` in order. The second command removes the old statistics group from Look and backs up a changed layout in `layouts/.agent-workspace-backups/`.
+
+- Right-click a tab to **Pin tab** or **Unpin tab**. Pins stay first in their space. Unpin before closing the tab, its last pane or its space from Workspace controls. **Copy reference** copies the clicked terminal’s hc address, space, tab, program and folder. On a tab it includes all live terminals in that tab. It copies actual names and paths, even with Hide names on.
+- **Space finder** opens with **Cmd+Option+T** on macOS (**Ctrl+Alt+T** elsewhere, when free), **Find tab…** on a tab or the command palette. It starts on Needs you if any tab is blocked. Press **/** for fuzzy search, **Esc** to leave the field, **A/B/W/D/I** for All, Needs you, Working, Done or Idle, and **↑/↓** then **Enter** to jump.
+- Open **Changes → ⋯ → Git Workbench** or use the command palette. Start with the workspace folders, then choose up to eight repositories on that machine per space. **Browse…** is local only. Expand each branch’s staged and unstaged trees, click a file for its diff or right-click it for file actions. The minus removes a listing. Removing the last saved entry restores the workspace defaults.
+- **Changes** starts with folders collapsed in both Staged and Unstaged. Refreshing keeps your choices for existing folders. The header button expands or collapses all folders.
+- Workspace menus and dialogs now use a single rounded surface with a soft shadow. Shortcuts line up as plain text on the right.
+- Project and directory context menus can now use up to 680 logical pixels and the unified display menu up to 720, within 85% of the viewport. Long menus hide the scrollbar and scroll with the wheel or arrow keys.
+- On compatible Herdr versions, the tab, **+**, hidden tabs and default terminal menus use private copies. Herdr's bundled files and custom terminal menu choices stay intact. Herdr still draws the terminal menu's outer edge and its own system dialogs.
 - Terminal pane headers now use a 14 pt program icon in a 20 pt rounded tile.
-- Click the sliders beside the Settings gear for [CLI statistics](#footer-quota-and-resources). Choose Claude Code, Codex and Antigravity by icon. Both statistics switches and all three CLIs default to off.
-- To update an existing installation, run `node update.mjs` followed by `node configure-toolbar.mjs`. The second command removes the old statistics group from Look and backs up a changed layout in `layouts/.agent-workspace-backups/`.
+- Click the sliders beside the Settings gear for [CLI statistics](#footer-quota-and-resources). Both statistics switches and all three CLIs default to off. Each layout has its own refresh interval, from 1 to 1,440 minutes. The default is 15 minutes.
 
 ## 0.27.0
 

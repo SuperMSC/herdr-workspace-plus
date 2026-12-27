@@ -1,8 +1,9 @@
+import { openOverlay } from "./glass.js";
 // Compose existing bounded browsers; every row keeps its original machine/root identity.
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { shared, setShared, theme, openOverlay, settings } from "herdr";
+import { shared, setShared, theme, settings } from "herdr";
 import Browser from "./browser.js";
 import { projectContext } from "./file-tabs.js";
 import { WORKSPACES_KEY, WORKSPACE_FOLDS_KEY, workspaceKey, workspaceRecord, workspaceRoots, rootKey } from "./workspace-model.js";

@@ -24,8 +24,8 @@ function fixture() {
   const shared = key => storage.get(key), setShared = (key, value) => { storage.set(key, value); writes.push([key, value]); };
   const helper = uiFunction("shared", "setShared", source("menu-tooltip").replaceAll("export ", "") + "\nreturn { MENU_TOOLTIP_KEY, menuTooltipState, beginMenuTooltip, endMenuTooltip, menuTooltipKey };")(shared, setShared);
   let openFailure = false;
-  const deps = { ...model, ...pins, ...helper, View: class {}, div: element, svg: element, image: element, h_flex: element, v_flex: element, shared, setShared, run: (...args) => calls.push(args), theme: () => ({ dim: "dim", muted: "muted", border: "border", hover: "hover", selected: "selected", foreground: "foreground", background: "background" }), spaces: () => [w], closeOverlay(id) { closed.push(id); liveMenus.get(id)?.close(cx); liveMenus.delete(id); }, openOverlay(spec) { if (openFailure instanceof Error) throw openFailure; if (openFailure) return null; const id = `popup-${overlays.length}`; overlays.push({ ...spec, id }); return id; } };
-  const menuModule = uiFunction(...Object.keys(deps), source("menus").replaceAll("export ", "") + "\nreturn { Menu, openMenu, menuRows };")(...Object.values(deps));
+  const deps = { ...model, ...pins, ...helper, settings: () => ({ zoom: 2 }), View: class {}, div: element, svg: element, image: element, h_flex: element, v_flex: element, shared, setShared, run: (...args) => calls.push(args), theme: () => ({ dim: "dim", muted: "muted", border: "border", hover: "hover", selected: "selected", foreground: "foreground", background: "background" }), spaces: () => [w], closeOverlay(id) { closed.push(id); liveMenus.get(id)?.close(cx); liveMenus.delete(id); }, openOverlay(spec) { if (openFailure instanceof Error) throw openFailure; if (openFailure) return null; const id = `popup-${overlays.length}`; overlays.push({ ...spec, id }); return id; } };
+  const menuModule = uiFunction(...Object.keys(deps), source("menus").replaceAll("export ", "") + "\nreturn { Menu, openMenu };")(...Object.values(deps));
   Object.assign(deps, menuModule);
   const Main = uiFunction(...Object.keys(deps), source("main").replace("export default class", "return class"))(...Object.values(deps));
   const Unified = uiFunction(...Object.keys(deps), source("unified").replace("export default class", "return class"))(...Object.values(deps));
@@ -107,4 +107,36 @@ test("Display opens the saved Recently closed limit, rejecting invalid input wit
     assert.equal(f.storage.get(model.RECENT_LIMIT_KEY),value);
     assert.equal(f.closed.at(-1),spec.id);
   }
+});
+
+test("capped project menus put all rows inside a keyboard-tracked scroller", t => {
+  const previous = globalThis.window;
+  t.after(() => { globalThis.window = previous; });
+  globalThis.window = { viewport_size: () => ({ height: 400 }) };
+  const f = fixture(), props = { unified: true, keys: ["a", "b"] };
+  f.openMenu("view-menu", props);
+  const menu = f.mount(), selected = [];
+  menu.scroll.scroll_to_item = index => selected.push(index);
+  const tree = menu.render(), list = nodes(tree).find(item => item.attrs.id === "project-menu-items");
+  assert.equal(tree.attrs.h, 170);
+  assert.equal(f.overlays[0].height, tree.attrs.h);
+  assert.equal(list.attrs.overflow_y_scrollbar, undefined);
+  assert.equal(list.attrs.pr, undefined);
+  assert.equal(list.attrs.track_scroll, menu.scroll);
+  assert.equal(list.childNodes.length, menu.items().length);
+  tree.events.on_key_down({ key: "up" }, f.cx);
+  assert.deepEqual(selected, [menu.items().length - 1]);
+});
+
+test("a tall window fits the full directory menu without the old 460px cutoff or painted bar", t => {
+  const previous = globalThis.window;
+  t.after(() => { globalThis.window = previous; });
+  globalThis.window = { viewport_size: () => ({ height: 2000 }) };
+  const f = fixture();
+  f.openMenu("space-menu", { space: f.w, auto: { key: "api", folder: "/api" }, key: "api", unified: true, git: "main",
+    groups: Array.from({ length: 8 }, (_, i) => ({ key: "p" + i, name: "Project " + i })) });
+  const menu = f.mount(), tree = menu.render();
+  assert(f.overlays[0].height > 460 && f.overlays[0].height <= 680);
+  assert.equal(tree.childNodes.length, menu.items().length);
+  assert(!nodes(tree).some(node => Object.hasOwn(node.attrs, "overflow_y_scrollbar")));
 });

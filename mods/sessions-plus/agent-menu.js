@@ -1,6 +1,7 @@
-import { div } from "gpui-kit";
+import { menuSurface, menuRow, openOverlay } from "./glass.js";
+import { div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { agents, closeOverlay, layout, openOverlay, settings, shared, setShared, terminals, theme } from "herdr";
+import { agents, closeOverlay, layout, settings, shared, setShared, terminals, theme } from "herdr";
 import { LIVE_KEY, liveIdentity, liveKey, sessionKey } from "./model.js";
 import { LIVE_MAX_AGE } from "./live-model.js";
 import { UNREAD_KEY } from "./workspace-model.js";
@@ -62,11 +63,13 @@ export default class AgentMenu {
     const t = theme(), current = this.current();
     const marked = Boolean(current && shared(UNREAD_KEY)?.[current.key]);
     const canPreview = this.identity?.id && this.identity.store && Number.isFinite(this.identity.at) && Date.now() - this.identity.at <= LIVE_MAX_AGE;
-    const option = (action, label, enabled, hint) => div().id("agent-option-" + action).h(31).px(8).rounded(7)
+    const option = (action, label, enabled, hint) => menuRow(t, div().id("agent-option-" + action).h(31).px(8), false, !enabled)
       .flex().items_center().text_color(enabled ? t.foreground : t.dim)
-      .when(Boolean(enabled), el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.choose(action)))
+      .when(Boolean(t.glass_side), el => el.gap(9).child(svg("mods/workspace-chrome/" +
+        (action === "preview" ? "file-text" : action === "read" ? "circle-check" : "clock") + ".svg").size(14).text_color(enabled ? t.muted : t.dim)))
+      .when(Boolean(enabled), el => el.on_click(() => this.choose(action)))
       .when(!enabled, el => el.tooltip(hint)).child(label);
-    return v_flex().size_full().p(5).bg(t.popover).text_size(TYPE.md).track_focus(this.handle)
+    return menuSurface(t, v_flex().size_full().p(5)).text_size(TYPE.md).track_focus(this.handle)
       .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); closeOverlay(this.p.overlay); } })
       .child(option("preview", "Last Answer", canPreview, "Requires a verified local Claude or Codex session."))
       .child(option(marked ? "read" : "unread", marked ? "Mark read" : "Mark unread",

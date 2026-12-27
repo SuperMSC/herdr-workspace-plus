@@ -125,6 +125,7 @@ export function update({
       sessions, projects: projects ?? mods.has("project-spaces"), agents: agents ?? mods.has("agents-plus"), unifiedSidebar: unified,
     });
     const cloned = current.link_handlers === undefined ? source : { ...source, link_handlers: current.link_handlers };
+    if (current.terminal_menu !== undefined) cloned.terminal_menu = current.terminal_menu;
     const themed = current.theme !== undefined && !Object.hasOwn(cloned, "theme") ? { ...cloned, theme: current.theme } : cloned;
     const next = sessions ? withGlass(home, themed, notes) : null;
     if (next) return current.background && (isGlass(current) || current.background.image) ? { ...next, background: current.background } : next;

@@ -339,3 +339,74 @@ test("the three mods with cards own the same glass helper, and other themes keep
   assert.equal(cardFill({ background: "#17191d" }), "#17191d");
   assert.equal(cardFill({ background: "#1c2029", glass_side: "#2a313d80" }), "#00000000");
 });
+
+test("only workspace overlays in a glass layout take over their frame and native flags survive", () => {
+  const source = readFileSync(join(repo, "mods/files-plus/glass.js"), "utf8").replace(/^import .*;\n/gm, "").replaceAll("export ", "");
+  for (const mod of ["sessions-plus", "project-spaces", "agents-plus"]) {
+    assert.equal(readFileSync(join(repo, "mods", mod, "glass.js"), "utf8"), readFileSync(join(repo, "mods/files-plus/glass.js"), "utf8"));
+  }
+  let colors = {};
+  const open = new Function("showOverlay", "theme", source + "\nreturn openOverlay;")(spec => spec, () => colors);
+  const file = { mod: "files-plus", kind: "dialog", modal: true, width: 600, height: 360, props: { role: "transfer", target: { path: "/a" } } };
+  assert.equal(open(file), file);
+  colors = glassLayout(plainSheet()).colors;
+  for (const spec of [{ ...file, kind: "window" }, { ...file, mod: "confirm" }, { ...file, mod: "worktree" }, { ...file, mod: "sheet-side", kind: "popup" }]) {
+    assert.equal(open(spec), spec);
+  }
+  for (const spec of [file, { mod: "project-spaces", kind: "popup", props: { role: "group-menu" } }]) {
+    const result = open(spec);
+    assert.deepEqual(result, { ...spec, frame: "none", props: { ...spec.props, workspaceFrame: spec.kind } });
+    assert.equal(spec.props.workspaceFrame, undefined);
+  }
+});
+
+test("a compatible private menu preserves the active target and a custom terminal menu survives", t => {
+  // Minimum drawing anchors of the shipped context menu. Keep the command opaque.
+  const source = `export default class Menu {
+  choose() { run("pane.split", { pane: props().target.pane }); }
+  render() {
+    return v_flex()
+      .id("menu")
+      .p(5)
+      .bg(t.popover)
+      .text_size(12.8)
+      .child(h_flex()
+            .id(\`mi-\${i}\`)
+            .rounded(7)
+            .items_center()
+            .justify_between()
+            .text_color(t.foreground)
+            .when(i === this.at, (el) => el.bg(t.selected))
+            .hover((s) => s.bg(t.hover))
+            .child(svg("icon").text_color(t.muted))
+            .child(div().flex_1().child(it[0]))
+            .child(div().text_size(11).text_color(t.dim).child(shortcut(it[1], it[2]))));
+  }
+}`;
+  const extra = '\nfunction tab(c) { openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id } } }); }\n';
+  const f = home(t, expected(), GLASS_BAR + extra);
+  const path = "mods/agent-workspace-menu/main.js", before = f.read(LAYOUT);
+  f.write("mods/menu/main.js", source);
+  f.run();
+  assert.equal(f.layout().terminal_menu, "agent-workspace-menu");
+  assert.deepEqual(f.backups(), [before]);
+  assert.equal(f.read("mods/menu/main.js"), source);
+  assert.match(f.read(path), /menuRow\(t,/);
+  assert(f.read(path).includes('run("pane.split", { pane: props().target.pane })'));
+  assert(f.read(BAR).includes('mod: "agent-workspace-menu", kind: "popup", frame: "none"'));
+  assert(f.read(BAR).includes('target: { id: c.id }'));
+  const initial = f.state();
+  f.run(); assert.deepEqual(f.state(), initial);
+  f.save({ ...f.layout(), terminal_menu: "custom" });
+  f.run(); assert.equal(f.layout().terminal_menu, "custom");
+  const mine = f.read(path) + "\n// local\n";
+  f.write(path, mine);
+  assert.match(f.run(), /edited or incomplete/);
+  assert.equal(f.read(path), mine);
+  const other = home(t, expected(), GLASS_BAR + extra);
+  other.write("mods/menu/main.js", source.replace("t.popover", "t.other"));
+  assert.match(other.run(), /Unrecognized Herdr menu/);
+  assert.equal(other.read(BAR), GLASS_BAR + extra);
+  assert.equal(other.layout().terminal_menu, undefined);
+  assert(!existsSync(other.at(path)));
+});

@@ -1,8 +1,9 @@
+import { openOverlay } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Editor, EditorState } from "gpui-base";
-import { checking, closeOverlay, exec, openOverlay, theme } from "herdr";
+import { checking, closeOverlay, exec, theme } from "herdr";
 import { TYPE } from "./type-scale.js";
 import { containerGroups, createDocker } from "./docker-model.js";
 import { projectContext } from "./project-context.js";

@@ -4,7 +4,7 @@
 import { TYPE } from "./type-scale.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, spaces, props, run, theme, home, shared, setShared, openOverlay, settings, window, layout } from "herdr";
+import { notify, panes, spaces, props, run, theme, home, shared, setShared, settings, window, layout } from "herdr";
 import { fileIcon, iconButton } from "./icons.js";
 import { FILE_TABS_KEY } from "./file-tabs.js";
 import { LIBRARY_KEY, libraryFor, updateLibrary } from "./library-model.js";
@@ -13,7 +13,7 @@ import { DIRTY_KEY } from "./editor-model.js";
 import { PANE_ACTION_KEY, claimable, paneMachine, paneMenuItems, paneMenuHeight } from "./pane-actions-model.js";
 import { clipboardImageKind, runPaneAction } from "./pane-actions.js";
 import { hn } from "./names.js";
-import { cardFill, rim } from "./glass.js";
+import { cardFill, rim, openOverlay } from "./glass.js";
 
 export const HEADER_ROLE = "pane-header";
 
@@ -78,6 +78,10 @@ export default class PaneHeader {
         if (command === "pane.close") {
           const pane = this.me();
           if (!pane || pane.pane !== args.pane) return;
+          const pins = shared("agent-workspace.pinned-tabs.v1");
+          if (Array.isArray(pins) && pins.includes(pane.tab) && panes().filter(p => p.tab === pane.tab).length <= 1) {
+            notify({ title: "Unpin the tab before closing its last pane.", level: "warning" }); return;
+          }
           if (["working", "blocked", "error"].includes(pane.status)) {
             openOverlay({ mod: "confirm", kind: "dialog", width: 460, height: 205, props: {
               title: "Close active pane?", detail: (pane.title || pane.terminal) + " · " + pane.status,

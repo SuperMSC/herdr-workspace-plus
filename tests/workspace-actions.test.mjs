@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { protectsTab, TAB_PINS } from "../mods/sessions-plus/tab-actions-model.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { uiFunction } from "./helpers/ui-function.mjs";
@@ -103,7 +104,7 @@ test("closing an idle pane skips the dialog, a busy tab is guarded, and a change
   let active = focus(1), current = terminals;
   const source = readFileSync(new URL("../mods/sessions-plus/close-guard.js", import.meta.url), "utf8")
     .replace(/^import .*;\n/gm, "").replace("export function", "function").replace("export default class", "class");
-  const deps = { closePlan, agents: () => agents, spaces: () => spaces, terminals: () => current,
+  const deps = { closePlan, protectsTab, TAB_PINS, shared: () => [], agents: () => agents, spaces: () => spaces, terminals: () => current,
     focused: () => active, panes: () => panes, openOverlay: spec => overlays.push(spec), closeOverlay() {},
     run: (...args) => calls.push(args) };
   const { requestClose, CloseGuard } = uiFunction(...Object.keys(deps), source + ";return {requestClose, CloseGuard};")(...Object.values(deps));
@@ -137,4 +138,24 @@ test("quota forecast separates depletion from reset and suppresses unusable data
   for (const patch of [{ used: 0 }, { minutes: null }, { resetAt: now }, { resetAt: now + 299 * 60000 }]) {
     assert.equal(quotaForecast({ ...row, ...patch }, now), "");
   }
+});
+
+test("pin protection also checks the last pane and a pin added after a busy confirmation opened", () => {
+  const calls = [], overlays = [], warnings = [];
+  let pins = ["b"], active = focus(2);
+  const source = readFileSync(new URL("../mods/sessions-plus/close-guard.js", import.meta.url), "utf8")
+    .replace(/^import .*;\n/gm, "").replace("export function", "function").replace("export default class", "class");
+  const deps = { closePlan, protectsTab, TAB_PINS, shared: () => pins, notify: n => warnings.push(n),
+    agents: () => agents, spaces: () => spaces, terminals: () => terminals, focused: () => active, panes: () => panes,
+    openOverlay: spec => overlays.push(spec), closeOverlay() {}, run: (...args) => calls.push(args) };
+  const { requestClose, CloseGuard } = uiFunction(...Object.keys(deps), source + ";return {requestClose, CloseGuard};")(...Object.values(deps));
+  requestClose("close-tab"); requestClose("close-pane");
+  assert.equal(warnings.length, 2); assert.equal(overlays.length, 0);
+  active = focus(0); requestClose("close-tab");
+  const dialog = new CloseGuard();
+  dialog.init(overlays[0].props, { focus_handle: () => ({ focus() {} }) });
+  pins = ["a"]; dialog.confirm();
+  assert.equal(calls.length, 0);
+  active = focus(1); requestClose("close-pane");
+  assert.deepEqual(calls, [["pane.close", { pane: "p2" }]]);
 });

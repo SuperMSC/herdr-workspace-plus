@@ -1,3 +1,4 @@
+import { menuSurface, menuRow, openOverlay } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { privacyGuard } from "./privacy.js";
 import { hn } from "./names.js";
@@ -10,7 +11,7 @@ import { cacheNote } from "./cache-note.js";
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { checking, agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
+import { checking, agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, closeOverlay, props, window, layout } from "herdr";
 import { RANK, SORTS, PIN_MODES, SORT_KEY, PIN_KEY, sortOf, pinModeOf, buildGroups, groupOrder, dropNested, countByTab } from "./model.js";
 
 // Shared registry contract. Mods each keep their own formatter because imports are local.
@@ -155,15 +156,13 @@ export default class Agents extends View {
   }
 
   sortMenu(t) {
-    const option = (id, label, icon, on, pick) => h_flex()
+    const option = (id, label, icon, on, pick) => menuRow(t, h_flex()
       .id(id)
       .h(31)
       .px(8)
       .gap(9)
-      .rounded(7)
-      .items_center()
+      .items_center(), on)
       .text_color(t.foreground)
-      .hover((el) => el.bg(t.hover))
       .on_click(() => {
         pick();
         closeOverlay(props().overlay);
@@ -173,10 +172,7 @@ export default class Agents extends View {
       .when(on, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(14).flex_none().text_color(t.foreground)));
     const title = (text) => div().px(8).pt(4).pb(6).text_size(TYPE.sm).text_color(t.dim).child(text);
     const sort = sortOf(shared(SORT_KEY)).id, pins = pinModeOf(shared(PIN_KEY)).id;
-    return v_flex()
-      .w_full()
-      .p(5)
-      .bg(t.popover)
+    return menuSurface(t, v_flex().w_full().p(5))
       .text_size(TYPE.md)
       .child(title("Sort agents"))
       .children(SORTS.map((s) => option(`sort-${s.id}`, s.label, s.icon, s.id === sort, () => setShared(SORT_KEY, s.id))))

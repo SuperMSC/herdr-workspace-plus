@@ -3,7 +3,7 @@
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
-import { checking, spaces, panes, focused, exec, watchFolder, theme, settings, window, openOverlay, shared, setShared } from "herdr";
+import { checking, spaces, panes, focused, exec, watchFolder, theme, settings, window, shared, setShared } from "herdr";
 
 import { iconTabs, openFileTab, projectContext } from "./file-tabs.js";
 import { fileIcon, iconButton } from "./icons.js";
@@ -12,7 +12,7 @@ import { LIBRARY_KEY, LIBRARY_VIEW_KEY, libraryFor, libraryView, updateLibrary, 
 import { CHANGE_KEY, SHOW_HIDDEN_KEY, visibleEntry, targetFor, menuSize, applyPathChange, dirtyFolders, markColor, EXPAND_DEPTH, EXPAND_LIMIT, openBelow, childFolders } from "./model.js";
 import { hn } from "./names.js";
 import { clip } from "./text-safe.js";
-import { cardFill, rim } from "./glass.js";
+import { cardFill, rim, popoverSurface, openOverlay, menuRow } from "./glass.js";
 
 function location() { return projectContext(); }
 const key = source => JSON.stringify(source || location());
@@ -411,7 +411,7 @@ export default class Browser {
     const trigger = h_flex().id("files-mode-picker").h(24).w_full().px(5).gap(4).min_w(0).items_center().rounded(4).cursor_pointer().text_size(TYPE.md).text_color(t.foreground)
       .tooltip([this.on ? "@" + hn.machine(this.on) : "", hn.path(this.root), "File view: " + current[1], "Explorer, recent and pinned files"].filter(Boolean).join("\n")).accessibility_label(title + ": " + current[1]).hover(el => el.bg(t.hover))
       .child(div().min_w(0).truncate().child(title)).child(svg("mods/files-plus/chevron-down.svg").size(10).flex_none().text_color(t.dim));
-    const content = v_flex().id("files-view-menu").w(180).p(5).rounded(8).border_1().border_color(t.border).bg(t.popover || t.surface).text_size(TYPE.md).text_color(t.foreground)
+    const content = popoverSurface(t, v_flex().id("files-view-menu").w(180).p(5)).text_size(TYPE.md).text_color(t.foreground)
       .on_key_down((event, cx) => {
         const key = String(event.key || "").toLowerCase();
         if (["up", "arrowup", "down", "arrowdown"].includes(key)) {
@@ -419,8 +419,9 @@ export default class Browser {
         } else if (key === "enter") { cx.stop_propagation(); choose(options[this.modeIndex || 0][0], cx); }
         else if (key === "escape") { cx.stop_propagation(); this.modeOpen = false; cx.notify(); }
       })
-      .children(options.map(([mode, title, glyph, description], index) => h_flex().id(mode === "tree" ? "files-tree-mode" : "files-" + mode).h(31).px(8).gap(7).items_center().rounded(7).cursor_pointer().text_color(t.foreground)
-        .when(Boolean(this.modeOpen && this.modeIndex === index), el => el.bg(t.selected)).hover(el => el.bg(t.hover)).tooltip(description).accessibility_label(description)
+      .children(options.map(([mode, title, glyph, description], index) => menuRow(t, h_flex().id(mode === "tree" ? "files-tree-mode" : "files-" + mode)
+        .h(31).px(8).gap(7).items_center().text_color(t.foreground), this.modeOpen && this.modeIndex === index)
+        .tooltip(description).accessibility_label(description)
         .on_click((_event, cx) => { cx.stop_propagation(); choose(mode, cx); })
         .child(div().w(12).flex_none().text_color(t.accent).child(this.mode === mode ? "✓" : ""))
         .child(svg("mods/files-plus/icons/" + glyph + ".svg").size(14).flex_none()).child(title)));

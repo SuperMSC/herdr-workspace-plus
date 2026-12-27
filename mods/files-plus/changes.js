@@ -4,7 +4,7 @@ import { fileIcon } from "./icons.js";
 // Modified from Herdr Changes (Apache-2.0). Git reads and UI extensions are independent of Git write actions.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, VirtualListScrollHandle, v_resizable, resizable_panel, Popover } from "gpui-base";
-import { checking, spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, openOverlay, shared, setShared } from "herdr";
+import { checking, spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, shared, setShared } from "herdr";
 import { CHANGE_KEY, targetFor, menuSize } from "./model.js";
 import { fileKey, fileTree, folderKey, diffRows, splitRows, splitDisplay, inlineDisplay, diffCounts, treeFolders, FILE_LIMIT } from "./git-model.js";
 import { createGitReader, READ } from "./git-reader.js";
@@ -14,7 +14,7 @@ import { REVIEW_KEY, reviewState, saveReview, reviewFileKey, anchorFor, viewedVe
 import { compareGroups, stashGroups, fileHistoryFile } from "./compare-model.js";
 import { reviewOrder, viewedProgress, nextUnviewed } from "./review-order.js";
 import { hn } from "./names.js";
-import { cardFill, rim } from "./glass.js";
+import { cardFill, rim, popoverSurface, openOverlay, menuRow } from "./glass.js";
 // Compare text names the refs it was opened with ("main...feature-x", "WIP on feature-x: …");
 // under Hide names they read as aliases. HEAD, commit IDs, stashes and the working tree stay.
 function compareText(text, selection) {
@@ -114,8 +114,10 @@ export default class Changes {
           this.root = null; this.files = []; this.hasStaged = false; this.open = null; this.setLines([]); this.error = "Not a git repository"; return;
         }
         const root = top.stdout.replace(/\r?\n$/, ""), reader = createGitReader(exec, readTextFile, { root, on });
+        if (this.props.workbenchRoot && root !== this.props.workbenchRoot) throw new Error("Repository changed. Refresh Git Workbench.");
         const snapshot = await reader.snapshot();
         if (!this.current(context, request)) return;
+        if (!this.props.expanded) this.syncChangeFolders(root, on, snapshot.files);
         const headChanged = this.branch.oid !== snapshot.branch.oid;
         this.root = root; this.on = on; this.files = snapshot.files; this.limited = snapshot.limited; this.fileCount = snapshot.count; this.branch = snapshot.branch; this.error = null;
         this.hasStaged = this.files.some(file => file.section === "staged"); this.watch(root, cx);
@@ -129,7 +131,12 @@ export default class Changes {
             const commit = { hash: initial.commit, parents: initial.parents || [], subject: initial.subject || initial.commit.slice(0, 8) };
             if (this.props.expanded) this.selectCommit(commit, cx, initial.path); else this.showCommit(commit, cx);
           }
-          else { this.open = initial.path; this.section = initial.section; }
+          else {
+            this.open = initial.path; this.section = initial.section;
+            if (this.props.workbenchRoot && !this.selectedFile()) {
+              this.closed = true; this.note = "This file changed. Refresh Git Workbench.";
+            }
+          }
         }
         if (this.page === "history") {
           if (!this.historyLoaded || headChanged) this.loadHistory(cx, true);
@@ -527,6 +534,12 @@ export default class Changes {
 
   close() { this.disposed = true; this.input?.release(); this.diffScroll?.release(); }
 
+  openWorkbench() {
+    const context = this.source || projectContext(), size = globalThis.window.viewport_size(), zoom = settings().zoom || 1;
+    openOverlay({ mod: "files-plus", kind: "dialog", width: Math.min(850, size.width / zoom * .94), height: Math.min(680, size.height / zoom * .9),
+      props: { role: "workbench", context: { space: context.space, cwd: this.root || context.cwd, on: context.on ?? null } } });
+  }
+
   openRepositoryTool(role) {
     if (!["graph", "github", "tour", "agent-changes"].includes(role)) return;
     const source = this.sourceLocation(), root = this.root || source.cwd;
@@ -562,6 +575,21 @@ export default class Changes {
       .when(file.binary, e => e.child(div().text_size(TYPE.xs).text_color(t.dim).child("binary")))
       .when(file.add > 0, e => e.child(div().flex_none().text_size(TYPE.xs).text_color(t.ansi2).child(`+${file.add}`)))
       .when(file.del > 0, e => e.child(div().flex_none().text_size(TYPE.xs).text_color(t.ansi1).child(`−${file.del}`)));
+  }
+
+  // New sidebar folders start folded. Preserve manual choices when Git refreshes
+  // or the terminal changes directory inside the same checkout.
+  syncChangeFolders(root, on, files) {
+    const scope = JSON.stringify([on ?? null, root]);
+    if (scope !== this.foldScope) {
+      this.foldScope = scope;
+      this.collapsed.clear();
+      this.changeFolders = new Set();
+    }
+    const current = new Set(["staged", "unstaged"].flatMap(section => treeFolders(files.filter(file => file.section === section))));
+    for (const key of current) if (!this.changeFolders.has(key)) this.collapsed.add(key);
+    for (const key of this.changeFolders) if (!current.has(key)) this.collapsed.delete(key);
+    this.changeFolders = current;
   }
 
   // Every folder of the listed sections: any open folds them all, else all open.
@@ -697,6 +725,7 @@ export default class Changes {
     return [
       { id: "git-tree", label: "Group by folder", checked: this.listMode === "tree", act: () => { this.listMode = "tree"; } },
       { id: "git-flat", label: "Flat list", checked: this.listMode === "flat", act: () => { this.listMode = "flat"; } },
+      { id: "git-workbench-open", label: "Git Workbench", tooltip: "Group changes across repositories", act: () => this.openWorkbench() },
       { id: "git-graph-open", label: "Graph", disabled: !this.root, act: () => this.openRepositoryTool("graph") },
       { id: "git-compare-open", label: "Compare…", tooltip: "Compare branches, tags, commits, stashes or the working tree · read only", disabled: !this.root, act: () => this.openCompare() },
       { id: "git-github-open", label: "PR / CI", disabled: !this.root, act: () => this.openRepositoryTool("github") },
@@ -721,14 +750,15 @@ export default class Changes {
     const trigger = h_flex().id("git-header-" + kind).h(24).when(kind === "more", el => el.w(24)).px(kind === "mode" ? 4 : 0).gap(4).flex_none().items_center().justify_center().rounded(4).text_size(TYPE.sm).text_color(t.muted).cursor_pointer().hover(el => el.bg(t.hover).text_color(t.foreground)).accessibility_label(name).tooltip(kind === "mode" && this.page === "history" ? items.find(item => item.id === "git-history-tab").tooltip : name)
       .when(kind === "mode", el => el.child(name).child(svg("mods/files-plus/chevron-down.svg").size(10)))
       .when(kind === "more", el => el.child(svg("mods/files-plus/icons/more.svg").size(14)));
-    const menu = v_flex().id("git-header-menu-" + kind).w(210).p(5).rounded(8).border_1().border_color(t.border).bg(t.popover || t.surface).text_color(t.foreground).text_size(TYPE.md)
+    const menu = popoverSurface(t, v_flex().id("git-header-menu-" + kind).w(210).p(5)).text_color(t.foreground).text_size(TYPE.md)
       .on_key_down((event, cx) => {
         const key = String(event.key || "").toLowerCase();
         if (["up", "arrowup", "down", "arrowdown"].includes(key)) { cx.stop_propagation(); this.headerMenuIndex = (this.headerMenuIndex + (key === "up" || key === "arrowup" ? -1 : 1) + items.length) % items.length; cx.notify(); }
         else if (key === "enter") { cx.stop_propagation(); this.chooseHeader(items[this.headerMenuIndex || 0], cx); }
         else if (key === "escape") { cx.stop_propagation(); this.headerMenu = null; cx.notify(); }
       })
-      .children(items.map((item, index) => h_flex().id(item.id).h(31).px(8).gap(6).items_center().rounded(7).text_color(item.disabled ? t.dim : t.foreground).tooltip(item.tooltip || item.label).when(!item.disabled, el => el.cursor_pointer().hover(el => el.bg(t.hover))).when(open && index === this.headerMenuIndex, el => el.bg(t.selected))
+      .children(items.map((item, index) => menuRow(t, h_flex().id(item.id).h(31).px(8).gap(6).items_center(), open && index === this.headerMenuIndex, item.disabled)
+        .text_color(item.disabled ? t.dim : t.foreground).tooltip(item.tooltip || item.label)
         .on_click((_event, cx) => { cx.stop_propagation(); this.chooseHeader(item, cx); })
         .child(div().w(13).flex_none().text_color(t.accent).child(item.checked ? "✓" : "")).child(item.label)));
     return div().flex_none().child(Popover.new("git-header-popover-" + kind).open(open).anchor("top_left")

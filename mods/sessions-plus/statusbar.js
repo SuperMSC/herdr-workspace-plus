@@ -1,3 +1,4 @@
+import { popoverSurface } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Popover } from "gpui-base";
@@ -192,7 +193,7 @@ export default class StatusBar {
     const details = Popover.new("quota-status-popover").open(this.open).anchor("bottom_right")
       .on_open_change((open, cx) => { this.open = open; cx.notify(); })
       .trigger(groups)
-      .content(v_flex().id("quota-popover-content").w(460).max_h(available).rounded(9).border_1().border_color(t.border).bg(t.surface).overflow_hidden()
+      .content(popoverSurface(t, v_flex().id("quota-popover-content").w(460).max_h(available), 9, t.surface).overflow_hidden()
         // Remember the normal Quota page, excluding its temporary loading and agent picker states.
         .when(this.page === "quota" && !loading && !this.quota.showAgents, el => el.on_size_change(({ height }) => {
           if (Number.isFinite(height) && height > 0) this.quotaHeight = Math.round(height / (Number(settings().zoom) || 1));

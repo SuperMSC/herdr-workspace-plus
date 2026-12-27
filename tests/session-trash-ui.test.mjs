@@ -129,7 +129,7 @@ test("session actions state the same height on the popup and its scroll area for
     menu.init(spec.props, f.cx);
     const tree = menu.render(), rows = tree.childNodes;
     assert.equal(spec.kind, "popup");
-    assert.equal(tree.attributes.overflow_y_scrollbar, true);
+    assert.equal(tree.attributes.overflow_y_scroll, true);
     assert.equal(menu.items.length, count);
     assert.equal(rows.length, count + 1 + Number(note));
     assert.deepEqual(rows.map(row => row.attributes.h), [24, ...Array(count).fill(31), ...(note ? [28] : [])]);

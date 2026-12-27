@@ -14,7 +14,9 @@ The blocks are translucent cards with 14px corners over a bundled dark picture; 
 
 Tree rows are 28px high, indented 18px per level. 12px chevrons, 16px full-color file-type icons from Symbols and original folder pictograms identify items. Files, Search and Changes share the icon resolver; action icons use 14px monochrome SVGs. Git status letters use the theme's status colors. Folders precede files. The tree scrolls; text previews are read-only and use the configured font with syntax colors.
 
-Both context menus are 252px wide. They show the item name at the top, 30px action rows, 7px separators between groups, and a footer for keyboard hints or errors. The selected row uses `selected`; Trash uses `ansi1`. Preferred menu height is 52px (22px title, 22px hint footer, and 8px outer padding) plus 30px per action row and 7px per separator. Cap it at 85% of viewport height divided by the current zoom. Keep the name and footer visible and let the action-list region scroll when the preferred height does not fit.
+File and change context menus size to their longest action and hint, up to 320px wide. Use 31px rows, 9px separators and 56px of fixed space (24px title, 22px hint, 10px padding). Context menus scroll without a painted scrollbar or extra right gutter. Cap the menu at 85% of viewport height divided by zoom. Keep the title and hints visible and scroll the selected command into view. Trash uses `ansi1`.
+
+In the Changes sidebar, start every staged and unstaged folder collapsed, including new nested folders. Preserve manual choices across refreshes of the same checkout and machine. Keep section counts and root files visible. Leave expanded diff dialogs and History unchanged.
 
 The Changes panel has a 38px tab header, branch summary, a scrollable list of 28px file rows, a virtualized diff with 20px lines, and a commit-message footer. A native vertical divider between file navigation and the diff toolbar lets users resize the two regions. Save the upper pane height under `files-plus.git-pane-sizes.v1`, independently for Changes/History and sidebar/expanded preview. Keep minimum heights for both panes; expanded diff-only mode fills the available space. Its commit button says **Commit Staged** and is enabled only when the local repository has staged changes and a message.
 
@@ -23,6 +25,8 @@ A centered 460×290px dialog shows an action title, the captured target path, ei
 ## Glass look
 
 `workspace-look.mjs` gives a sheet layout the pack's only look, and `configure-toolbar.mjs` installs the tab bar it needs. Herdr paints the background picture once. The panes and the right panel are cards with a translucent fill, a 1px border, 14px corners and a shadow, 8px apart by default. The mods draw the sidebar card and the lit top edge of each card.
+
+For floating surfaces use a denser tint, soft shadow and 14px corners. Keep the surface, keyboard selection and shortcut text free of decorative borders. Use an 8px row inset, 14px icon, 9px gap and plain right-aligned hints. Reserve equal space on fixed and scrolling rows when the agent list scrolls. `workspace-menus.mjs` adapts recognized Herdr menu templates into private copies. Preserve the original actions, edited copies, custom terminal menus and shipped files. Herdr controls the terminal menu's outer frame.
 
 Nothing else may paint between the picture and the cards: `chrome` and `canvas` are transparent and `terminal_opacity` is 0. `background`, `surface` and `popover` stay solid for menus, dialogs and inverse text. Drop the sheet's corner cuts, which Herdr ignores over a picture, and its **Off** gap, which has no cards. Use a dark theme in both appearances.
 
@@ -141,7 +145,7 @@ Quota query failures use a 13px warning-triangle SVG after the affected agent in
 
 Refresh controls use the same `refresh.svg`, a 14px glyph centered in a 24px square button, accessible labels and hover feedback. While loading, disable the button and spin the glyph at 850ms; never replace it with a font arrow or ellipsis. Keep the quota cooldown in the tooltip. Warning SVGs sit inside plain div wrappers so native tooltips are available.
 
-Dialogs have no title close button. Open them as non-modal dialogs, so a click outside closes them as system dialogs do, and keep Escape. Use Herdr's default dialog frame, matching Settings. Leave `frame` unset and let the host draw the corner radius, outer border and shadow. Every painted vertical scrollbar needs a 16px right gutter on its scroll area; apply it after other horizontal padding. Explicitly overlaid scrollbars need the same gutter on their viewport wrapper. Keep native editor scrollbars managed by the editor. Retain Cancel as an operation action; Escape and Cancel stay disabled during pending mutations. A click outside closes only the dialog: the native operation still runs to completion.
+Dialogs have no title close button. Open them as non-modal dialogs, so a click outside closes them as system dialogs do, and keep Escape. Use the local `glass.js` opener for workspace dialogs and popups. On glass layouts it requests `frame: "none"` and the receiving view paints a single surface. Keep the native frame on other layouts, foreign dialogs and standalone windows. Every painted vertical scrollbar needs a 16px right gutter on its scroll area; apply it after other horizontal padding. Explicitly overlaid scrollbars need the same gutter on their viewport wrapper. Keep native editor scrollbars managed by the editor. Retain Cancel as an operation action; Escape and Cancel stay disabled during pending mutations. A click outside closes only the dialog: the native operation still runs to completion.
 
 ## Usage statistics
 
@@ -152,6 +156,14 @@ The footer quota Popover opens on **Quota**. Add the **Stats** tab only with usa
 The cache is `<Herdr home>/data/usage-stats/cache-v1.json`: the directory must be a real, owned 0700 directory and the file is written 0600 through an atomic rename. Each file entry keeps inode, size, mtime, the byte offset after its last complete line, parser state and events within the retention window; appended data is read from that offset, a partial last line waits for the next run, and a changed inode or a shorter file is read again from the start. Entries for files outside the window are dropped. Limits: 40,000 directory entries, 8 MiB reads and 40 seconds per run, after which the result is labeled partial and the next run continues.
 
 `usage-pricing.js` holds USD per-million-token list prices with `PRICING_DATE`; update both together. Claude: input, output, cache read, 5-minute and 1-hour cache writes, with Haiku 5.5's over-100K-token rate card. Codex: input, cached input, output and the over-272K-input rates for the whole request. Claude `speed: "fast"` and Codex priority/fast tiers are doubled. Models without a listed price are counted in tokens, shown as Unpriced and excluded from cost. Every cost is labeled as an estimate at API list prices from local logs, not a bill.
+
+## Pinned tabs, Space finder and Git Workbench
+
+Keep tab pins under `agent-workspace.pinned-tabs.v1` by full tab ID. Move pinned tabs first in Herdr and confine dragging to a pin group. Protect tab and last-pane closure through the private menu, tab bar, pane header and workspace shortcuts. Guard the project space close action too. Recheck pins after a busy close prompt. Copy references only on explicit action. Revalidate clicked pane IDs, tab membership, terminal addresses and creation times before copying. Never include terminal output. Limit directory and project menus to 680px and the unified display menu to 720px, respecting the zoomed 85% viewport cap.
+
+Space finder lists tabs by space, including non-agent tabs. Search all pane titles, folders, programs, addresses, branches, machine and space labels. Use real strings for ranking and aliases for display. Check the captured space, machine and tab before selecting. Bind the finder only in the personal layout with a footer and no conflicting key.
+
+Git Workbench reads the Files workspace roots by default. Store a separate eight-root list under `files-plus.git-workbench.v1` using the existing workspace key. Check the previous record and live space before writes. Capture the machine and canonical Git root, skip duplicate checkouts, and report unavailable repositories separately. Read one snapshot at a time using the existing Git reader. Never fetch. Reuse the Changes diff and context menu for the selected repository, relative path and stage. Resetting the list only removes its metadata.
 
 ## Gallery-derived workspace features
 

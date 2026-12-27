@@ -124,7 +124,7 @@ export default class Quota {
         .when(Boolean(data?.message), el => el.child(div().text_size(TYPE.sm).text_color(stale ? t.ansi3 : t.muted).child(data.message)));
     };
     // In the footer popover the page takes its content height, which the popover caps.
-    return v_flex().id("sessions-quota").when(this.p.statusbar, el => el.w_full().flex_initial()).when(!this.p.statusbar, el => el.size_full()).min_h(0).bg(t.surface).text_color(t.foreground).text_size(TYPE.md)
+    return v_flex().id("sessions-quota").when(this.p.statusbar, el => el.w_full().flex_initial()).when(!this.p.statusbar, el => el.size_full()).min_h(0).bg(this.p.statusbar && t.glass_side ? "#00000000" : t.surface).text_color(t.foreground).text_size(TYPE.md)
       .child(h_flex().px(8).py(7).gap(3).flex_none()
         .child(button("quota-remaining", "Remaining", mode === "remaining", () => setShared("sessions-plus.quota-mode", "remaining")))
         .child(button("quota-used", "Used", mode === "used", () => setShared("sessions-plus.quota-mode", "used")))

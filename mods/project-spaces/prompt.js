@@ -1,7 +1,7 @@
 // The name dialog for Project Spaces: rename a project, or make a new one for a space.
 
 import { TYPE } from "./type-scale.js";
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { theme, shared, setShared, closeOverlay } from "herdr";
 import { RECENT_LIMIT_KEY, STATE_KEY, normalizeState, renameGroup, newGroupKey, createGroup } from "./model.js";
@@ -51,16 +51,18 @@ export default class Prompt {
 
   render() {
     const t = theme();
-    const button = (id, label, primary, callback) => h_flex().id(id).h(30).px(13).items_center().rounded(7).cursor_pointer()
-      .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
-      .text_color(primary ? t.solid_foreground : t.foreground).text_size(TYPE.md).hover(s => s.opacity(0.88)).on_click(callback).child(label);
+    const button = (id, label, primary, callback) => h_flex().id(id).h(32).px(14).items_center().rounded(8).font_medium()
+      .bg(primary ? t.solid : t.raised)
+      .text_color(primary ? t.solid_foreground : t.foreground).cursor_pointer().hover(s => s.opacity(0.88)).on_click(callback).child(label);
     const hint = this.p.action === "recent-limit" ? "Show 1–50 sessions. Use 0 to hide the list." : this.p.action === "rename-group" ? "Leave empty to use the folder or repository name." : "The space moves into the new project.";
     return v_flex().id("project-spaces-prompt").size_full().min_h(0).p(18).gap(10).overflow_hidden()
       .bg(t.popover).text_color(t.foreground).text_size(TYPE.md)
       .track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } })
-      .child(h_flex().items_center().child(div().flex_1().font_semibold().text_size(TYPE.lg).child(this.p.title ?? "Project"))
-        .child(div().text_size(TYPE.sm).text_color(t.dim).child("Esc")))
-      .child(div().h(34).px(9).flex_none().border_1().border_color(t.accent).rounded(7).bg(t.background).child(Input.new(this.input).h_full().w_full()))
+      .child(h_flex().flex_none().items_center().gap(10)
+        .when(Boolean(t.glass_side), el => el.child(svg("mods/workspace-chrome/folder.svg").size(15).text_color(t.accent)))
+        .child(div().flex_1().min_w(0).truncate().font_semibold().text_size(TYPE.lg).child(this.p.title ?? "Project"))
+        .child(div().text_size(TYPE.xs).text_color(t.muted).child("Esc")))
+      .child(div().h(34).px(9).flex_none().rounded(7).bg(t.glass_side ? t.hover : t.background).child(Input.new(this.input).h_full().w_full()))
       .child(div().text_size(TYPE.sm).text_color(this.error ? t.ansi1 : t.dim).child(this.error || hint))
       .child(div().flex_1())
       .child(h_flex().gap(8).justify_end()

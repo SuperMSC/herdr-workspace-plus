@@ -143,7 +143,7 @@ function element() {
   } });
   return proxy;
 }
-async function changesHarness() {
+async function changesHarness(status = () => "") {
   let source = await readFile(new URL("../mods/files-plus/changes.js", import.meta.url), "utf8");
   source = source.replace(/^import .+;$/gm, "").replace("export default class Changes {", "return class Changes {");
   let active = "/fixture", change = null, notifications = 0;
@@ -156,7 +156,7 @@ async function changesHarness() {
     Popover: { new: element }, Input: { new: element }, InputState: { new: () => ({ on() {}, set_value() {}, release() {} }) }, VirtualListScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) },
     spaces: () => [{ active: true, folder: active }], focused: () => ({}), panes: () => [], shared: () => change, setShared() {}, CHANGE_KEY: "changes", targetFor() {}, menuHeight: () => 200, menuSize: () => ({ width: 200, height: 200 }),
     openOverlay: spec => overlays.push(spec), watchFolder: () => new Promise(() => {}), readTextFile: async () => "",
-    exec: async (_command, args, options) => { calls.push({ args, options }); return { code: 0, stdout: args.includes("--show-toplevel") ? `${options.cwd}\n` : "", stderr: "" }; },
+    exec: async (_command, args, options) => { calls.push({ args, options }); return { code: 0, stdout: args.includes("--show-toplevel") ? `${options.cwd}\n` : args.includes("--porcelain=v1") ? status() : "", stderr: "" }; },
   };
   const Changes = uiFunction(...Object.keys(dependencies), source)(...Object.values(dependencies));
   const view = new Changes(); view.watch = () => {};
@@ -257,7 +257,7 @@ test("compact Changes menus retain every mode and repository tool at the capture
   assert.deepEqual(f.view.headerItems("mode").map(item => item.id), ["git-changes-tab", "git-history-tab"]);
   assert.match(f.view.headerItems("mode").find(item=>item.id==='git-history-tab').tooltip,/History is read-only/);
   const items = f.view.headerItems("more");
-  assert.deepEqual(items.map(item => item.id), ["git-tree", "git-flat", "git-graph-open", "git-compare-open", "git-github-open", "git-tour-open", "git-header-review", "git-header-expand"]);
+  assert.deepEqual(items.map(item => item.id), ["git-tree", "git-flat", "git-workbench-open", "git-graph-open", "git-compare-open", "git-github-open", "git-tour-open", "git-header-review", "git-header-expand"]);
   f.view.headerTarget = { key: f.view.contextKey(), root: f.view.root, on: f.view.on }; f.view.headerMenu = "more";
   f.view.chooseHeader(items.find(item => item.id === "git-flat"), f.cx); assert.equal(f.view.listMode, "flat"); assert.equal(f.view.headerMenu, null);
   const selected = f.view.headerItems("more").find(item => item.id === "git-github-open");
@@ -283,4 +283,45 @@ test("a delayed Changes menu cannot follow focus into another repository or act 
   f.view.source = { cwd: "/second", on: null }; f.view.chooseHeader(item, f.cx);
   assert.equal(f.overlays.length, 0); assert.match(f.view.note, /workspace changed/i);
   f.view.source = { cwd: "/first", on: null }; f.view.close(); f.view.chooseHeader(item, f.cx); assert.equal(f.overlays.length, 0);
+});
+
+const renderedChildren = node => Object.getOwnPropertyDescriptor(node, "children").value;
+
+test("Changes starts folded per section, preserves manual choices on refresh and resets in another repository", async () => {
+  let status = "MM ETL/TB/view.js\0?? readme.md\0";
+  const f = await changesHarness(() => status);
+  const { view, cx } = f;
+  view.init({}, cx); await f.drain();
+  const rows = () => renderedChildren(view.fileList({}));
+  const folder = key => rows().find(row => row.attributes.id === "git-dir-" + key);
+  const toggle = key => folder(key).events.on_click({}, cx);
+  const foldAll = () => view.foldAllButton({}).events.on_click({}, cx);
+  const refresh = async () => { view.refresh(cx); await f.drain(); };
+  assert.equal(view.error, null);
+  assert.deepEqual(rows().map(row => row.attributes.id || renderedChildren(row)[0]),
+    ["Staged · 1", "git-dir-staged:ETL", "Unstaged · 2", "git-dir-unstaged:ETL", "change-" + fileKey({ section: "unstaged", path: "readme.md" })]);
+  assert.equal(view.foldAllButton({}).attributes.tooltip, "Expand all folders");
+  toggle("unstaged:ETL");
+  assert(folder("unstaged:ETL/TB"));
+  assert(!folder("staged:ETL/TB"));
+  assert(view.collapsed.has("unstaged:ETL/TB"));
+  status += "?? ETL/new/file.js\0?? Data/test.js\0";
+  await refresh();
+  assert(folder("unstaged:ETL/TB"));
+  assert(view.collapsed.has("unstaged:ETL/new"));
+  assert(view.collapsed.has("unstaged:Data"));
+  foldAll(); assert(!folder("unstaged:ETL/TB"));
+  foldAll(); await refresh();
+  assert(folder("staged:ETL/TB")); assert(folder("unstaged:ETL/TB"));
+  f.setActive("/other"); await refresh();
+  assert.equal(view.foldAllButton({}).attributes.tooltip, "Expand all folders");
+  assert(!folder("unstaged:ETL/TB"));
+});
+
+test("an expanded diff keeps its files open", async () => {
+  const f = await changesHarness(() => " M ETL/TB/view.js\0");
+  f.view.init({ expanded: true, showFiles: true }, f.cx); await f.drain();
+  assert.equal(f.view.error, null);
+  assert.equal(f.view.foldAllButton({}).attributes.tooltip, "Collapse all folders");
+  assert(renderedChildren(f.view.fileList({})).some(row => row.attributes.id === "git-dir-unstaged:ETL/TB"));
 });
