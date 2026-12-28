@@ -22,13 +22,13 @@ function element(){const node={attrs:{},events:{},childNodes:[]};const proxy=new
 const flow=node=>node.childNodes.filter(child=>!child||typeof child!=='object'||!Object.hasOwn(child.attrs,'absolute'));
 const nodes=node=>!node||typeof node!=='object'?[]:[node,...node.childNodes.flatMap(nodes)];
 const source=readFileSync(new URL('../mods/project-spaces/unified.js',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace('export default class','return class');
-function harness({on=null,look={},front={active:true}}={}){
+function harness({on=null,look={},front={active:true},colors={}}={}){
  const f=fixture(on),calls=[],orders=[],storage=new Map(),notifications=[],timers=[];let rendering=false,modelCalls=0,clock=100000,state=normalizeState({mode:'project'});
  const cx={timer:{after(ms,callback){assert(ms>=0);const timer={at:clock+ms,callback};timers.push(timer);return{cancel(){const index=timers.indexOf(timer);if(index>=0)timers.splice(index,1);}};}},focus_handle:()=>({release(){}}),notify(){assert(!rendering,'render must not notify');notifications.push(1);},stop_propagation(){}};
  class FixtureDate extends Date { static now(){return clock;} }
  const flush=()=>{for(let round=0;round<20;round++){const index=timers.findIndex(timer=>timer.at<=clock);if(index<0)return;timers.splice(index,1)[0].callback(cx);}throw new Error("Fixture timer loop");};
  const deps={...projectModel,layoutOptions:()=>look,checking:()=>true,window:()=>front,ScrollHandle:{new:()=>({scroll_to_item(index){view.scrolled=index;}})},openOverlay:args=>calls.push(["overlay",args]),FILTER_KEY:projectModel.FILTER_KEY,Date:FixtureDate,div:element,svg:path=>element().file(path),image:path=>element().file(path),h_flex:element,v_flex:element,Input:{new:element},Popover:{new:id=>{const p=element().id(id);p.trigger=value=>p.child(value);p.content=value=>p.attrs.open?p.child(value):p;return p;}},DENSITY_KEY,SIDEBAR_COLUMNS,spacePath,echoesName,DIRECTORY_PINS_KEY,normalizeDirectoryPins,setDirectoryPin,
-  agents:()=>f.snapshots.agents,terminals:()=>f.snapshots.terminals,spaces:()=>f.snapshots.spaces,panes:()=>f.snapshots.panes,focused:()=>f.snapshots.focus,theme:()=>({working:'#147',dim:'#777',idle:'#666',raised:'#111',selected:'#225',border:'#333',hover:'#444',accent:'#5bf',background:'#050',muted:'#888',foreground:'#eee'}),shared:key=>storage.get(key),setShared(key,value){assert(!rendering);storage.set(key,value);},run(...args){assert(!rendering);calls.push(args);},setAgentOrder:value=>orders.push(value),validateUnifiedTarget,
+  agents:()=>f.snapshots.agents,terminals:()=>f.snapshots.terminals,spaces:()=>f.snapshots.spaces,panes:()=>f.snapshots.panes,focused:()=>f.snapshots.focus,theme:()=>({working:'#147',dim:'#777',idle:'#666',raised:'#111',selected:'#225',border:'#333',hover:'#444',accent:'#5bf',background:'#050',muted:'#888',foreground:'#eee',...colors}),shared:key=>storage.get(key),setShared(key,value){assert(!rendering);storage.set(key,value);},run(...args){assert(!rendering);calls.push(args);},setAgentOrder:value=>orders.push(value),validateUnifiedTarget,
   unifiedRows:input=>{modelCalls++;return unifiedRows(input);}};
  const Class=uiFunction(...Object.keys(deps),source)(...Object.values(deps)),view=new Class();view.init({},cx);
  const owner={expandSidebar(){calls.push(['expand-sidebar']);},lastGroups:f.groups,lastRows:f.groups.flatMap(group=>group.rows),queryInput:{},projectFilter:'all',drag:null,state:()=>state,save(value){assert(!rendering);state=value;},viewMenu(){calls.push(['menu']);},spaceMenu(row){calls.push(['space-menu',row.w.id]);},groupMenu(group){calls.push(['group-menu',group.key]);},groupHead(group,_st,_t,_index,_density,_tree,pin){return element().id('owner-group-'+group.key).child(group.name).when(Boolean(pin),el=>el.child(pin));},row(row,_group,_st,_t,_density,_tree,pin){return element().id('owner-space-'+row.w.id).child(row.w.name).when(Boolean(pin),el=>el.child(pin));}};
@@ -40,6 +40,13 @@ test('unified UI shares search/view controls and reads common density and caches
  f.storage.set(DENSITY_KEY,'compact');assert.equal(f.frame().density,'compact');f.open('unified-view-menu');f.click('unified-view-menu-status');assert.equal(f.owner.state().mode,'status');
  f.open('unified-view-menu');f.click('unified-view-menu-project');f.open('unified-filter-menu');f.click('unified-filter-menu-attention');assert.equal(f.owner.projectFilter,'attention');assert.equal(f.calls.length,0);
  f.click('unified-new-space');assert.deepEqual(f.calls,[['space.new']]);
+});
+test('expanded rows keep their hover card inside the sidebar, while the rail shows it in full',()=>{
+ const f=harness({colors:{glass_side:'#2a313d80',glass_rim:'#ffffff47'}}),card=(patch,id)=>nodes(f.render(patch)).find(node=>node.attrs.id==='workspace-hover-'+id);
+ f.render();const id=f.view.result.rows.find(row=>row.address==='t1').id,entity=()=>nodes(f.render()).find(node=>node.attrs.id==='unified-entity-'+id);
+ for(const width of [320,150,240]){entity().events.on_size_change({width,height:38},f.cx);assert.equal(card({},'entity-'+id).hoverContent.attrs.max_w,width);}
+ assert.equal(card({collapsed:true},'rail-'+id).hoverContent.attrs.max_w,364);
+ for(const id of ['unified-settings','unified-toggle-all'])assert.equal(card({},'hint-'+id).attrs.anchor,'top_right');
 });
 test('agent navigation and pin revalidate exact live identity, ownership and remote machine',()=>{
  const f=harness({on:'server'});f.render();const row=f.view.result.rows.find(row=>row.address==='server/t1');assert(row);

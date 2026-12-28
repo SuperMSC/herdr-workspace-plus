@@ -8,7 +8,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { installedLayoutName } from "./layout-name.mjs";
 import { removeStatsOptions, WORKSPACE_TABS } from "./workspace-layout.mjs";
-import { glassLayout, glassTabs, hasRoundedTabs, isGlass, PICTURE, UnsupportedTabs } from "./workspace-look.mjs";
+import { glassLayout, glassTabs, hasRoundedTabs, isGlass, PICTURE, UnsupportedTabs, useSidebarTop } from "./workspace-look.mjs";
 
 const CARD_MODS = ["files-plus", "sessions-plus", "project-spaces"];
 const info = path => lstatSync(path, { throwIfNoEntry: false });
@@ -193,16 +193,17 @@ export function withGlass(home, layout, notes = []) {
     if (!isGlass(layout)) glass.options.motion.description = "Pulse agents that need you in the sidebar.";
   }
   tabs.content.mod = WORKSPACE_TABS;
+  if (useSidebarTop(glass) && isGlass(layout)) notes.push("The sidebar's Fold button now goes to the narrowest rail.");
   return glass;
 }
 
 // An older copy of these mods would paint its solid background over the glass. Before 0.26.0 Sessions Plus also drew
-// other footers unless the layout asked for these.
+// other footers unless the layout asked for these, and older ones have no row to put above the sidebar.
 function modsAreGlass(home) {
   const mods = join(home, "mods"), footer = join(mods, "sessions-plus/sidebar-footer.js");
   return info(join(home, PICTURE))?.isFile() &&
     CARD_MODS.every(mod => !info(join(mods, mod)) || info(join(mods, mod, "glass.js"))?.isFile()) &&
-    existsSync(footer) && !readFileSync(footer, "utf8").includes("this.p.sheet");
+    existsSync(join(mods, "sessions-plus/sidebar-top.js")) && existsSync(footer) && !readFileSync(footer, "utf8").includes("this.p.sheet");
 }
 
 /** Give the installed layout the glass look and retire the native statistics switches. */
@@ -215,7 +216,7 @@ export function configureToolbar(home, notes = []) {
   else notes.push("The installed mods are older than this look. Run node update.mjs first.");
   const statsChanged = next && removeStatsOptions(next);
   const changed = next !== null && JSON.stringify(next) !== JSON.stringify(layout);
-  if (changed && (!isGlass(layout) || statsChanged || next.terminal_menu !== layout.terminal_menu || next.toast !== layout.toast)) {
+  if (changed && (!isGlass(layout) || statsChanged || next.terminal_menu !== layout.terminal_menu || next.toast !== layout.toast || useSidebarTop(structuredClone(layout)))) {
     // A hidden folder: Herdr lists every layouts/*.json as a layout, but not files in dot folders.
     backup = join(layouts, ".agent-workspace-backups", `${basename(path, ".json")}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
     mkdirSync(dirname(backup), { recursive: true });

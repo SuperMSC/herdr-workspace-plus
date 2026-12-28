@@ -33,6 +33,16 @@ test('collapsed sidebar restores the remembered expanded width, bounds invalid v
   }
 });
 
+test('the rail expands to the width the Fold button saved for this layout, not an older shared one', () => {
+  const key = name => JSON.stringify(['sidebar.width', name]);
+  for (const [own, expected] of [[278, 278], [undefined, 336], [44, 336]]) {
+    const f = fixture(); f.layout.size.px = 44;
+    f.shared.set('layout', 'Agent-Workspace'); f.shared.set('sidebar.width', 336); f.shared.set(key('main'), 200); f.shared.set(key('Agent-Workspace'), own);
+    f.sidebar.expandSidebar();
+    assert.deepEqual(f.calls.filter(c => c[0] === 'run'), [['run', 'layout.resize', { id: 'sidebar', px: expected }]]);
+  }
+});
+
 test('unified main passes one complete machine-aware snapshot and canonical project groups in both views', () => {
   for (const mode of ['project', 'status']) {
     const f = fixture(undefined, mode), before = JSON.stringify(f.shared.get(model.STATE_KEY));

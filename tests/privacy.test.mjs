@@ -29,6 +29,7 @@ test("privacy suppresses sensitive role content across all four owned mods witho
   flat(tree).find(node => node?.attrs?.id === "screenshot-mode-close").events.on_click(); assert.deepEqual(closed, ["o"]);
   flat(tree).find(node => node?.attrs?.id === "screenshot-mode-off").events.on_click(); assert.equal(enabled, false);
   enabled = true; assert.equal(api.privacyGuard("Sessions", { role: "statusbar" }).attrs.id, "screenshot-mode-compact");
+  assert.equal(api.privacyGuard("Sessions", { role: "sidebar-top" }), null, "the Fold button stays");
   for (const mod of ["files-plus", "project-spaces", "agents-plus"]) assert.equal(readFileSync(new URL(`../mods/${mod}/privacy.js`, import.meta.url), "utf8"), source);
   for (const mod of ["files-plus", "sessions-plus", "project-spaces", "agents-plus"]) {
     const main = readFileSync(new URL(`../mods/${mod}/main.js`, import.meta.url), "utf8");

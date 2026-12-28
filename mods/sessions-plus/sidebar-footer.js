@@ -29,7 +29,7 @@ export default class SidebarFooter {
     const icon = (name, size) => svg(`mods/workspace-chrome/${name}.svg`).size(size).flex_none();
     const button = (name, title, action, body) => hoverHint(t, "sheet-" + name, body(h_flex().id("sheet-" + name).h(26).items_center().justify_center()
       .rounded(7).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
-      .accessibility_label(title).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action)), title);
+      .accessibility_label(title).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action)), title, null, name === "machines" ? "top_center" : "top_right");
     return h_flex().size_full().pt(this.p.topInset ?? 0).items_center().bg(t.chrome).when(collapsed, el => el.justify_center())
       .when(!collapsed, el => el.px(8).justify_between())
       .child(button("machines", label, openMachines, el => el

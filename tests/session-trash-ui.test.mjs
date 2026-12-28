@@ -731,6 +731,37 @@ test("the sidebar footer keeps settings and machine selection without a border",
   assert.deepEqual(calls, ["app.settings", "stats-settings"]);
   assert.equal(overlays[0].props.menu, "machines");
 });
+test("the Fold button goes to the narrowest rail and back to the width it had", () => {
+  const calls = [], saved = { layout: "Agent-Workspace" }, key = '["sidebar.width","Agent-Workspace"]';
+  const sidebar = { id: "sidebar", size: { px: 278 }, min: 44 }, options = {}, frame = { platform: "macos", fullscreen: false, titlebar: "none" };
+  const Top = viewClass("sidebar-top", {
+    theme: () => ({}), run: (...args) => calls.push(args), window: () => frame, layout: () => ({ children: [sidebar] }), layoutOptions: () => options,
+    shared: name => saved[name], setShared: (name, value) => { saved[name] = value; }, div: element, svg: element, image: element, h_flex: element,
+  });
+  const top = new Top();
+  top.init({});
+  const button = () => find(top.render(), "sheet-sidebar-toggle"), press = () => { calls.length = 0; button().events["on_click:"](); return calls; };
+  assert.equal(button().attributes.accessibility_label, "Fold sidebar");
+  assert.equal(find(top.render(), "sheet-search"), undefined, "the window buttons are there");
+  assert.deepEqual(press(), [["layout.resize", { id: "sidebar", px: 44 }]]);
+  assert.equal(saved[key], 278);
+  // On a Mac the rail has the window buttons above it and its own Expand button below them.
+  sidebar.size.px = 44;
+  assert.equal(button(), undefined);
+  frame.fullscreen = true;
+  assert.equal(button().attributes.accessibility_label, "Expand sidebar");
+  assert.deepEqual(press(), [["layout.resize", { id: "sidebar", px: 278 }]]);
+  saved[key] = undefined;
+  assert.deepEqual(press(), [["layout.resize", { id: "sidebar", px: 268 }]]);
+  // Without window buttons the row has Herdr's search field.
+  sidebar.size.px = 320;
+  find(top.render(), "sheet-search").events["on_click:"]();
+  assert.deepEqual(calls.at(-1), ["app.palette"]);
+  options.sidebar_button = "hide";
+  assert.equal(button().attributes.accessibility_label, "Hide sidebar");
+  assert.deepEqual(press(), [["layout.hide", { id: "sidebar" }], ["layout.show", { id: "sheet-left-margin" }]]);
+  assert.equal(saved[key], 320);
+});
 test("Hide names covers the machine in the sidebar footer, its tooltip and accessibility label", () => {
   const names = namesFixture(true);
   const Footer = viewClass("sidebar-footer", {

@@ -70,6 +70,14 @@ export function glassLayout(original) {
   return alignLists(layout).layout;
 }
 
+/** Use the pack's row above the sidebar, whose Fold button goes to the narrowest rail. Changes only Herdr's own. */
+export function useSidebarTop(layout) {
+  const top = find(layout, "sidebar-top");
+  if (top?.content?.mod !== "sheet-side" || JSON.stringify(top.content.props) !== '{"part":"top"}') return false;
+  top.content = { mod: "sessions-plus", props: { role: "sidebar-top" } };
+  return true;
+}
+
 const marker = "// Agent Workspace: rounded tabs v3.";
 const motionMarker = "// Agent Workspace: tab motion v1.";
 const iconMarker = "// Agent Workspace: preview icons v1.";
@@ -220,6 +228,12 @@ function tabMotion(view, cx, space, tabs, active, pad) {
   return source;
 }
 
+// Switching the sidebar button from Hide back to Fold leaves the same rail as the button itself.
+function narrowRail(source) {
+  const wide = "resizeSidebar(railWidth());";
+  return source.includes(wide) ? replaceOnce(source, wide, "resizeSidebar(44);") : source;
+}
+
 /** The private tab bar in the glass look, and whether its tabs can move. */
 export function glassTabs(original) {
   // Herdr fades overflowing tabs to chrome + "00". The glass chrome already has an alpha, so the two extra digits
@@ -236,6 +250,7 @@ export function glassTabs(original) {
     } catch (error) { if (!(error instanceof UnsupportedTabs)) throw error; return false; }
   };
   add(previewTabs);
+  add(narrowRail);
   const motion = add(movingTabs);
   return { code, motion };
 }

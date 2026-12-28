@@ -10,6 +10,10 @@ Native Herdr mods for files, Git changes, saved agent sessions, project navigati
 
 The glass layout uses the same borderless cards for task, project and session details, workspace close confirmations and rename prompts. When a menu is open, the originating sidebar hides its details. Hide names suppresses live terminal previews.
 
+Details of a sidebar or Sessions row are never wider than the row. They follow the panel as you drag it, wrap when it gets narrow, and stop growing at 364px. Hints on the left sidebar's right-hand buttons open into the sidebar. The collapsed rail only has icons, so its details still open past its edge.
+
+In the glass layout with **Sidebar button** set to **Fold to rail**, **Fold sidebar** goes straight to the narrowest rail, 44px, which you could already reach by dragging. Expanding returns to the width you folded from.
+
 Run `node update.mjs`, `node configure-toolbar.mjs` and `node configure-launcher.mjs` in order. Supported Herdr releases also get private worktree, machine setup, picker, keybind help and notification views. The launcher only remaps stock shortcuts in this layout. Custom shortcuts and custom notification views stay in place. Short hints on buttons, tabs, file paths and charts use compact cards. Multi-line hints keep the heading and details separate. Other themes use the built-in tooltip. System dialogs, Settings and prompts opened directly by Herdr retain their original appearance.
 
 ## 0.28.0

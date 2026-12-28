@@ -24,7 +24,7 @@ A centered 460×290px dialog shows an action title, the captured target path, ei
 
 ## Glass look
 
-Use `hoverHint` on finished controls and `hoverDetails` for sidebar descriptions. Use the optional layout slot for growing labels, clipped paths and percentage widths. Keep handlers and accessibility labels on the trigger. Only the shared helper should call the native tooltip for other themes. Suppress live previews when names are hidden. Route workspace rename and close prompts through Sessions Plus. Check the target identity, membership and pins again before closing. Install only recognized Herdr templates as private companions and preserve custom layout bindings, terminal menus and toast providers.
+Use `hoverHint` on finished controls and `rowDetails` for sidebar and Sessions rows. `rowDetails` caps the card at the row's measured width, so it follows a dragged panel; rows of equal width share one `fit` key, and indented rows use a stable ID without a tooltip token. Use `hoverDetails` where there is no row to stay inside, such as the collapsed rail. Divide measured sizes by the zoom. Pass `top_right` to hints on controls near the left sidebar's right edge; they wrap to the `row` width. Use the optional layout slot for growing labels, clipped paths and percentage widths. Keep handlers and accessibility labels on the trigger. Only the shared helper should call the native tooltip for other themes. Suppress live previews when names are hidden. Route workspace rename and close prompts through Sessions Plus. Check the target identity, membership and pins again before closing. Install only recognized Herdr templates as private companions and preserve custom layout bindings, terminal menus and toast providers.
 
 `workspace-look.mjs` gives a sheet layout the pack's only look, and `configure-toolbar.mjs` installs the tab bar it needs. Herdr paints the background picture once. The panes and the right panel are cards with a translucent fill, a 1px border, 14px corners and a shadow, 8px apart by default. The mods draw the sidebar card and the lit top edge of each card.
 
@@ -33,6 +33,8 @@ For floating surfaces use a denser tint, soft shadow and 14px corners. Keep the 
 Nothing else may paint between the picture and the cards: `chrome` and `canvas` are transparent and `terminal_opacity` is 0. `background`, `surface` and `popover` stay solid for menus, dialogs and inverse text. Drop the sheet's corner cuts, which Herdr ignores over a picture, and its **Off** gap, which has no cards. Use a dark theme in both appearances.
 
 The mods read two extra theme colors, `glass_side` and `glass_rim`, through their own copies of `glass.js`. Without them they paint the theme's solid background, which `--files-only` layouts rely on. Herdr's own tab bar fades to `chrome` plus two digits, an invalid color once `chrome` has an alpha, so the look needs the private copy. If that copy cannot be made, keep Herdr's own look, with a Sessions button in the shape of its Files and Changes buttons, for a new layout and leave an existing glass layout alone.
+
+The `sidebar-top` role replaces only Herdr's unedited `sheet-side` top row. Its Fold button resizes to the 44px minimum on every platform and saves the previous width under Herdr's own per-layout key, `["sidebar.width", <layout>]`. The rail's Expand button reads that key before the older shared `sidebar.width`. Leave the row empty in a macOS rail, where the window buttons sit; the tab bar reserves the rest of their space. Keep the Hide choice and its left margin working. The search field omits its shortcut, which the footer shows on Commands.
 
 Motion is a layout option. It slides the selected tab, and pulses the status dot of an agent that needs you for one minute, because a running animation keeps Herdr redrawing.
 
@@ -251,7 +253,7 @@ Deliverables live outside runtime mod folders in data/workspace-deliverables/sto
 
 Screen picker captures the exact live terminal creation identity, argv/pid/cwd and machine before any await, verifies before and after bounded reads, and treats output only as data. Copy literal selections; preview only within the captured filesystem root; only explicit HTTP(S) links open externally. References enter the existing confirmation flow rather than being sent automatically.
 
-Use the same screenshot-mode shared key and identical private guard module in each owned mod. Guard every main render, including overlays and preview pane headers. Keep the toggle and Reveal available without printing private values. Clearly state that terminal text, native tabs/notifications and unrelated mods remain visible.
+Use the same screenshot-mode shared key and identical private guard module in each owned mod. Guard every main render, including overlays and preview pane headers. The guard itself lets `sidebar-top` through, because that row has a button and no names. Keep the toggle and Reveal available without printing private values. Clearly state that terminal text, native tabs/notifications and unrelated mods remain visible.
 
 Sidebar study: Orca's project/worktree hierarchy, Better Sidebar's combined space/tab/agent tree and Over9k's inline facts informed the unified sidebar below.
 

@@ -148,17 +148,65 @@ test("dismissing an old agent menu does not release a newer sidebar's hover supp
   assert.equal(active, null);
 });
 
-test("glass hints keep click and accessibility on the trigger, and sizing on its slot", () => {
-  function div() {
-    const node = { attrs: {}, children: [] };
-    const view = new Proxy(node, { get(target, prop) {
-      if (prop in target) return target[prop];
-      if (prop === "child") return child => { target.children.push(child); return view; };
-      if (prop === "when") return (condition, then) => condition ? then(view) : view;
-      return (value = true) => { target.attrs[prop] = value; return view; };
-    } });
-    return view;
+function div() {
+  const node = { attrs: {}, children: [] };
+  const view = new Proxy(node, { get(target, prop) {
+    if (prop in target) return target[prop];
+    if (prop === "child") return child => { target.children.push(child); return view; };
+    if (prop === "when") return (condition, then) => condition ? then(view) : view;
+    return (value = true) => { target.attrs[prop] = value; return view; };
+  } });
+  return view;
+}
+
+test("a row's card follows the width a sidebar is dragged to, and stops at its own 364px", () => {
+  const { rowDetails, hoverDetails, hoverHint, measureRow } = glassFixture(div);
+  let redraws = 0;
+  const cx = { notify: () => ++redraws };
+  const draw = (text, width, id = "agent") => {
+    const row = div();
+    rowDetails(glass, id, row, text, "row");
+    if (width) row.attrs.on_size_change({ width, height: 38 }, cx);
+    return rowDetails(glass, id, div(), text, "row");
+  };
+  const details = "Task\nLocal · Idle";
+  assert.equal(draw(details).hoverContent.attrs.max_w, 364, "before the first layout");
+  for (const [width, limit] of [[254, 254], [146, 146], [310, 310], [466, 364]]) {
+    const card = draw(details, width);
+    assert.equal(card.hoverContent.attrs.max_w, limit);
+    assert.equal(card.attrs.anchor, "top_left");
   }
+  assert.equal(redraws, 4);
+  // The other rows of the list are as wide, and a one-line card obeys the same limit.
+  assert.equal(draw("Subagent", 466).hoverContent.attrs.max_w, 316);
+  assert.equal(redraws, 4);
+  assert.equal(draw("Subagent", 200, "other").hoverContent.attrs.max_w, 200);
+  assert.equal(redraws, 5);
+  // Icons in the collapsed rail are described in full, beyond a rail far too narrow for text.
+  assert.equal(hoverDetails(glass, "rail", div(), details).hoverContent.attrs.max_w, 364);
+  // A small control inside the row borrows the row's limit.
+  measureRow("row", div()).attrs.on_size_change({ width: 180, height: 30 }, cx);
+  assert.equal(hoverDetails(glass, "context", div(), "42% of the window", "top_right", null, "row").hoverContent.attrs.max_w, 180);
+  // So does a hint beside the sidebar's right edge. Elsewhere hints keep their own width.
+  assert.equal(hoverHint(glass, "pin", div(), "Pin actions unavailable for this directory", null, "top_right").hoverContent.attrs.max_w, 180);
+  assert.equal(hoverHint(glass, "open", div(), "Open").hoverContent.attrs.max_w, 316);
+  // Plain themes keep Herdr's own hint, which places itself.
+  const plain = div();
+  rowDetails({}, "agent", plain, details, "row");
+  assert.equal(plain.attrs.tooltip, details);
+  assert.equal(plain.attrs.on_size_change, undefined);
+});
+
+test("a zoomed window reports larger rows, and the card still ends with its row", () => {
+  for (const zoom of [0.8, 1, 1.25, 2]) {
+    const { rowDetails } = glassFixture(div, undefined, undefined, div, () => ({ zoom })), row = div();
+    rowDetails(glass, "agent", row, "Task\nIdle", "row");
+    row.attrs.on_size_change({ width: 250 * zoom, height: 38 * zoom }, { notify() {} });
+    assert.equal(rowDetails(glass, "agent", div(), "Task\nIdle", "row").hoverContent.attrs.max_w, 250, "zoom " + zoom);
+  }
+});
+
+test("glass hints keep click and accessibility on the trigger, and sizing on its slot", () => {
   const { hoverHint } = glassFixture(div);
   let clicks = 0;
   const control = div().id("open").accessibility_label("Open").on_click(() => ++clicks);
@@ -167,6 +215,8 @@ test("glass hints keep click and accessibility on the trigger, and sizing on its
   const [card] = slot.children;
   assert.equal(card.attrs.id, "workspace-hover-hint-open");
   assert.equal(card.attrs.open_delay, 500);
+  assert.equal(card.attrs.anchor, "top_center");
+  assert.equal(hoverHint(glass, "pin", div(), "Pin agent", null, "top_right").attrs.anchor, "top_right");
   assert.equal(card.children[0], control);
   assert.equal(control.attrs.w_full, true);
   assert.equal(control.attrs.accessibility_label, "Open");

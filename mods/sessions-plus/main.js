@@ -12,6 +12,7 @@ import Toolbar from "./toolbar.js";
 import StatusBar from "./statusbar.js";
 import Footer from "./footer.js";
 import SidebarFooter from "./sidebar-footer.js";
+import SidebarTop from "./sidebar-top.js";
 import Actions from "./actions.js";
 import TrashDialog from "./trash-dialog.js";
 import Preview from "./preview.js";
@@ -42,7 +43,7 @@ import { createTrashClient } from "./trash-client.js";
 import { providerIcon } from "./icons.js";
 import { projectContext } from "./project-context.js";
 import { reconcileZen, zenFooter } from "./zen-model.js";
-import { hoverHint, hoverDetails, cardFill, rim, glassDialog, popoverSurface, openOverlay, menuRow } from "./glass.js";
+import { hoverHint, rowDetails, cardFill, rim, glassDialog, popoverSurface, openOverlay, menuRow } from "./glass.js";
 
 const FILTER_WIDTH = 180, FILTER_PADDING = 8;
 
@@ -59,7 +60,7 @@ export default class SessionsPlus extends View {
       if (!checking()) cx.timer.after(0, cx => this.reopen(cx));
       return;
     }
-    const Role = this.p.role === "machine-menu" ? MachineMenu : this.p.role === "workspace-dialog" ? WorkspaceDialog : this.p.role === "docker" ? Docker : this.p.role === "agent-menu" ? AgentMenu : this.p.role === "close-guard" ? CloseGuard : this.p.role === "sidebar-footer" ? SidebarFooter : this.p.role === "live-agents" ? LiveAgents : this.p.role === "recap" ? Recap : this.p.role === "space-finder" ? SpaceFinder : this.p.role === "launcher" ? Launcher : this.p.role === "switcher" ? Switcher : this.p.role === "git-overview" ? GitOverview : this.p.role === "stats-settings" ? StatsSettings : this.p.role === "usage-stats" ? UsageStats : this.p.role === "timeline" ? Timeline : this.p.role === "gallery" ? SessionGallery : this.p.role === "deliverables" ? Deliverables : this.p.role === "screen-picker" ? ScreenPicker : this.p.role === "tools" ? WorkspaceTools : this.p.role === "presets" ? WorkspacePresets : this.p.role === "notes" ? Notes : this.p.role === "commands" ? Commands : this.p.role === "prompt-queue" ? PromptQueue : this.p.role === "preview" ? Preview : this.p.role === "rename" ? Rename : this.p.role === "actions" ? Actions : this.p.role === "trash-dialog" ? TrashDialog : this.p.role === "toolbar" ? Toolbar : this.p.role === "statusbar" ? StatusBar : this.p.role === "footer" ? Footer : null;
+    const Role = this.p.role === "machine-menu" ? MachineMenu : this.p.role === "workspace-dialog" ? WorkspaceDialog : this.p.role === "docker" ? Docker : this.p.role === "agent-menu" ? AgentMenu : this.p.role === "close-guard" ? CloseGuard : this.p.role === "sidebar-footer" ? SidebarFooter : this.p.role === "sidebar-top" ? SidebarTop : this.p.role === "live-agents" ? LiveAgents : this.p.role === "recap" ? Recap : this.p.role === "space-finder" ? SpaceFinder : this.p.role === "launcher" ? Launcher : this.p.role === "switcher" ? Switcher : this.p.role === "git-overview" ? GitOverview : this.p.role === "stats-settings" ? StatsSettings : this.p.role === "usage-stats" ? UsageStats : this.p.role === "timeline" ? Timeline : this.p.role === "gallery" ? SessionGallery : this.p.role === "deliverables" ? Deliverables : this.p.role === "screen-picker" ? ScreenPicker : this.p.role === "tools" ? WorkspaceTools : this.p.role === "presets" ? WorkspacePresets : this.p.role === "notes" ? Notes : this.p.role === "commands" ? Commands : this.p.role === "prompt-queue" ? PromptQueue : this.p.role === "preview" ? Preview : this.p.role === "rename" ? Rename : this.p.role === "actions" ? Actions : this.p.role === "trash-dialog" ? TrashDialog : this.p.role === "toolbar" ? Toolbar : this.p.role === "statusbar" ? StatusBar : this.p.role === "footer" ? Footer : null;
     if (Role) {
       this.role = new Role();
       if (this.p.role === "launcher") {
@@ -580,7 +581,7 @@ export default class SessionsPlus extends View {
               .child(svg("mods/sessions-plus/more.svg").size(14)), "Session actions"))))
         .when(detailed, el => el.child(div().id("session-detail-" + row.key).pl(21).pr(30).min_w(0).truncate().text_size(TYPE.xs).text_color(t.muted).child(subtitle)))
         .when(detailed && this.all && Boolean(row.cwd), el => el.child(div().pl(21).pr(30).min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(cwd)));
-      return hoverDetails(t, "session-" + row.key, entry, full);
+      return rowDetails(t, "session-" + row.key, entry, full, "session");
     };
     const bare = this.p?.bare === true;
     const showPath = detailed && Boolean(contextPath) && contextPath !== folder;

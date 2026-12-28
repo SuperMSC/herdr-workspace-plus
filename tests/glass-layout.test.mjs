@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { configureToolbar } from "../configure-toolbar.mjs";
 import { cloneLayout } from "../install.mjs";
-import { glassLayout, glassTabs, movingTabs } from "../workspace-look.mjs";
+import { glassLayout, glassTabs, movingTabs, useSidebarTop } from "../workspace-look.mjs";
 import { SHEET_FOOTER_HEIGHT, useSheetWorkspace } from "../workspace-layout.mjs";
 import { all, find, sheetMain } from "./helpers/sheet-main.mjs";
 import { PRIVATE_TABS, SHEET_TABS, TAB_BAR } from "./helpers/tab-bar.mjs";
@@ -131,10 +131,11 @@ const withoutFlags = layout => JSON.parse(JSON.stringify(layout, (key, value) =>
 function expected(source = plainSheet()) {
   const layout = glassLayout(source);
   find(layout, "tabs").content.mod = "agent-workspace-tabs";
+  useSidebarTop(layout);
   return layout;
 }
 
-const FOOTER = "mods/sessions-plus/sidebar-footer.js";
+const FOOTER = "mods/sessions-plus/sidebar-footer.js", TOP = "mods/sessions-plus/sidebar-top.js";
 const CARD_MODS = ["files-plus", "sessions-plus", "project-spaces"], GLASS_BAR = glassTabs(TAB_BAR).code;
 const LAYOUT = "layouts/Agent-Workspace.json", BACKUPS = "layouts/.agent-workspace-backups", TABS = "mods/agent-workspace-tabs", BAR = TABS + "/main.js";
 function home(t, layout, bar = null) {
@@ -149,7 +150,7 @@ function home(t, layout, bar = null) {
   write("keys.json", JSON.stringify({ global: { "cmd-w": "tab.close" }, "layout:Agent-Workspace": { "cmd-alt-p": "mine" } }) + "\n");
   cpSync(join(repo, "mods/files-plus/glass"), at("mods/files-plus/glass"), { recursive: true });
   for (const mod of CARD_MODS) write(`mods/${mod}/glass.js`, "");
-  cpSync(join(repo, FOOTER), at(FOOTER));
+  for (const file of [FOOTER, TOP]) cpSync(join(repo, file), at(file));
   const read = path => readFileSync(at(path), "utf8");
   const run = () => execFileSync(process.execPath, [join(repo, "configure-toolbar.mjs"), "--home", root], { encoding: "utf8", stdio: "pipe" });
   const backups = () => existsSync(at(BACKUPS)) ? readdirSync(at(BACKUPS)).map(name => read(join(BACKUPS, name))) : [];
@@ -190,6 +191,27 @@ test("the old statistics group disappears from Look without touching other optio
   assert.deepEqual(f.layout(), wanted);
   assert.equal(f.read("settings.json"), settings);
   assert.deepEqual(f.backups(), [before]);
+});
+
+test("an existing glass layout gets the Fold button for the narrowest rail, and a row of your own stays", t => {
+  const old = expected(), top = find(old, "sidebar-top");
+  top.content = { mod: "sheet-side", props: { part: "top" } };
+  const f = home(t, old, GLASS_BAR), before = f.read(LAYOUT);
+  assert.match(f.run(), /Fold button now goes to the narrowest rail\./);
+  assert.deepEqual(f.layout(), expected()); assert.deepEqual(f.backups(), [before]);
+  assert.match(f.run(), /^Already has the glass look: .*\n$/);
+  for (const content of [{ mod: "my-brand" }, { mod: "sheet-side", props: { part: "top", mine: true } }]) {
+    top.content = content; f.save(old);
+    f.run();
+    assert.deepEqual(f.layout(), old);
+  }
+  assert.deepEqual(f.backups(), [before]);
+});
+
+test("switching the sidebar button from Hide back to Fold leaves the narrowest rail too", () => {
+  const bar = TAB_BAR + "function back() {\n  resizeSidebar(railWidth());\n}\n", { code } = glassTabs(bar);
+  assert.match(code, /resizeSidebar\(44\);/); assert.doesNotMatch(code, /railWidth\(\)/);
+  assert.equal(glassTabs(code).code, code);
 });
 
 test("a custom switch with a similar name stays in Look", t => {
@@ -270,6 +292,8 @@ test("configure-toolbar leaves everything alone and says why when the look canno
     // The mods of 0.25.0 have the cards, but draw the taller footer when the layout has no flag for the other one.
     [plainSheet(), null, f => f.write(FOOTER, "if (this.p.sheet) return this.sheetFooter(t, collapsed);\n"), outdated],
     [plainSheet(), null, f => rmSync(f.at(FOOTER)), outdated],
+    // Without this file the row above the sidebar would show the session list.
+    [expected(), GLASS_BAR, f => rmSync(f.at(TOP)), outdated],
     // Writing through a link would change the folder it points to.
     [plainSheet(), PRIVATE_TABS, f => { renameSync(f.at(TABS), f.at("linked-tabs")); symlinkSync(f.at("linked-tabs"), f.at(TABS)); }, /agent-workspace-tabs is not a complete mod folder\. /, rebuild],
   ]) {

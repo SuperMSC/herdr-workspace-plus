@@ -8,7 +8,8 @@ export const PRIVACY_KEY = "agent-workspace.screenshot-mode.v1";
 export function privacyEnabled() { return shared(PRIVACY_KEY) === true; }
 export function privacyToggle() { setShared(PRIVACY_KEY, !privacyEnabled()); }
 export function privacyGuard(panel, p = {}) {
-  if (!privacyEnabled()) return null;
+  // The row above the sidebar holds one button and no names. A mask there would only take the button away.
+  if (!privacyEnabled() || p.role === "sidebar-top") return null;
   const t = theme(), compact = ["statusbar", "footer", "toolbar", "pane-header"].includes(p.role);
   const restore = hoverHint(t, "screenshot-mode-off", div().id("screenshot-mode-off").px(8).py(4).rounded(5).cursor_pointer().text_color(t.accent).hover(el => el.bg(t.hover)).on_click(() => privacyToggle()).child("Reveal"), "Reveal Agent Workspace panels");
   if (compact) return h_flex().id("screenshot-mode-compact").size_full().min_w(0).px(8).gap(8).items_center().bg(t.chrome).text_size(TYPE.sm).text_color(t.muted)

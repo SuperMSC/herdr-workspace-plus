@@ -1,4 +1,4 @@
-import { hoverHint, hoverDetails, menuSurface, menuRow, openOverlay } from "./glass.js";
+import { hoverHint, hoverDetails, measureRow, rowDetails, menuSurface, menuRow, openOverlay } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { privacyGuard } from "./privacy.js";
 import { hn } from "./names.js";
@@ -29,7 +29,7 @@ function liveContext(entry, terminal, now) {
 }
 
 const usageBadge = (id, usage, t) => hoverDetails(t, id, div().id(id).flex_none().text_size(TYPE.xs)
-  .text_color(usage.level === "strong" ? t.blocked : usage.level === "warn" ? t.ansi3 : t.muted).child(usage.label), usage.tooltip);
+  .text_color(usage.level === "strong" ? t.blocked : usage.level === "warn" ? t.ansi3 : t.muted).child(usage.label), usage.tooltip, "top_right", null, "row");
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -43,13 +43,13 @@ function find(node, id) {
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
-// To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
+// To the narrowest rail, or back to the width it had. The tab bar clears the window buttons on macOS.
 function toggleSidebar() {
-  const width = find(layout(), "sidebar")?.size?.px;
-  if (!narrow()) setShared("sidebar.width", width);
+  const width = find(layout(), "sidebar")?.size?.px, key = JSON.stringify(["sidebar.width", shared("layout")]);
+  if (!narrow()) { setShared(key, width); setShared("sidebar.width", width); }
   // Mods edited before the rail went by width still read the flag.
   setShared("sidebar.collapsed", !narrow());
-  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 44 });
+  run("layout.resize", { id: "sidebar", px: narrow() ? [shared(key), shared("sidebar.width")].find(px => px >= 160) ?? 268 : 44 });
 }
 
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
@@ -212,7 +212,7 @@ export default class Agents extends View {
     const { t: k, record } = s;
     const pic = record ? null : icon(k.program, 14, t.foreground);
     const on = !record && k.address === shown;
-    const usage = record ? null : contextFor(k);
+    const usage = record ? null : contextFor(k), titleId = "sub-title-" + (record ? JSON.stringify([k.address, record.id]) : k.address);
     return h_flex()
       .id(record ? "sub-record-" + JSON.stringify([k.address, record.id]) : `sub-${k.address}`)
       .pl(39)
@@ -231,7 +231,7 @@ export default class Agents extends View {
         .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
-      .child(hoverHint(t, "sub-title-" + k.address, div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(record?.title ? hn.title(record.title) : hn.label(k.name || k.template || k.program?.name || k.address, k.program?.name)), Boolean(record) ? hn.title(record.title) : null, div().flex_1().min_w(0)))
+      .child(rowDetails(t, titleId, div().id(titleId).flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(record?.title ? hn.title(record.title) : hn.label(k.name || k.template || k.program?.name || k.address, k.program?.name)), Boolean(record) ? hn.title(record.title) : null, titleId, div().flex_1().min_w(0)))
       .when(Boolean(usage), el => el.child(usageBadge("sub-context-" + k.address, usage, t).mx(5)))
       .when(Boolean(record?.status), el => el.child(div().ml(5).flex_none().text_color(t[record.status] || t.dim).child(recordLabel(record.status))))
       .when(!record, el => el.child(this.status(t, { status: kidStatus(k, this.listed) }, compact)));
@@ -373,7 +373,7 @@ export default class Agents extends View {
           this.hovered = null;
           cx.notify();
         })
-        .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(13)), isPinned ? "Unpin" : pins === "inline" ? "Pin to the top of its group" : "Pin to the top");
+        .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(13)), isPinned ? "Unpin" : pins === "inline" ? "Pin to the top of its group" : "Pin to the top", null, "top_right");
       // Under a space header the space goes without saying; an automatic tab number says nothing.
       // Without a space header above (priority, Pinned) the row names its space.
       const full = !g?.space;
@@ -382,7 +382,7 @@ export default class Agents extends View {
       const realName = full ? a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
       // Hide names: a space reads as its alias, a tab or task label as a made-up title.
       const name = full && a.space_name ? hn.name(realName) : hn.label(realName, a.program?.name);
-      return h_flex()
+      return measureRow("row", h_flex())
         .id(`ag-${a.address}`)
         .px(8)
         .h(30)
@@ -480,7 +480,7 @@ export default class Agents extends View {
                 .text_color(t.dim)
                 .hover((s) => s.text_color(t.foreground))
                 .on_click(() => openOverlay({ mod: "agents-plus", kind: "popup", width: 200, height: 232, props: { sortMenu: true } }))
-                .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)), `Sort agents: ${sort.label} · Pinned: ${pinModeOf(shared(PIN_KEY)).label}`),
+                .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)), `Sort agents: ${sort.label} · Pinned: ${pinModeOf(shared(PIN_KEY)).label}`, null, "top_right"),
             ),
         ),
       )

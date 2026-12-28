@@ -28,16 +28,16 @@ const namesOff = namesFixture(false);
 const glassSource = readFileSync(new URL("../../mods/files-plus/glass.js", import.meta.url), "utf8")
   .replace(/^import .*;\n/gm, "").replaceAll("export ", "");
 /** glass.js drawn with a fixture's own GPUI elements. */
-export function glassFixture(div, PathBuilder, Background, v_flex = div) {
+export function glassFixture(div, PathBuilder, Background, v_flex = div, settings = () => ({ zoom: 1 })) {
   const HoverCard = { new(id) {
     const node = div().id(id);
     node.trigger = child => node.child(child);
     node.content = child => { node.hoverContent = child; return node; };
     return node;
   } };
-  return new Function("div", "PathBuilder", "Background", "v_flex", "HoverCard", "TYPE",
-    glassSource + "\nreturn { cardFill, rim, glassDialog, menuSurface, popoverSurface, menuRow, hoverDetails, hoverHint };")(
-    div, PathBuilder, Background, v_flex, HoverCard, TYPE);
+  return new Function("div", "PathBuilder", "Background", "v_flex", "HoverCard", "TYPE", "settings",
+    glassSource + "\nreturn { cardFill, rim, glassDialog, menuSurface, popoverSurface, menuRow, hoverDetails, hoverHint, measureRow, rowDetails };")(
+    div, PathBuilder, Background, v_flex, HoverCard, TYPE, settings);
 }
 
 // UI fixtures strip module imports; provide the same scale to their evaluated source.
@@ -48,7 +48,7 @@ export function uiFunction(...parameters) {
     Desk: class { tick() {} close() {} }, DOCK_BADGE_KEY, KEEP_AWAKE_KEY, ...switcher, fileIconPath, cacheNote, iconTabs() {},
     hn: namesOff.hn, namesHidden: namesOff.namesHidden, namesToggle: namesOff.namesToggle, HIDE_NAMES_KEY: namesOff.HIDE_NAMES_KEY };
   // The hover surface needs the test's own elements just like the row it wraps.
-  const surfaces = ["hoverHint", "hoverDetails"].filter(name => !parameters.includes(name) && (parameters.at(-1).includes(name + "(") || parameters.at(-1).includes("refreshButton(")));
+  const surfaces = ["hoverHint", "hoverDetails", "measureRow", "rowDetails"].filter(name => !parameters.includes(name) && (parameters.at(-1).includes(name + "(") || parameters.at(-1).includes("refreshButton(")));
   if (parameters.includes("div") && surfaces.length) {
     for (const name of surfaces) delete defaults[name];
     defaults.glassFixture = glassFixture;

@@ -3,7 +3,7 @@
 import { div, PathBuilder, Background } from "gpui-kit";
 import { TYPE } from "./type-scale.js";
 import { HoverCard, v_flex } from "gpui-base";
-import { openOverlay as showOverlay, theme, spaces, panes, appHome, readTextFile } from "herdr";
+import { openOverlay as showOverlay, theme, settings, spaces, panes, appHome, readTextFile } from "herdr";
 
 /** A card's own fill: the theme background, or nothing where the layout already painted the glass. */
 export const cardFill = t => t.glass_side ? "#00000000" : t.background;
@@ -104,20 +104,40 @@ export function workspaceDialog(action, args, activePane = false) {
 
 // HoverCard owns its trigger's outer box. Pass a slot when a label must grow,
 // shrink or share a row with trailing actions. Keep events on the original control.
-export function hoverHint(t, id, trigger, text, slot = null) {
-  return hoverDetails(t, "hint-" + id, trigger, text, "top_center", slot);
+// Beside a sidebar's right edge pass "top_right": the hint opens into the sidebar and wraps to its "row" width.
+export function hoverHint(t, id, trigger, text, slot = null, anchor = "top_center") {
+  return hoverDetails(t, "hint-" + id, trigger, text, anchor, slot, anchor === "top_right" ? "row" : null);
 }
 
-function hoverBody(t, id, text) {
+// A sidebar can be dragged to any width, so its rows report their own. Rows drawn at the
+// same width share a key: the first report redraws the list and the rest change nothing.
+const rowWidths = new Map();
+export function measureRow(key, row) {
+  return row.on_size_change((size, cx) => {
+    // Sizes arrive in window pixels, while the card is laid out before zoom.
+    const width = size.width / (Number(settings().zoom) || 1);
+    if (Math.abs((rowWidths.get(key) ?? 0) - width) <= 1) return;
+    rowWidths.set(key, width);
+    cx.notify();
+  });
+}
+
+/** Details of a whole row: the card starts at the row's left edge and stops at its right one. */
+export function rowDetails(t, id, row, text, fit = id, slot = null) {
+  if (t?.glass_side && t.glass_rim && text) measureRow(fit, row);
+  return hoverDetails(t, id, row, text, "top_left", slot, fit);
+}
+
+function hoverBody(t, id, text, limit = Infinity) {
   const [title, ...lines] = String(text).split("\n");
   if (!lines.length) {
-    return div().px(9).py(5).max_w(316).min_w(0).rounded(8).shadow_lg()
+    return div().px(9).py(5).max_w(Math.min(316, limit)).min_w(0).rounded(8).shadow_lg()
       .bg(tint(t.background, "fb")).text_color(t.foreground).text_size(TYPE.sm)
       .line_height("17px").whitespace_normal()
       .when(title.length > 240, el => el.id(id + "-text").max_h(310).overflow_y_scroll())
       .child(title);
   }
-  return popoverSurface(t, v_flex().max_w(364).min_w(0).px(13).py(11).gap(5))
+  return popoverSurface(t, v_flex().max_w(Math.min(364, limit)).min_w(0).px(13).py(11).gap(5))
     .text_color(t.foreground).text_size(TYPE.md).whitespace_normal()
     .child(div().min_w(0).font_semibold().line_height("18px").child(title))
     .child(div().min_w(0).text_color(t.muted).text_size(TYPE.sm)
@@ -126,14 +146,16 @@ function hoverBody(t, id, text) {
 }
 
 // Native hints take only text. Use the same trigger and accessible name in both themes.
-export function hoverDetails(t, id, trigger, text, anchor = "top_left", slot = null) {
+// `fit` names the measured row the card must not outgrow. Without one it keeps its full width,
+// which the collapsed rail needs because its icons have no text of their own.
+export function hoverDetails(t, id, trigger, text, anchor = "top_left", slot = null, fit = null) {
   if (text == null) return trigger;
   if (!t?.glass_side || !t.glass_rim) return trigger.tooltip(text);
   if (!text) return trigger;
   if (slot) trigger.w_full();
   const key = "workspace-hover-" + id;
   const card = HoverCard.new(key).anchor(anchor).open_delay(500).close_delay(70)
-    .trigger(trigger).content(hoverBody(t, key, text));
+    .trigger(trigger).content(hoverBody(t, key, text, rowWidths.get(fit)));
   return slot ? slot.child(card) : card;
 }
 

@@ -1,4 +1,4 @@
-import { hoverHint, hoverDetails, popoverSurface, openOverlay, menuRow } from "./glass.js";
+import { hoverHint, hoverDetails, rowDetails, popoverSurface, openOverlay, menuRow } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Input, Popover, ScrollHandle } from "gpui-base";
@@ -204,7 +204,7 @@ export default class UnifiedSidebar {
         .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
         .on_mouse_up("left", (_event, cx) => { cx.stop_propagation(); owner.drag = owner.over = null; })
         .on_click((_event, cx) => { cx.stop_propagation(); this.unpinDirectory(row, owner, cx); }))
-      .child(svg(chrome("pin")).size(12)), !this.popupTooltipState?.open ? disabled ? row.target.reason || "Pin actions unavailable for this directory" : title : null);
+      .child(svg(chrome("pin")).size(12)), !this.popupTooltipState?.open ? disabled ? row.target.reason || "Pin actions unavailable for this directory" : title : null, null, "top_right");
   }
   hoverRow(row, on, cx) {
     const next = on ? row.id : this.hovered === row.id ? null : this.hovered;
@@ -369,7 +369,7 @@ export default class UnifiedSidebar {
       .when(statusText, el => el.child(div().id("unified-status-text-" + row.id).flex_none().text_size(TYPE.xs).font_medium().text_color(statusColor).child(ownStatus))), !glass && !this.popupTooltipState?.open ? ownStatus : null) : null;
     const pinControl = !agent ? directoryPin : showAgentPin ? hoverHint(t, "unified-pin-" + row.id, div().id("unified-pin-" + row.id).size(19).flex_none().rounded(4).flex().items_center().justify_center().text_color(row.pinned ? t.accent : t.dim)
       .cursor_pointer().hover(el => el.bg(t.hover)).on_mouse_down("left", (_event, cx) => cx.stop_propagation()).on_mouse_up("left", (_event, cx) => cx.stop_propagation())
-      .on_click((_event, cx) => { cx.stop_propagation(); this.pin(row, cx); }).child(svg(chrome(row.pinned ? "pin-off" : "pin")).size(12)), !this.popupTooltipState?.open ? row.pinned ? "Unpin agent" : "Pin agent" : null) : null;
+      .on_click((_event, cx) => { cx.stop_propagation(); this.pin(row, cx); }).child(svg(chrome(row.pinned ? "pin-off" : "pin")).size(12)), !this.popupTooltipState?.open ? row.pinned ? "Unpin agent" : "Pin agent" : null, null, "top_right") : null;
     const actions = h_flex().id("unified-actions-" + row.id).w(actionWidth).h(19).flex_none().gap(SIDEBAR_COLUMNS.gap).items_center()
       .when(pinWidth > 0, el => el.child(div().id((agent ? "unified-agent-pin-slot-" : "unified-directory-pin-slot-") + row.id).size(pinWidth).flex_none().when(Boolean(pinControl), el => el.child(pinControl))))
       .when(statusWidth > 0, el => el.child(div().id("unified-status-slot-" + row.id).w(statusWidth).h(19).flex_none().flex().items_center().justify_end().when(Boolean(statusControl), el => el.child(statusControl))));
@@ -407,7 +407,7 @@ export default class UnifiedSidebar {
       .child(actions);
     const entry = decorate(body);
     // Keep the action targets attached to the row inside the hover trigger.
-    return this.popupTooltipState?.open || this.toolbarMenu ? entry : hoverDetails(t, this.tooltipKey("entity-" + row.id), entry, tooltip);
+    return this.popupTooltipState?.open || this.toolbarMenu ? entry : rowDetails(t, this.tooltipKey("entity-" + row.id), entry, tooltip, "row");
   }
   projectGap(row, index) {
     const previous = this.result?.rows?.[index - 1];
@@ -421,7 +421,7 @@ export default class UnifiedSidebar {
       .when(!disabled, el => el.cursor_pointer().hover(node => node.bg(t.hover)).on_click((_event, cx) => this.navigate(row, cx)))
       .child(div().flex_1().min_w(0).truncate().child(hn.title(row.title)))
       .when(Boolean(row.status), el => el.child(div().flex_none().text_color(t[row.status] || t.dim).child(statusName(row.status))));
-    return this.popupTooltipState?.open ? entry : hoverDetails(t, this.tooltipKey("record-" + row.id), entry, title);
+    return this.popupTooltipState?.open ? entry : rowDetails(t, this.tooltipKey("record-" + row.id), entry, title, "row");
   }
   draw(row, index, frame, owner, cx, canonical) {
     if (row.kind === "record") return this.recordRow(row, index, theme());
@@ -446,7 +446,7 @@ export default class UnifiedSidebar {
         .when(row.id === "section:pinned", el => el.child(svg(chrome("pin")).size(10)))
         .when(Boolean(row.status), el => el.child(statusMark(t, row.status, 5, 11))))
       .child(div().flex_1().font_semibold().child(row.title || row.name || "Workspaces"))
-      .when(Boolean(row.count ?? row.childCount), el => el.child(hoverHint(t, `unified-section-count-${row.id}`, div().id(`unified-section-count-${row.id}`).text_size(TYPE.xs).child(String(row.count ?? row.childCount)), !this.popupTooltipState?.open ? countTooltip(row.count ?? row.childCount, "item") : null)));
+      .when(Boolean(row.count ?? row.childCount), el => el.child(hoverHint(t, `unified-section-count-${row.id}`, div().id(`unified-section-count-${row.id}`).text_size(TYPE.xs).child(String(row.count ?? row.childCount)), !this.popupTooltipState?.open ? countTooltip(row.count ?? row.childCount, "item") : null, null, "top_right")));
     if (row.kind === "group") return h_flex().id(this.tooltipKey(`unified-readonly-group-${row.id}`)).relative().w_full().min_w(0).min_h(28).mt(spacing).pl(4 + depth * TREE_STEP).pr(SIDEBAR_COLUMNS.inset).gap(5).flex_none().items_center().bg("#00000000").rounded(4).hover(el => el.bg(t.hover)).children(this.guides(row, t, index))
       .on_hover((on, cx) => this.hoverRow(row, on, cx))
       .when(Boolean(row.foldable), el => el.cursor_pointer().on_click((_event, cx) => this.fold(row, cx)))
@@ -456,7 +456,7 @@ export default class UnifiedSidebar {
       .child(div().flex_1().min_w(0).truncate().text_size(TYPE.md).font_semibold().child(hn.name(row.title || row.name) || "Workspaces"))
       .child(h_flex().w(SIDEBAR_COLUMNS.pin * 2 + SIDEBAR_COLUMNS.gap).flex_none().gap(SIDEBAR_COLUMNS.gap).items_center()
         .child(div().size(SIDEBAR_COLUMNS.pin).flex_none().when(Boolean(pin), el => el.child(pin)))
-        .child(div().w(SIDEBAR_COLUMNS.pin).min_w(0).flex_none().truncate().text_right().text_size(TYPE.sm).text_color(t.dim).when(row.folded && Boolean(row.count ?? row.childCount), el => el.child(hoverHint(t, "readonly-count-" + row.id, div().child(String(row.count ?? row.childCount)), this.popupTooltipState?.open ? null : countTooltip(row.count ?? row.childCount, "item"))))));
+        .child(div().w(SIDEBAR_COLUMNS.pin).min_w(0).flex_none().truncate().text_right().text_size(TYPE.sm).text_color(t.dim).when(row.folded && Boolean(row.count ?? row.childCount), el => el.child(hoverHint(t, "readonly-count-" + row.id, div().child(String(row.count ?? row.childCount)), this.popupTooltipState?.open ? null : countTooltip(row.count ?? row.childCount, "item"), null, "top_right")))));
     const projectIcon = row.kind === "space" && row.sourceGroup?.rows?.length === 1 ? owner.projectIcon?.(row.sourceGroup, 16) : null;
     return this.entityRow(row, index, frame, cx, pin, projectIcon, entry => entry
       .when(row.kind === "space", el => el.mt(spacing))
@@ -506,7 +506,7 @@ export default class UnifiedSidebar {
           props: { role: "reopen", key: item.key, closedAt: item.closedAt } }))
         .child(div().text_size(TYPE.xs).text_color(t.dim).child(({ claude: "Claude", codex: "Codex", agy: "agy" })[item.provider] || ""))
         .child(div().flex_1().min_w(0).truncate().child(title));
-      return this.popupTooltipState?.open ? entry : hoverDetails(t, this.tooltipKey("recent-" + item.key), entry, ["Resume " + title, hn.path(item.cwd)].join("\n"));
+      return this.popupTooltipState?.open ? entry : rowDetails(t, this.tooltipKey("recent-" + item.key), entry, ["Resume " + title, hn.path(item.cwd)].join("\n"), "row");
     })];
   }
   render(frame, owner, cx) {
@@ -533,7 +533,7 @@ export default class UnifiedSidebar {
       const button = normalButton(id, svg(icon).size(CONTROL.glyph).flex_none(), action, disabled)
         .w(CONTROL.height).min_w(CONTROL.height).p(0).text_color(active ? t.accent : t.muted)
         .when(collapsed, el => el.size(28).rounded(7)).accessibility_label(title);
-      return hoverHint(t, id, button, this.popupTooltipState?.open ? null : title);
+      return hoverHint(t, id, button, this.popupTooltipState?.open ? null : title, null, "top_right");
     };
     const changeView = (mode, cx) => { owner.save({ ...owner.state(), mode }); this.page = 0; this.cacheKey = null; cx.notify(); };
     const changeFilter = (filter, cx) => { owner.projectFilter = filter; setShared(FILTER_KEY, filter); this.page = 0; this.cacheKey = null; cx.notify(); };
