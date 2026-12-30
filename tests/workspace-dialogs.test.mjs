@@ -244,6 +244,10 @@ test("glass hints keep click and accessibility on the trigger, and sizing on its
   const details = hoverHint(glass, "agent", div(), "Task\nLocal · Idle").hoverContent, [text] = details.children;
   assert.deepEqual([details.attrs.max_h, details.attrs.overflow_y_scroll, text.attrs.overflow_y_scroll], [350, undefined, true]);
   assert.deepEqual(text.children.map(line => line.children[0]), ["Task", "Local · Idle"]);
+  // Nothing behind a floating card may show through, not even where a layout gives the color an alpha.
+  const sheer = { ...glass, background: "#101010cc", popover: "#202020cc" };
+  assert.equal(hoverHint(sheer, "agent", div(), "Task\nLocal · Idle").hoverContent.attrs.bg, "#101010");
+  assert.equal(hoverHint(sheer, "open", div(), "Open").hoverContent.attrs.bg, "#202020");
   const long = "目录/".repeat(130);
   const path = hoverHint(glass, "file", div(), long).hoverContent;
   assert.equal(path.attrs.overflow_y_scroll, true);

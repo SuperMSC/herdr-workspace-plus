@@ -358,7 +358,7 @@ The layout keeps its name, blocks and shortcuts. The previous file goes to `layo
 
 **Motion**, on by default under **Settings → Look**, slides the highlight to the tab you switch to and lets the status dot of an agent that needs you breathe, in the tab bar and the sidebar. The dot breathes for a minute when the agent starts to need you, and again when you come back to Herdr after more than ten seconds. It does not go on forever because a running animation keeps Herdr redrawing. What is in front of you stays still: the selected tab, and the focused agent in the sidebar. If Herdr's tab bar has changed in a way the script can still style but not animate, it says so and the tabs stay still. If it cannot be styled either, a new layout keeps Herdr's own look, and a glass layout you already have stays as it is.
 
-The glass is drawn inside Herdr's window and does not show the desktop. It stays dark in the light appearance. Menus and dialogs are nearly solid because Herdr cannot blur what is behind them. A terminal program that paints its own background shows as a solid block inside its card.
+The glass is drawn inside Herdr's window and does not show the desktop. It stays dark in the light appearance. Menus and dialogs are solid because Herdr cannot blur what is behind them. A terminal program that paints its own background shows as a solid block inside its card.
 
 The cards and their lit edge are inspired by [Herdr Glass](https://github.com/noah4520/herdr-glass) and [Echo](https://github.com/cdownsimon/herdr-echo), the motion by [Merdr](https://github.com/melik-droid/Merdr) and [Huntaway](https://github.com/Hon-Lu/herdr-threads).
 

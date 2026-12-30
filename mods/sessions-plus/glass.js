@@ -68,11 +68,11 @@ function light(t, height) {
     .child(globalThis.window.paint_path(sheens.get(arc), glow).absolute().top(0).left(0).size_full());
 }
 
-// Floating cards use a denser tint than the sidebar so terminal text stays behind them. They are as dark as the
-// terminals they cover, where a shadow hardly shows, so a thin ring marks their edge.
+// Floating cards are solid. Herdr cannot blur what is behind them, and on cards this dark even a faint trace of text
+// shows. A shadow hardly shows there, so a thin ring marks their edge.
 // A native terminal menu already has a frame, even on a glass layout.
 function floatingCard(t, body, dialog, framed) {
-  body.relative().rounded(framed ? 7 : 14).bg(tint(t.background, dialog ? "f9" : "f5"));
+  body.relative().rounded(framed ? 7 : 14).bg(t.background.slice(0, 7));
   if (!framed) body.shadow_xl();
   return body.when(Boolean(globalThis.window?.paint_path), el => el.child(light(t, dialog ? 168 : 100))
     .when(!framed, el => el.child(div().absolute().top(0).left(0).size_full().rounded(14).border_1().border_color(tint(t.glass_rim, "24")))
@@ -171,7 +171,7 @@ function hoverBody(t, id, text, limit = Infinity) {
   const [title, ...lines] = String(text).split("\n");
   if (!lines.length) {
     return div().px(9).py(5).max_w(Math.min(316, limit)).min_w(0).rounded(8).shadow_lg()
-      .bg(tint(t.popover || t.background, "fb")).text_color(t.foreground).text_size(TYPE.sm)
+      .bg((t.popover || t.background).slice(0, 7)).text_color(t.foreground).text_size(TYPE.sm)
       .line_height("17px").whitespace_normal()
       .when(title.length > 240, el => el.id(id + "-text").max_h(310).overflow_y_scroll())
       .child(title);
