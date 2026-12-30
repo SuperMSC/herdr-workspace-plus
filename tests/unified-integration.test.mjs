@@ -94,7 +94,7 @@ test('the framed unified sidebar takes its gap and corners from the selected Pan
   } } };
   const draw = (choice, theme = { background: '#101010' }) => {
     const frames = [], f = fixture(undefined, 'project', {
-      v_flex: element, layoutOptions: () => ({ pane_gaps: choice }), theme: () => theme, rim: (_t, inset) => ({ rim: inset }),
+      v_flex: element, layoutOptions: () => ({ pane_gaps: choice }), theme: () => theme, edges: (_t, r) => ({ edges: r }),
       UnifiedSidebar: class { init() {} render(frame) { frames.push(frame); return element(); } close() {} },
     });
     Object.assign(f.layout, { options, children: [
@@ -106,7 +106,7 @@ test('the framed unified sidebar takes its gap and corners from the selected Pan
   // A named choice still frames the list, with the panel's corner radius rather than a fixed 12.
   let { tree, frame } = draw('roomy');
   assert.equal(tree.attrs.id, 'workspace-project-frame'); assert.equal(tree.attrs.px, 6); assert.equal(tree.children[0].attrs.rounded, 11);
-  assert.equal(tree.children[0].attrs.bg, '#101010'); assert.equal(tree.children[0].children.some(child => child.rim), false);
+  assert.equal(tree.children[0].attrs.bg, '#101010'); assert.equal(tree.children[0].children.some(child => child.edges), false);
   // Framed: 1pt border + 31pt toolbar = the panel's 0pt padding + 32pt header.
   assert.equal(frame.headerHeight, 31);
   // Without a sheet or panel entry the pane's own gap and corners apply.
@@ -115,7 +115,7 @@ test('the framed unified sidebar takes its gap and corners from the selected Pan
   // A glass layout rounds its panel without corner cuts and gives the list its own see-through fill.
   ({ tree, frame } = draw('glass', { background: '#1c2029', glass_side: '#2a313d80', glass_rim: '#ffffff47' }));
   assert.equal(tree.children[0].attrs.rounded, 14); assert.equal(tree.children[0].attrs.bg, '#2a313d80');
-  assert.deepEqual(tree.children[0].children.filter(child => child.rim), [{ rim: 14 }]);
+  assert.deepEqual(tree.children[0].children.filter(child => child.edges), [{ edges: 13 }]);
   // Its panel has a border of its own, which moves the panel's header down by the same 1pt.
   assert.equal(frame.headerHeight, 32);
   // Off, or a choice the layout does not declare, leaves the list unframed.

@@ -8,7 +8,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { installedLayoutName } from "./layout-name.mjs";
 import { removeStatsOptions, WORKSPACE_TABS } from "./workspace-layout.mjs";
-import { glassLayout, glassTabs, hasRoundedTabs, isGlass, PICTURE, UnsupportedTabs, useSidebarTop } from "./workspace-look.mjs";
+import { darkenGlass, glassLayout, glassTabs, hasRoundedTabs, isGlass, PICTURE, UnsupportedTabs, useSidebarTop } from "./workspace-look.mjs";
 
 const CARD_MODS = ["files-plus", "sessions-plus", "project-spaces"];
 const info = path => lstatSync(path, { throwIfNoEntry: false });
@@ -126,7 +126,8 @@ export const hasTabs = home => ["main.js", "sidebar.js", "mod.json"].every(file 
 
 /**
  * The glass version of a sheet layout, with its private tab bar installed. Null when this layout or Herdr release cannot
- * take the look. A layout that is glass already may have been edited since, so only its tabs are brought up to date.
+ * take the look. A layout that is glass already may have been edited since, so only its tabs are brought up to date,
+ * and the colors and picture of the earlier gray look where they are still the pack's own.
  * `notes` collects what was done to the tab bar, or why nothing was.
  */
 export function withGlass(home, layout, notes = []) {
@@ -192,6 +193,7 @@ export function withGlass(home, layout, notes = []) {
     notes.push("The tab bar differs from the one this pack knows, so its tabs stay still.");
     if (!isGlass(layout)) glass.options.motion.description = "Pulse agents that need you in the sidebar.";
   }
+  if (darkenGlass(glass)) notes.push("Changed the gray picture and card colors to the dark blue ones. Colors you had edited stay.");
   tabs.content.mod = WORKSPACE_TABS;
   if (useSidebarTop(glass) && isGlass(layout)) notes.push("The sidebar's Fold button now goes to the narrowest rail.");
   return glass;
@@ -216,7 +218,7 @@ export function configureToolbar(home, notes = []) {
   else notes.push("The installed mods are older than this look. Run node update.mjs first.");
   const statsChanged = next && removeStatsOptions(next);
   const changed = next !== null && JSON.stringify(next) !== JSON.stringify(layout);
-  if (changed && (!isGlass(layout) || statsChanged || next.terminal_menu !== layout.terminal_menu || next.toast !== layout.toast || useSidebarTop(structuredClone(layout)))) {
+  if (changed && (!isGlass(layout) || statsChanged || next.terminal_menu !== layout.terminal_menu || next.toast !== layout.toast || next.background?.image !== layout.background?.image || useSidebarTop(structuredClone(layout)))) {
     // A hidden folder: Herdr lists every layouts/*.json as a layout, but not files in dot folders.
     backup = join(layouts, ".agent-workspace-backups", `${basename(path, ".json")}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
     mkdirSync(dirname(backup), { recursive: true });

@@ -549,7 +549,7 @@ test("hover preview discards late results and avoids reads when disabled",async(
  assert.equal(f.view.preview,null);
  f.view.hoverRow(row,true,f.cx);f.advance(850);await tasks[1];assert.equal(f.view.preview.text,"sample");
  // The pin covers the glyph while hovering, so the card names the status above the preview.
- const card=nodes(f.render()).find(n=>n.attrs.id==="workspace-hover-entity-"+row.id);assert.deepEqual(card.hoverContent.childNodes[1].childNodes,["Working\n\nsample"]);
+ const card=nodes(f.render()).find(n=>n.attrs.id==="workspace-hover-entity-"+row.id);assert.deepEqual(card.hoverContent.childNodes[0].childNodes[1].childNodes,["Working\n\nsample"]);
  f.view.hoverRow(row,false,f.cx);f.storage.set("project-spaces.preview.v1",false);
  f.view.hoverRow(row,true,f.cx);f.advance(1000);assert.equal(tasks.length,2);
  // Herdr's own hint in other themes opens after half a second.

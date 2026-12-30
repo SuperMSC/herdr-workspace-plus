@@ -8,7 +8,7 @@ Native Herdr mods for files, Git changes, saved agent sessions, project navigati
 
 ## Workspace popups
 
-The glass layout uses the same borderless cards for task, project and session details, workspace close confirmations and rename prompts. When a menu is open, the originating sidebar hides its details. Hide names suppresses live terminal previews.
+The glass layout uses the same rounded cards for task, project and session details, workspace close confirmations and rename prompts. When a menu is open, the originating sidebar hides its details. Hide names suppresses live terminal previews.
 
 Details of a sidebar or Sessions row are never wider than the row. They open after the pointer has rested on the row for a second, follow the panel as you drag it, wrap when it gets narrow, and stop growing at 364px. Hints on the left sidebar's right-hand buttons open into the sidebar. The collapsed rail only has icons, so its details still open past its edge.
 
@@ -18,15 +18,16 @@ Run `node update.mjs`, `node configure-toolbar.mjs` and `node configure-launcher
 
 ## 0.28.0
 
-To update an existing installation, run `node update.mjs`, `node configure-toolbar.mjs` and `node configure-launcher.mjs` in order. The second command removes the old statistics group from Look and backs up a changed layout in `layouts/.agent-workspace-backups/`.
+To update an existing installation, run `node update.mjs`, `node configure-toolbar.mjs` and `node configure-launcher.mjs` in order. The second command changes the gray glass look to the dark blue one, removes the old statistics group from Look and backs up a changed layout in `layouts/.agent-workspace-backups/`.
 
+- **The glass look is darker, with more glass to it.** Terminals are nearly black cards over a new dark blue picture. The sidebar and the right panel let more of the picture through, and light falls on their edges from the top left. The focused pane has a pale blue edge. An installed layout changes when you run `node configure-toolbar.mjs`; see [Glass look](#glass-look).
 - Right-click a tab to **Pin tab** or **Unpin tab**. Pins stay first in their space. Unpin before closing the tab, its last pane or its space from Workspace controls. **Copy reference** copies the clicked terminal’s hc address, space, tab, program and folder. On a tab it includes all live terminals in that tab. It copies actual names and paths, even with Hide names on.
 - **Space finder** opens with **Cmd+Option+T** on macOS (**Ctrl+Alt+T** elsewhere, when free), **Find tab…** on a tab or the command palette. It starts on Needs you if any tab is blocked. Press **/** for fuzzy search, **Esc** to leave the field, **A/B/W/D/I** for All, Needs you, Working, Done or Idle, and **↑/↓** then **Enter** to jump.
 - **Search terminals** finds text in the output of every local terminal. Open it with **Cmd+Option+F** on macOS (**Ctrl+Alt+F** elsewhere, when free), from **Launch**, **Tools** or the command palette. Matches are grouped by terminal, newest first; **Enter** shows the terminal and selects the text. Shells, and ordinary programs shown in a tab, are searched 2,000 lines back. Full-screen programs such as Claude Code and Codex keep no history, so only their current screen is searched, plus their saved session: a match there opens the terminal without a jump. Nothing is stored, and the search is off while Hide names is on.
 - **Other live terminals** in the unified sidebar lists local and remote terminals that run without a tab, for example ones started with `hc run --bg` outside Herdr, or ones whose parent terminal is gone. The latter could not be clicked before. A click peeks at one. The new button on its row opens it in a tab of the shown space, when both are on the same machine. A terminal started from a terminal in Herdr is listed below that one while it runs; click it, then keep it as a tab from the window that opens.
 - Open **Changes → ⋯ → Git Workbench** or use the command palette. Start with the workspace folders, then choose up to eight repositories on that machine per space. **Browse…** is local only. Expand each branch’s staged and unstaged trees, click a file for its diff or right-click it for file actions. The minus removes a listing. Removing the last saved entry restores the workspace defaults.
 - **Changes** starts with folders collapsed in both Staged and Unstaged. Refreshing keeps your choices for existing folders. The header button expands or collapses all folders.
-- Workspace menus and dialogs now use a single rounded surface with a soft shadow. Shortcuts line up as plain text on the right.
+- Workspace menus and dialogs now use a single rounded surface with a thin lit edge and a soft shadow. Shortcuts line up as plain text on the right.
 - Project and directory context menus can now use up to 680 logical pixels and the unified display menu up to 720, within 85% of the viewport. Long menus hide the scrollbar and scroll with the wheel or arrow keys.
 - On compatible Herdr versions, the tab, **+**, hidden tabs and default terminal menus use private copies. Herdr's bundled files and custom terminal menu choices stay intact. Herdr still draws the terminal menu's outer edge and its own system dialogs.
 - Terminal pane headers now use a 14 pt program icon in a 20 pt rounded tile.
@@ -353,11 +354,11 @@ node update.mjs
 node configure-toolbar.mjs
 ```
 
-The layout keeps its name, blocks and shortcuts. The previous file goes to `layouts/.agent-workspace-backups/`; move it back to `layouts/Agent-Workspace.json` to return to it. On a layout that already has the look, the script only brings the tab bar up to date and keeps your own changes. When it cannot apply the look, it changes nothing and prints why. For your own picture, put it in the Herdr home and set `background.image` in `layouts/Agent-Workspace.json`.
+The layout keeps its name, blocks and shortcuts. The previous file goes to `layouts/.agent-workspace-backups/`; move it back to `layouts/Agent-Workspace.json` to return to it. On a layout that already has the look, the script brings the tab bar up to date and keeps your own changes. If the layout still has the gray picture of earlier versions, the script also changes that picture and the card colors you have not edited to the dark blue look. It does so each time it runs. To keep the gray one, or go back to it, copy `mods/files-plus/glass/graphite.jpg` to another folder in the Herdr home. Then set `background.image` to that copy in the layout that still has the gray colors: your layout before you run the script, or the backup you moved back afterwards. When it cannot apply the look, it changes nothing and prints why. For your own picture, put it in the Herdr home and set `background.image` in `layouts/Agent-Workspace.json`.
 
 **Motion**, on by default under **Settings → Look**, slides the highlight to the tab you switch to and lets the status dot of an agent that needs you breathe, in the tab bar and the sidebar. The dot breathes for a minute when the agent starts to need you, and again when you come back to Herdr after more than ten seconds. It does not go on forever because a running animation keeps Herdr redrawing. What is in front of you stays still: the selected tab, and the focused agent in the sidebar. If Herdr's tab bar has changed in a way the script can still style but not animate, it says so and the tabs stay still. If it cannot be styled either, a new layout keeps Herdr's own look, and a glass layout you already have stays as it is.
 
-The glass is drawn inside Herdr's window and does not show the desktop. It stays dark in the light appearance. Menus and dialogs are solid because Herdr cannot blur what is behind them. A terminal program that paints its own background shows as a solid block inside its card.
+The glass is drawn inside Herdr's window and does not show the desktop. It stays dark in the light appearance. Menus and dialogs are nearly solid because Herdr cannot blur what is behind them. A terminal program that paints its own background shows as a solid block inside its card.
 
 The cards and their lit edge are inspired by [Herdr Glass](https://github.com/noah4520/herdr-glass) and [Echo](https://github.com/cdownsimon/herdr-echo), the motion by [Merdr](https://github.com/melik-droid/Merdr) and [Huntaway](https://github.com/Hon-Lu/herdr-threads).
 

@@ -3,17 +3,24 @@
 import { spawnSync } from "node:child_process";
 import { alignLists, SHEET_FOOTER_HEIGHT } from "./workspace-layout.mjs";
 
-export const PICTURE = "mods/files-plus/glass/graphite.jpg";
+export const PICTURE = "mods/files-plus/glass/obsidian-blue.jpg";
 const colors = {
   // Nothing may paint between the picture and the cards.
   chrome: "#00000000", canvas: "#00000000",
   // Dialogs, menus and inverse text still need solid colors; only the cards are glass.
-  // Like graphite's own: surface equals background, and popovers are one step lighter.
-  background: "#1c2029", surface: "#1c2029", popover: "#2a2e37",
+  // Each is one step lighter: dialogs, rows on a card, small hints.
+  background: "#0e131b", surface: "#141a24", popover: "#1a212d",
   raised: "#ffffff1a", hover: "#ffffff12", selected: "#ffffff1f", border: "#ffffff21", input: "#ffffff33",
   muted: "#bcc3d0", dim: "#959dac",
-  // Read by the mods' glass.js: the sidebar card's fill and the lit top edge of a card.
-  glass_side: "#2a313d80", glass_rim: "#ffffff47",
+  // Read by the mods' glass.js: the sidebar card's fill and the light on a card's edge.
+  glass_side: "#0d111866", glass_rim: "#ffffff99",
+};
+// Text sits on nearly black cards; the sidebar and the panel let a little more of the picture through.
+const PANE = "#07090ca8", FOCUS = "#a9cbff66", PANEL = "#0a0e1485";
+// The gray look, which came first. Its picture still ships, because update.mjs leaves an installed layout as it is.
+const GRAY = {
+  picture: "mods/files-plus/glass/graphite.jpg", pane: "#1c2029c4", focus: "#ffffff57", panel: "#222834a6",
+  colors: { background: "#1c2029", surface: "#1c2029", popover: "#2a2e37", glass_side: "#2a313d80", glass_rim: "#ffffff47" },
 };
 // Herdr ignores the opaque corners cut over a picture, so the cards round themselves.
 const card = { radius: 14, corners: null, border: { width: 1, color: "border" }, shadow: "lg" };
@@ -40,8 +47,8 @@ export function glassLayout(original) {
         patch[id] = { ...patch[id], size: { px: patch.sheet.gap } };
     }
     const content = (patch.main ??= {}).content ??= {};
-    content.pane = { ...content.pane, ...card, background: "#1c2029c4", focus: { width: 1, color: "#ffffff57" } };
-    patch.panel = { ...patch.panel, ...card, background: "#222834a6" };
+    content.pane = { ...content.pane, ...card, background: PANE, focus: { width: 1, color: FOCUS } };
+    patch.panel = { ...patch.panel, ...card, background: PANEL };
   }
   layout.preview = "mods/files-plus/glass/preview.svg";
   if (!layout.background?.image) layout.background = { image: PICTURE, fit: "cover" };
@@ -68,6 +75,24 @@ export function glassLayout(original) {
     bar.size = { px: SHEET_FOOTER_HEIGHT + bar.content.props.topInset };
   }
   return alignLists(layout).layout;
+}
+
+/**
+ * Change a glass layout from the gray look to the present one, and say whether it did. Only values the pack wrote
+ * change. A picture of your own means the look is yours, so then nothing does.
+ */
+export function darkenGlass(layout) {
+  if (!isGlass(layout) || layout.background?.image !== GRAY.picture) return false;
+  const swap = (owner, key, from, to) => { if (owner?.[key] === from) owner[key] = to; };
+  layout.background.image = PICTURE;
+  for (const [name, color] of Object.entries(GRAY.colors)) swap(layout.colors, name, color, colors[name]);
+  for (const patch of Object.values(layout.options?.pane_gaps?.set ?? {})) {
+    const pane = patch.main?.content?.pane;
+    swap(pane, "background", GRAY.pane, PANE);
+    swap(pane?.focus, "color", GRAY.focus, FOCUS);
+    swap(patch.panel, "background", GRAY.panel, PANEL);
+  }
+  return true;
 }
 
 /** Use the pack's row above the sidebar, whose Fold button goes to the narrowest rail. Changes only Herdr's own. */

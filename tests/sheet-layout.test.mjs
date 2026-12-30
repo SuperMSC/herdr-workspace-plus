@@ -247,6 +247,10 @@ test("--rebuild-layout gives an old layout the glass look, keeps its choices and
   f.save({ ...rebuilt, background: "#101014" });
   f.rebuild();
   assert.deepEqual(f.read(), { ...rebuilt, background: "#101014" });
+  // The gray look's bundled picture is the pack's, not yours.
+  f.save({ ...rebuilt, background: { image: "mods/files-plus/glass/graphite.jpg", fit: "contain" } });
+  f.rebuild();
+  assert.deepEqual(f.read(), { ...rebuilt, background: { ...rebuilt.background, fit: "contain" } });
   // So does the picture of an older layout, and the dark one of its two themes. A plain color would hide the look.
   f.save({ ...oldLayout(), background: picture, theme: { light: "paper", dark: "moss" } });
   f.rebuild();

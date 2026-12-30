@@ -240,6 +240,10 @@ test("glass hints keep click and accessibility on the trigger, and sizing on its
   assert.equal(hoverHint({}, "file", legacy, "Path", slot), legacy);
   assert.equal(legacy.attrs.tooltip, "Path");
   assert.equal(legacy.attrs.w_full, undefined);
+  // A long card scrolls its text, not itself: the light on its edge stays where it is.
+  const details = hoverHint(glass, "agent", div(), "Task\nLocal · Idle").hoverContent, [text] = details.children;
+  assert.deepEqual([details.attrs.max_h, details.attrs.overflow_y_scroll, text.attrs.overflow_y_scroll], [350, undefined, true]);
+  assert.deepEqual(text.children.map(line => line.children[0]), ["Task", "Local · Idle"]);
   const long = "目录/".repeat(130);
   const path = hoverHint(glass, "file", div(), long).hoverContent;
   assert.equal(path.attrs.overflow_y_scroll, true);

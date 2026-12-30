@@ -127,9 +127,11 @@ test("session actions state the same height on the popup and its scroll area for
     panel.actionsRow(row);
     const spec = f.overlays[0], menu = new f.Actions();
     menu.init(spec.props, f.cx);
-    const tree = menu.render(), rows = tree.childNodes;
+    const tree = menu.render(), list = find(tree, "sessions-actions-list"), rows = list.childNodes;
     assert.equal(spec.kind, "popup");
-    assert.equal(tree.attributes.overflow_y_scroll, true);
+    // The rows scroll inside the card, whose lit edge has to stay where it is.
+    assert.deepEqual(tree.childNodes, [list]); assert.equal(tree.attributes.overflow_y_scroll, undefined); assert.equal(tree.attributes.p, 0);
+    assert.equal(list.attributes.overflow_y_scroll, true); assert.equal(list.attributes.p, 5);
     assert.equal(menu.items.length, count);
     assert.equal(rows.length, count + 1 + Number(note));
     assert.deepEqual(rows.map(row => row.attributes.h), [24, ...Array(count).fill(31), ...(note ? [28] : [])]);

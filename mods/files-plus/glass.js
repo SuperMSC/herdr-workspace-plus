@@ -3,25 +3,56 @@
 import { div, PathBuilder, Background } from "gpui-kit";
 import { TYPE } from "./type-scale.js";
 import { HoverCard, v_flex } from "gpui-base";
-import { openOverlay as showOverlay, theme, settings, spaces, panes, appHome, readTextFile } from "herdr";
+import { openOverlay as showOverlay, theme, settings, spaces, panes, appHome, readTextFile, layout, layoutOptions } from "herdr";
 
 /** A card's own fill: the theme background, or nothing where the layout already painted the glass. */
 export const cardFill = t => t.glass_side ? "#00000000" : t.background;
 
+const tint = (color, alpha) => color.slice(0, 7) + alpha;
+
 let bar; // One rectangle for every strip, drawn like the overflow fade in Herdr's tab bar.
-/** The lit top edge of a glass card, brightest a third of the way in and gone before the corners. */
-export function rim(t, inset = 14) {
+function strip(angle, from, to) {
   bar ??= PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
-  const light = t.glass_rim, clear = light.slice(0, 7) + "00";
-  const strip = (from, to) => globalThis.window.paint_path(bar, Background.linear_gradient(90, from, to)).absolute().top(0).h_full();
-  return div().absolute().top(0).left(inset).right(inset).h(1)
-    .child(strip(clear, light).left(0).w("35%")).child(strip(light, clear).left("35%").w("65%"));
+  return globalThis.window.paint_path(bar, Background.linear_gradient(angle, from, to)).absolute();
 }
 
-// Floating cards use a denser tint than the sidebar so terminal text stays behind
-// them. A native terminal menu already has a frame, even on a glass layout.
-function tint(color, alpha) {
-  return color.slice(0, 7) + alpha;
+/** The lit top edge of a glass card, brightest a third of the way in and gone before the corners. */
+export function rim(t, inset = 14) {
+  const light = t.glass_rim, clear = tint(light, "00");
+  return div().absolute().top(0).left(inset).right(inset).h(1)
+    .child(strip(90, clear, light).top(0).h_full().left(0).w("35%")).child(strip(90, light, clear).top(0).h_full().left("35%").w("65%"));
+}
+
+// A quarter of the edge's ring, which straight strips cannot follow. In percentages, so it fits its box at any zoom.
+const arcs = new Map();
+function corner(r, last, color) {
+  const key = r + (last ? "b" : "a"), far = r - 0.5, bend = 0.5523 * far, at = px => (px / r * 100).toFixed(2) + "%";
+  if (!arcs.has(key)) arcs.set(key, (last
+    ? PathBuilder.stroke(1).move_to(at(far), "0%").cubic_bezier_to("0%", at(far), at(far), at(bend), at(bend), at(far))
+    : PathBuilder.stroke(1).move_to(at(0.5), "100%").cubic_bezier_to("100%", at(0.5), at(0.5), at(r - bend), at(r - bend), at(0.5))).build());
+  return div().absolute().size(r).child(globalThis.window.paint_path(arcs.get(key), color).absolute().top(0).left(0).size_full());
+}
+
+/**
+ * Light falling on a whole glass card from the top left: that corner is lit, the light runs out along both of its sides,
+ * and the far corner returns some of it. `r` is the corner radius of the line, one less inside a 1px border.
+ */
+export function edges(t, r = 13) {
+  const near = t.glass_rim, far = tint(near, Math.round(parseInt(near.slice(7) || "ff", 16) * 0.45).toString(16).padStart(2, "0"));
+  const clear = tint(near, "00"), side = () => div().absolute().top(r).bottom(r).w(1), end = () => div().absolute().left(r).right(r).h(1);
+  return div().absolute().top(0).left(0).size_full()
+    .child(corner(r, false, near).top(0).left(0))
+    .child(end().top(0).child(strip(90, near, clear).top(0).left(0).h_full().w("75%")))
+    .child(side().left(0).child(strip(180, near, clear).top(0).left(0).w_full().h("42%")))
+    .child(corner(r, true, far).bottom(0).right(0))
+    .child(end().bottom(0).child(strip(90, clear, far).top(0).right(0).h_full().w("50%")))
+    .child(side().right(0).child(strip(180, clear, far).bottom(0).left(0).w_full().h("30%")));
+}
+
+/** The light on the right panel's card, whose corners a layout may round differently. */
+export function panelEdges(t) {
+  const radius = layout()?.options?.pane_gaps?.set?.[layoutOptions().pane_gaps]?.panel?.radius;
+  return edges(t, Math.max(1, (Number.isFinite(radius) ? radius : 14) - 1));
 }
 
 // GPUI clips children to a rectangle. Round the light itself so it cannot
@@ -37,10 +68,15 @@ function light(t, height) {
     .child(globalThis.window.paint_path(sheens.get(arc), glow).absolute().top(0).left(0).size_full());
 }
 
+// Floating cards use a denser tint than the sidebar so terminal text stays behind them. They are as dark as the
+// terminals they cover, where a shadow hardly shows, so a thin ring marks their edge.
+// A native terminal menu already has a frame, even on a glass layout.
 function floatingCard(t, body, dialog, framed) {
   body.relative().rounded(framed ? 7 : 14).bg(tint(t.background, dialog ? "f9" : "f5"));
   if (!framed) body.shadow_xl();
-  return body.when(Boolean(globalThis.window?.paint_path), el => el.child(light(t, dialog ? 168 : 100)));
+  return body.when(Boolean(globalThis.window?.paint_path), el => el.child(light(t, dialog ? 168 : 100))
+    .when(!framed, el => el.child(div().absolute().top(0).left(0).size_full().rounded(14).border_1().border_color(tint(t.glass_rim, "24")))
+      .child(edges(t, 14))));
 }
 
 // The frame choice belongs to the opener. Never remove Herdr's frame from a
@@ -135,17 +171,18 @@ function hoverBody(t, id, text, limit = Infinity) {
   const [title, ...lines] = String(text).split("\n");
   if (!lines.length) {
     return div().px(9).py(5).max_w(Math.min(316, limit)).min_w(0).rounded(8).shadow_lg()
-      .bg(tint(t.background, "fb")).text_color(t.foreground).text_size(TYPE.sm)
+      .bg(tint(t.popover || t.background, "fb")).text_color(t.foreground).text_size(TYPE.sm)
       .line_height("17px").whitespace_normal()
       .when(title.length > 240, el => el.id(id + "-text").max_h(310).overflow_y_scroll())
       .child(title);
   }
-  return popoverSurface(t, v_flex().max_w(Math.min(364, limit)).min_w(0).px(13).py(11).gap(5))
+  // Only the text scrolls. The light would leave the card's edge with it.
+  return popoverSurface(t, v_flex().max_w(Math.min(364, limit)).max_h(350).min_w(0))
     .text_color(t.foreground).text_size(TYPE.md).whitespace_normal()
-    .child(div().min_w(0).font_semibold().line_height("18px").child(title))
-    .child(div().min_w(0).text_color(t.muted).text_size(TYPE.sm)
-      .line_height("17px").child(lines.join("\n").trimStart()))
-    .id(id + "-details").max_h(350).overflow_y_scroll();
+    .child(v_flex().id(id + "-details").min_w(0).min_h(0).px(13).py(11).gap(5).overflow_y_scroll()
+      .child(div().min_w(0).font_semibold().line_height("18px").child(title))
+      .child(div().min_w(0).text_color(t.muted).text_size(TYPE.sm)
+        .line_height("17px").child(lines.join("\n").trimStart())));
 }
 
 // Native hints take only text. Use the same trigger and accessible name in both themes.

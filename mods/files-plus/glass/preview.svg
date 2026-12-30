@@ -1,18 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 92">
   <defs>
     <linearGradient id="base" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#3a4a68"/><stop offset=".5" stop-color="#1b1f28"/><stop offset="1" stop-color="#46364f"/>
+      <stop offset="0" stop-color="#16345c"/><stop offset=".5" stop-color="#070b12"/><stop offset="1" stop-color="#173358"/>
     </linearGradient>
     <linearGradient id="foot" x1="0" y1="0" x2="0" y2="1">
-      <stop offset=".3" stop-color="#1f4441" stop-opacity="0"/><stop offset="1" stop-color="#1f4441"/>
+      <stop offset=".3" stop-color="#1c4478" stop-opacity="0"/><stop offset="1" stop-color="#1c4478"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".45" stop-color="#fff" stop-opacity=".14"/><stop offset="1" stop-color="#fff" stop-opacity=".35"/>
     </linearGradient>
   </defs>
   <rect width="144" height="92" rx="8" fill="url(#base)"/>
   <rect width="144" height="92" rx="8" fill="url(#foot)" opacity=".7"/>
-  <g stroke="#fff" stroke-opacity=".28" stroke-width=".8">
-    <rect x="5" y="15" width="28" height="65" rx="5" fill="#2a313d" fill-opacity=".5"/>
-    <rect x="37" y="15" width="66" height="65" rx="5" fill="#1c2029" fill-opacity=".8"/>
-    <rect x="107" y="15" width="32" height="65" rx="5" fill="#222834" fill-opacity=".65"/>
+  <g stroke="url(#edge)" stroke-width=".8">
+    <rect x="5" y="15" width="28" height="65" rx="5" fill="#0d1118" fill-opacity=".4"/>
+    <rect x="37" y="15" width="66" height="65" rx="5" fill="#07090c" fill-opacity=".66"/>
+    <rect x="107" y="15" width="32" height="65" rx="5" fill="#0a0e14" fill-opacity=".52"/>
   </g>
   <rect x="38" y="5" width="22" height="7" rx="3.5" fill="#fff" fill-opacity=".22"/>
   <g fill="#fff" opacity=".55">

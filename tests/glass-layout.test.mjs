@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { configureToolbar } from "../configure-toolbar.mjs";
 import { cloneLayout } from "../install.mjs";
-import { glassLayout, glassTabs, movingTabs, useSidebarTop } from "../workspace-look.mjs";
+import { darkenGlass, glassLayout, glassTabs, movingTabs, useSidebarTop } from "../workspace-look.mjs";
 import { SHEET_FOOTER_HEIGHT, useSheetWorkspace } from "../workspace-layout.mjs";
 import { all, find, sheetMain } from "./helpers/sheet-main.mjs";
 import { PRIVATE_TABS, SHEET_TABS, TAB_BAR } from "./helpers/tab-bar.mjs";
@@ -75,7 +75,27 @@ test("the glass layout has a compact terminal and level footers, and keeps your 
 test("the glass layout keeps your own picture, and replaces a plain color", () => {
   const background = value => glassLayout({ ...plainSheet(), background: value }).background;
   assert.deepEqual(background({ image: "pictures/mine.jpg", fit: "contain" }), { image: "pictures/mine.jpg", fit: "contain" });
-  assert.deepEqual(background("#101014"), background("chrome")); assert.match(background("chrome").image, /graphite\.jpg$/);
+  assert.deepEqual(background("#101014"), background("chrome")); assert.match(background("chrome").image, /obsidian-blue\.jpg$/);
+});
+
+test("a card is lit from its top left corner, and its far corner returns less than half of that", t => {
+  const element = () => new Proxy({}, { get: (_own, _key, self) => () => self });
+  const { edges } = glassFixture(element, { fill: element, stroke: element }, { linear_gradient: (angle, from, to) => [angle, from, to] });
+  const previous = globalThis.window, fills = [];
+  t.after(() => { globalThis.window = previous; });
+  globalThis.window = { paint_path: (_path, fill) => { fills.push(fill); return element(); } };
+  edges({ glass_rim: "#ffffff99" }); edges({ glass_rim: "#ffffff" });
+  const lit = (near, far, clear = "#ffffff00") => [near, [90, near, clear], [180, near, clear], far, [90, clear, far], [180, clear, far]];
+  assert.deepEqual(fills, [...lit("#ffffff99", "#ffffff45"), ...lit("#ffffff", "#ffffff73")]);
+});
+
+test("the light on the right panel follows the corner radius of the chosen pane gap", () => {
+  const source = readFileSync(join(repo, "mods/files-plus/glass.js"), "utf8").replace(/^import .*;\n/gm, "").replaceAll("export ", "");
+  const radius = options => new Function("layout", "layoutOptions", source + "\nedges = (_t, r) => r;\nreturn panelEdges({});")(
+    () => options === null ? null : { options: { pane_gaps: { set: options } } }, () => ({ pane_gaps: "8" }));
+  assert.equal(radius({ 4: { panel: { radius: 20 } }, 8: { panel: { radius: 14 } } }), 13);
+  assert.equal(radius({ 8: { panel: { radius: 20 } } }), 19); assert.equal(radius({ 8: { panel: { radius: 0 } } }), 1);
+  for (const missing of [null, {}, { 8: {} }, { 8: { panel: { radius: "14" } } }]) assert.equal(radius(missing), 13);
 });
 
 test("the glass layout stays dark in the light appearance", () => {
@@ -206,6 +226,43 @@ test("an existing glass layout gets the Fold button for the narrowest rail, and 
     assert.deepEqual(f.layout(), old);
   }
   assert.deepEqual(f.backups(), [before]);
+});
+
+// What configure-toolbar.mjs wrote into a layout before the dark blue picture.
+function grayLayout() {
+  const layout = expected();
+  layout.background.image = "mods/files-plus/glass/graphite.jpg";
+  Object.assign(layout.colors, { background: "#1c2029", surface: "#1c2029", popover: "#2a2e37", glass_side: "#2a313d80", glass_rim: "#ffffff47" });
+  for (const patch of Object.values(gapsOf(layout).set)) {
+    Object.assign(patch.main.content.pane, { background: "#1c2029c4", focus: { width: 1, color: "#ffffff57" } });
+    patch.panel.background = "#222834a6";
+  }
+  return layout;
+}
+
+test("a layout still in the gray look gets the dark one, with a backup, and keeps the colors you edited", t => {
+  // Until the script runs again, an updated pack still has to bring the picture an installed layout names.
+  assert(existsSync(join(repo, grayLayout().background.image)));
+  const f = home(t, grayLayout(), GLASS_BAR), before = f.read(LAYOUT);
+  assert.match(f.run(), /^Gave the glass look to: .*\nPrevious version kept in .*\n(?:  .*\n)*  Changed the gray picture and card colors/);
+  assert.deepEqual(f.layout(), expected()); assert.deepEqual(f.backups(), [before]);
+  assert.match(f.run(), /^Already has the glass look: .*\n$/); assert.deepEqual(f.backups(), [before]);
+
+  const mine = grayLayout(), wanted = expected();
+  for (const layout of [mine, wanted]) {
+    layout.background.fit = "contain"; layout.colors.popover = "#303030"; layout.colors.muted = "#cccccc";
+    gapsOf(layout).set[4].main.content.pane.background = "#000000cc"; gapsOf(layout).set[8].panel.background = "#101010";
+  }
+  assert.equal(darkenGlass(mine), true); assert.deepEqual(mine, wanted);
+  assert.equal(darkenGlass(mine), false);
+});
+
+test("with a picture of your own the gray look is yours and stays", t => {
+  const f = home(t, { ...grayLayout(), background: { image: "pictures/mine.jpg", fit: "cover" } }, GLASS_BAR), before = f.read(LAYOUT);
+  assert.match(f.run(), /^Already has the glass look: .*\n$/);
+  assert.equal(f.read(LAYOUT), before); assert.deepEqual(f.backups(), []);
+  for (const background of [undefined, "#101014"]) assert.equal(darkenGlass({ ...grayLayout(), background }), false);
+  assert.equal(darkenGlass(plainSheet()), false);
 });
 
 test("switching the sidebar button from Hide back to Fold leaves the narrowest rail too", () => {

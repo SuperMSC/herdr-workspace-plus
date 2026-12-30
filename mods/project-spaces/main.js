@@ -20,7 +20,7 @@ import { Menu, openMenu } from "./menus.js";
 import Prompt from "./prompt.js";
 import IconPicker from "./icon-picker.js";
 import UnifiedSidebar from "./unified.js";
-import { hoverHint, rim, glassDialog, hoverDetails, rowDetails } from "./glass.js";
+import { hoverHint, edges, glassDialog, hoverDetails, rowDetails } from "./glass.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -681,7 +681,7 @@ export default class ProjectSpaces extends View {
       if (gap) return v_flex().id("workspace-project-frame").size_full().min_w(0).min_h(0).bg(t.chrome)
         .px(collapsed ? Math.min(4, gap) : gap)
         .child(content.bg(t.glass_side || t.background).rounded(corner).border_1().border_color(t.border).overflow_hidden()
-          .when(Boolean(t.glass_rim), el => el.relative().child(rim(t, corner))));
+          .when(Boolean(t.glass_rim), el => el.relative().child(edges(t, Math.max(1, corner - 1)))));
       return content;
     }
     const filteredGroups = filterProjectGroups(groups, { query: this.queryText, filter: this.projectFilter });

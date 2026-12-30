@@ -37,7 +37,7 @@ export function glassFixture(div, PathBuilder, Background, v_flex = div, setting
     return node;
   } };
   return new Function("div", "PathBuilder", "Background", "v_flex", "HoverCard", "TYPE", "settings",
-    glassSource + "\nreturn { cardFill, rim, glassDialog, menuSurface, popoverSurface, menuRow, hoverDetails, hoverHint, measureRow, rowDetails, ROW_DETAILS_DELAY };")(
+    glassSource + "\nreturn { cardFill, rim, edges, panelEdges, glassDialog, menuSurface, popoverSurface, menuRow, hoverDetails, hoverHint, measureRow, rowDetails, ROW_DETAILS_DELAY };")(
     div, PathBuilder, Background, v_flex, HoverCard, TYPE, settings);
 }
 

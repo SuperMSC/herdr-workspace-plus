@@ -83,7 +83,7 @@ function harness(persisted = {}, colors = {}) {
     Preview: class { clear() {} close() {} refresh() {} open(root, path, on) { previews.push({ root, path, on }); } render() { return element().id("preview"); } },
     shared: key => state[key], setShared(key, value) { assert.equal(rendering, false); state[key] = value; },
     spaces: () => [{ active: true, folder: location.cwd, machine: location.on, id: "s" }], panes: () => [], focused: () => ({ cwd: location.cwd, pane: "p" }),
-    theme: () => colors, rim: () => element().id("rim"), settings: () => ({ zoom: 1 }), window: () => ({ platform: "macos" }), openOverlay: value => overlays.push(value), watchFolder: async () => { throw new Error("No fixture watcher"); },
+    theme: () => colors, panelEdges: () => element().id("edges"), settings: () => ({ zoom: 1 }), window: () => ({ platform: "macos" }), openOverlay: value => overlays.push(value), watchFolder: async () => { throw new Error("No fixture watcher"); },
     exec: async (program, args) => ({ code: program === "git" ? 1 : 0, stdout: program === "git" ? "" : args[3].endsWith("/src") ? "f\0a.py\0f\0b.py\0" : "d\0src\0f\0readme.md\0" }) };
   const source = readFileSync(new URL("../mods/files-plus/browser.js", import.meta.url), "utf8").replace(/^import .*;\n/gm, "").replace("export default class", "return class");
   const Browser = uiFunction(...Object.keys(deps), source)(...Object.values(deps)), browser = new Browser(); browser.init({}, cx);
@@ -288,20 +288,20 @@ test("the bare Files toolbar and its vertical padding fit the 32pt sheet header"
   const tree = f.render(), header = find(tree, "files-header");
   assert.equal(header.attrs.pt + header.childNodes[0].attrs.h + header.attrs.pb, 32);
   assert.equal(find(tree, "files-header-divider").attrs.h, 1);
-  assert.equal(find(tree, "rim"), undefined);
+  assert.equal(find(tree, "edges"), undefined);
 });
 
-test("the Files panel leaves its fill to a glass card and lights the card's top edge", async () => {
+test("the Files panel leaves its fill to a glass card and lights the card's edges", async () => {
   const f = harness({}, glassTheme);
   await f.flush();
-  assert.equal(find(f.render(), "rim"), undefined, "outside the sheet there is no card");
+  assert.equal(find(f.render(), "edges"), undefined, "outside the sheet there is no card");
   f.browser.bare = true;
-  assert.equal(f.render().attrs.bg, "#00000000"); assert(find(f.render(), "rim"));
+  assert.equal(f.render().attrs.bg, "#00000000"); assert(find(f.render(), "edges"));
 });
 
 test("the bare Changes header keeps the same divider position as Files", () => {
   let colors = {};
-  const deps = { theme: () => colors, shared: () => null, v_flex: element, h_flex: element, div: element, svg: element, rim: () => element().id("rim") };
+  const deps = { theme: () => colors, shared: () => null, v_flex: element, h_flex: element, div: element, svg: element, panelEdges: () => element().id("edges") };
   const source = readFileSync(new URL("../mods/files-plus/changes.js", import.meta.url), "utf8")
     .replace(/^import .*;\n/gm, "").replace("export default class", "return class");
   const Changes = uiFunction(...Object.keys(deps), source)(...Object.values(deps));
@@ -313,9 +313,9 @@ test("the bare Changes header keeps the same divider position as Files", () => {
   assert.equal(header.attrs.pt + header.childNodes[0].attrs.h + header.attrs.pb, 32);
   assert.equal(find(tree, "git-header-divider").attrs.h, 1);
   // On a glass card only the panel steps aside; the enlarged dialog stays solid.
-  assert.equal(find(tree, "rim"), undefined);
+  assert.equal(find(tree, "edges"), undefined);
   colors = glassTheme;
-  assert.equal(view.render({}).attrs.bg, "#00000000"); assert(find(view.render({}), "rim"));
+  assert.equal(view.render({}).attrs.bg, "#00000000"); assert(find(view.render({}), "edges"));
   view.props = { expanded: true };
-  assert.equal(view.render({}).attrs.bg, "#1c2029"); assert.equal(find(view.render({}), "rim"), undefined);
+  assert.equal(view.render({}).attrs.bg, "#1c2029"); assert.equal(find(view.render({}), "edges"), undefined);
 });

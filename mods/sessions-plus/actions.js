@@ -66,9 +66,7 @@ export default class Actions {
     const t = theme();
     const available = (globalThis.window?.viewport_size?.()?.height ?? Infinity) / (Number(settings().zoom) || 1) * 0.85;
     const natural = actionsHeight(this.items.length, !this.canTrash), height = Math.min(available, natural);
-    const body = v_flex().id("sessions-actions").w_full().h(height).min_h(0).overflow_y_scroll().track_scroll(this.scroll)
-      .p(ACTION_MENU.padding).gap(ACTION_MENU.gap)
-      .text_color(t.foreground).text_size(TYPE.md)
+    const body = v_flex().id("sessions-actions").w_full().h(height).min_h(0).text_color(t.foreground).text_size(TYPE.md)
       .track_focus(this.handle).on_key_down((event, cx) => {
         if (event.key === "escape") closeOverlay(this.p.overlay);
         else if (event.key === "down" || event.key === "up") {
@@ -79,7 +77,10 @@ export default class Actions {
         else if (event.key === "enter") this.choose(this.at);
         else return;
         cx.stop_propagation(); cx.notify();
-      })
+      });
+    // Only the rows scroll. The light on the card's edge would leave with them.
+    const rows = v_flex().id("sessions-actions-list").flex_1().min_h(0).overflow_y_scroll().track_scroll(this.scroll)
+      .p(ACTION_MENU.padding).gap(ACTION_MENU.gap)
       .child(div().h(ACTION_MENU.title).flex_none().px(8).pt(4).truncate().text_size(TYPE.sm).text_color(t.glass_side ? t.muted : t.dim).font_medium().child(hn.title(this.target.title) || "Session"))
       .children(this.items.map((item, index) => menuRow(t, div().id(`session-action-${item.id}`).h(ACTION_MENU.row).flex_none()
         .flex().items_center().px(8), this.at === index, item.disabled, item.id === "trash")
@@ -90,6 +91,6 @@ export default class Actions {
         .on_click(() => this.choose(index)).child(item.label)))
       .when(!this.canTrash, el => el.child(div().h(ACTION_MENU.note).flex_none().px(8).text_size(TYPE.xs).line_height("14px").text_color(t.dim)
         .child("Only stopped local sessions can\nbe moved to Trash.")));
-    return menuSurface(t, body);
+    return menuSurface(t, body).p(0).child(rows);
   }
 }

@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { cloneLayout } from "./install.mjs";
 import { hasTabs, withGlass } from "./configure-toolbar.mjs";
 import { useProjectSpaces, useAgentsPlus, useUnifiedSidebar, hasUnifiedSidebar, alignLists } from "./workspace-layout.mjs";
-import { isGlass } from "./workspace-look.mjs";
+import { darkenGlass, isGlass } from "./workspace-look.mjs";
 import { DISPLAY_NAME, installedLayoutName } from "./layout-name.mjs";
 
 const packageRoot = dirname(fileURLToPath(import.meta.url));
@@ -129,7 +129,11 @@ export function update({
     if (current.toast !== undefined) cloned.toast = current.toast;
     const themed = current.theme !== undefined && !Object.hasOwn(cloned, "theme") ? { ...cloned, theme: current.theme } : cloned;
     const next = sessions ? withGlass(home, themed, notes) : null;
-    if (next) return current.background && (isGlass(current) || current.background.image) ? { ...next, background: current.background } : next;
+    if (next) {
+      if (current.background && (isGlass(current) || current.background.image)) next.background = structuredClone(current.background);
+      darkenGlass(next); // The picture may still be the gray look's own.
+      return next;
+    }
     // A glass layout that still has its tab bar works; keep it rather than lose the look.
     if (sessions && isGlass(current) && hasTabs(home)) { notes.push("Your glass layout was kept instead."); return null; }
     // The glass look always sets a dark theme, which Herdr's own look does not need.

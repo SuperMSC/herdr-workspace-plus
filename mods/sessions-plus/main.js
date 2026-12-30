@@ -44,7 +44,7 @@ import { createTrashClient } from "./trash-client.js";
 import { providerIcon } from "./icons.js";
 import { projectContext } from "./project-context.js";
 import { reconcileZen, zenFooter } from "./zen-model.js";
-import { hoverHint, rowDetails, cardFill, rim, glassDialog, popoverSurface, openOverlay, menuRow } from "./glass.js";
+import { hoverHint, rowDetails, cardFill, panelEdges, glassDialog, popoverSurface, openOverlay, menuRow } from "./glass.js";
 
 const FILTER_WIDTH = 180, FILTER_PADDING = 8;
 
@@ -601,7 +601,7 @@ export default class SessionsPlus extends View {
         .when(!this.hideInlinePath, node => node.child(contextPath)), contextPath, div().flex_1().min_w(0))))
       .when(Boolean(machine), el => el.child(hoverHint(t, "sessions-machine", div().flex_none().when(!t.glass_side || !t.glass_rim, el => el.max_w("32%")).min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(machine), machine, div().flex_none().max_w("32%").min_w(0))));
     return v_flex().id("sessions-plus").size_full().min_h(0).min_w(0).bg(bare ? cardFill(t) : t.chrome || t.surface).text_color(t.foreground).text_size(TYPE.md)
-      .when(Boolean(bare && t.glass_rim), el => el.relative().child(rim(t)))
+      .when(Boolean(bare && t.glass_rim), el => el.relative().child(panelEdges(t)))
       .child(h_flex().id("sessions-toolbar").h(32).px(8).gap(4).items_center().min_w(0).flex_none()
         .child(this.filterDropdown("sessions-scope", this.all ? "all" : "current", [
           { value: "current", label: "This folder" }, { value: "all", label: "All folders" },
