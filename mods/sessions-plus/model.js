@@ -44,25 +44,29 @@ export function liveIdentity(terminal, identities, argv = argvIdentity(terminal)
   if (terminal.state !== "live" || typeof terminal.address !== "string" || terminal.address.includes("/") || !Number.isSafeInteger(terminal.foreground?.pid)) return null;
   const entry = identities?.[liveKey(terminal)];
   return entry?.pid === terminal.foreground.pid && entry.provider === argv?.provider &&
-    (!argv.store || argv.store === entry.store) && (entry.provider === "claude" || entry.id === argv.id) ? entry : null;
+    (!argv.store || argv.store === entry.store) && (entry.provider === "claude" || entry.id === argv.id) &&
+    (!entry.inferred || entry.shown === terminal.title) ? entry : null;
 }
 
 export function sessionIdentity(terminal, identities) {
   const argv = argvIdentity(terminal), live = liveIdentity(terminal, identities, argv);
-  return live?.provider === "claude" && UUID.test(live.id ?? "") ? live : argv;
+  // An inferred reading may be shown, but it does not identify the session for an action.
+  return live?.provider === "claude" && !live.inferred && UUID.test(live.id ?? "") ? live : argv;
 }
 
 export function sessionRows(history, terminals, panes, names = {}, identities = {}) {
   const rows = [], used = new Set(), now = Date.now();
   for (const terminal of terminals.filter(t => t.state === "live")) {
     const pane = panes.find(p => p.terminal === terminal.address);
-    const identity = sessionIdentity(terminal, identities), reading = liveIdentity(terminal, identities);
+    const identity = sessionIdentity(terminal, identities), live = liveIdentity(terminal, identities);
+    // The row acts on the session it was started with, so it must not carry the name of another one on screen.
+    const reading = live?.inferred && identity?.id && identity.id !== live.id ? null : live;
     if (!identity && !terminal.program?.agent && !pane?.program?.agent) continue;
     const remote = terminal.address.includes("/");
     const match = !remote && identity?.id ? history.find(row => !row.ambiguous && row.provider === identity.provider && row.id === identity.id &&
       (identity.store ? row.store === identity.store : row.defaultStore)) : null;
     if (match) used.add(match.key);
-    const exact = !remote && reading?.id && reading.store ? { id: reading.id, store: reading.store } : {};
+    const exact = !remote && reading?.id && reading.store && !reading.inferred ? { id: reading.id, store: reading.store } : {};
     const key = match?.key ?? (exact.id ? sessionKey(reading) : JSON.stringify(["terminal", terminal.address, terminal.created_ms ?? 0]));
     rows.push({ ...exact, ...match, key, provider: match?.provider ?? identity?.provider ?? "agent", address: terminal.address, context: contextLabel(reading, now),
       cwd: pane?.cwd || terminal.cwd || "", tab: pane?.tab, remote, live: true,

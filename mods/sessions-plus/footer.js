@@ -13,7 +13,7 @@ import Ports from "./ports.js";
 import { argvIdentity, liveKey, NAMES } from "./model.js";
 import { privacyEnabled } from "./privacy.js";
 import { hn, namesHidden, namesToggle } from "./names.js";
-import { LIVE_KEY, LIVE_LIMITS, updateLive } from "./live-model.js";
+import { LIVE_KEY, LIVE_LIMITS, COMPACT_KEY, updateCompactPoints, updateLive } from "./live-model.js";
 import { trackClosed, RECENT_KEY, TERMINAL_SESSIONS_KEY, AUTO_TITLES_KEY, AUTO_TITLES_ENABLED, AUTO_TITLE_INTERVAL, workspaceTerminals, localLayoutReady, updateTerminalSessions, planAutoTitles, writtenAlias, interruptedSessions, AUTO_RESUME_ENABLED, AUTO_RESUME_KEY, autoResumeState, autoResumeCandidates, markTried } from "./live-model.js";
 import { reconcileZen, ZEN_INTERVAL } from "./zen-model.js";
 import { projectContext } from "./project-context.js";
@@ -31,19 +31,23 @@ function liveCandidates(items, stores) {
       !Number.isSafeInteger(term.pid) || term.pid <= 0 || !Number.isSafeInteger(term.foreground?.pid) || term.foreground.pid <= 0) continue;
     const identity = argvIdentity(term);
     if (!(identity?.provider === "claude" || identity?.provider === "codex" && identity.id)) continue;
-    candidates.set(liveKey(term), { provider: identity.provider, pid: term.foreground.pid, root: term.pid, argvId: identity.id, store: identity.store ?? stores?.[identity.provider] ?? null });
+    candidates.set(liveKey(term), { provider: identity.provider, pid: term.foreground.pid, root: term.pid, argvId: identity.id, store: identity.store ?? stores?.[identity.provider] ?? null,
+      // Only these tell which background session a claude process shows.
+      ...(identity.provider === "claude" ? { title: typeof term.title === "string" && term.title.length <= 1000 && term.title || undefined, cwd: term.foreground.cwd || term.cwd || undefined } : {}) });
   }
   return candidates;
 }
 
 const sameProcess = (a, b) => a && b && a.root === b.root && a.pid === b.pid && a.provider === b.provider && a.argvId === b.argvId && a.store === b.store;
+// One claude process can switch to another background session, and its title is the only sign of it.
+const sameShown = (entry, a, b) => !entry?.inferred || a.title === b.title;
 
 class LiveSessions {
   constructor(onTick) { this.onTick = onTick; }
 
   init(p, cx) {
     if (this.closed || checking()) return;
-    this.p = p; this.cache = new Map();
+    this.p = p; this.cache = new Map(); this.searched = new Set();
     this.tick(cx);
     cx.timer.every(20000, cx => this.tick(cx));
   }
@@ -53,7 +57,9 @@ class LiveSessions {
     const items = terminals(), captured = liveCandidates(items, this.p.stores);
     const requests = [...captured].slice(0, LIVE_LIMITS.agents).map(([key, terminal]) => {
       const old = this.cache.get(key), { root, ...input } = terminal;
-      return { key, ...input, prev: sameProcess(old?.terminal, terminal) ? old.entry.stamp : undefined };
+      return { key, ...input, prev: sameProcess(old?.terminal, terminal) ? old.entry.stamp : undefined,
+        // Each session is searched once for the size at which Claude compacted it.
+        ...(terminal.provider === "claude" && !this.searched.has(old?.entry.id) ? { search: true } : {}) };
     });
     if (!requests.length) {
       this.publish({}); this.cache.clear();
@@ -67,26 +73,33 @@ class LiveSessions {
         const reply = await exec(this.p.node || "node", [appHome() + "/mods/sessions-plus/live.mjs", JSON.stringify(requests)], { timeout: 10000 });
         if (this.closed || !window()?.active) return;
         if (reply.code !== 0) throw new Error("Could not read live sessions.");
-        const data = JSON.parse(reply.stdout), items = terminals(), current = liveCandidates(items, this.p.stores), observed = {}, next = {}, cache = new Map();
+        const data = JSON.parse(reply.stdout), items = terminals(), current = liveCandidates(items, this.p.stores), observed = {}, next = {}, cache = new Map(), unmatched = new Set();
         for (const { key, provider, pid } of requests) {
           const terminal = captured.get(key), entry = data?.[key], old = this.cache.get(key);
-          if (!sameProcess(terminal, current.get(key)) || entry?.provider !== provider || entry.pid !== pid || !entry.id || !entry.store) continue;
+          if (!sameProcess(terminal, current.get(key)) || entry?.provider !== provider || entry.pid !== pid) continue;
+          if (entry.unmatched) unmatched.add(key);
+          if (entry.searched) this.searched.add(entry.id);
+          if (!entry.id || !entry.store || !sameShown(entry, terminal, current.get(key))) continue;
+          // Readers compare this with the terminal's title, which can change between two probes.
+          if (entry.inferred) entry.shown = terminal.title;
           const previous = sameProcess(old?.terminal, terminal) && old.entry.id === entry.id && old.entry.store === entry.store ? old.entry : null;
           if (entry.unchanged && previous) {
             entry.context = previous.context;
             entry.transcriptTitle = previous.transcriptTitle;
             entry.title ||= previous.transcriptTitle;
           }
-          if (entry.deferred && previous) cache.set(key, old);
+          if (entry.deferred && previous && previous.inferred === entry.inferred) cache.set(key, old);
           else cache.set(key, { terminal, entry });
-          observed[key] = next[key] = entry;
+          next[key] = entry;
+          // A session found by its title is good enough to show. Restoring, closing and naming need proof.
+          if (!entry.inferred) observed[key] = entry;
         }
         const uncertain = new Set();
         for (const [key, terminal] of current) {
           if (Object.hasOwn(observed, key)) continue;
           uncertain.add(key);
           const old = this.cache.get(key);
-          if (!sameProcess(old?.terminal, terminal)) continue;
+          if (Object.hasOwn(next, key) || unmatched.has(key) || !sameProcess(old?.terminal, terminal) || !sameShown(old.entry, old.terminal, terminal)) continue;
           cache.set(key, old);
           next[key] = { ...old.entry, deferred: true };
         }
@@ -104,7 +117,9 @@ class LiveSessions {
   }
 
   publish(results) {
-    const next = updateLive(shared(LIVE_KEY), results);
+    const learned = updateCompactPoints(shared(COMPACT_KEY), results);
+    if (learned) setShared(COMPACT_KEY, learned);
+    const next = updateLive(shared(LIVE_KEY), results, Date.now(), learned ?? shared(COMPACT_KEY));
     if (next) setShared(LIVE_KEY, next);
   }
 

@@ -1,11 +1,11 @@
-import { hoverHint, hoverDetails, rowDetails, popoverSurface, openOverlay, menuRow } from "./glass.js";
+import { hoverHint, hoverDetails, rowDetails, ROW_DETAILS_DELAY, popoverSurface, openOverlay, menuRow } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Input, Popover, ScrollHandle } from "gpui-base";
 import { checking, window, nextCommand, terminalRows, exec, agents, terminals, spaces, panes, focused, theme, run, shared, setShared, setAgentOrder, layoutOptions } from "herdr";
 import { beginMenuTooltip, endMenuTooltip, menuTooltipKey } from "./menu-tooltip.js";
 import { hn } from "./names.js";
-import { statusIcon, modelName, cacheNote, RECENT_LIMIT_KEY, recentLimit, screenSummary, FILTER_KEY, SIDEBAR_COLUMNS, spacePath, echoesName } from "./model.js";
+import { statusIcon, modelName, cacheNote, contextUse, RECENT_LIMIT_KEY, recentLimit, screenSummary, FILTER_KEY, SIDEBAR_COLUMNS, spacePath, echoesName } from "./model.js";
 import { DIRECTORY_PINS_KEY, normalizeDirectoryPins, setDirectoryPin } from "./directory-pins.js";
 import { unifiedRows, validateUnifiedTarget, subagentRecords } from "./unified-model.js";
 import { clip } from "./text-safe.js";
@@ -39,13 +39,14 @@ const BREATHE_MS = 60000, AWAY_MS = 10000;
 // Shared registry contract. Mods each keep their own formatter because imports are local.
 function liveContext(entry, terminal, now) {
   if (!terminal || terminal.state !== "live" || terminal.address.includes("/") || !Number.isSafeInteger(terminal.foreground?.pid) ||
-    entry?.pid !== terminal.foreground.pid || !Number.isFinite(entry.used) || entry.used < 0 || !Number.isFinite(entry.at) || now - entry.at > 120000) return null;
-  const window = entry.window, percent = Number.isFinite(window) && window > 0 && entry.used <= window ? Math.floor(entry.used * 100 / window) : null;
+    entry?.pid !== terminal.foreground.pid || !Number.isFinite(entry.used) || entry.used < 0 || !Number.isFinite(entry.at) || now - entry.at > 120000 ||
+    entry.inferred && entry.shown !== terminal.title) return null;
+  const window = entry.window, { percent, limit } = contextUse(entry);
   const tokens = n => n >= 1000000 ? `${+(n / 1000000).toFixed(2)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
   const s = Math.max(0, Math.floor((now - entry.asOf) / 1000));
   const ago = s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`;
   const cache = cacheNote(entry, now);
-  const tooltip = [`Context ${tokens(entry.used)}${window ? ` of ${tokens(window)}` : ""} tokens`, entry.model || "Unknown model",
+  const tooltip = [`Context ${tokens(entry.used)}${window ? ` of ${tokens(window)}` : ""} tokens`, limit ? `compacts near ${tokens(limit)}` : "", entry.model || "Unknown model",
     Number.isFinite(entry.asOf) ? `as of ${ago}` : "", cache?.tooltip, "window table 2026-11-03"].filter(Boolean).join(" · ");
   return { label: percent === null ? tokens(entry.used) : `${percent}%`, tooltip, level: percent >= 90 ? "strong" : percent >= 80 ? "warn" : null, model: modelName(entry.model), cache };
 }
@@ -211,8 +212,9 @@ export default class UnifiedSidebar {
     if (next !== this.hovered) {
       this.resetPreview(); this.hovered = next; cx.notify();
       if (on && row.agent && row.target?.created_ms && !row.target.disabled && shared("project-spaces.preview.v1") !== false) {
-        const ticket = this.ticket;
-        cx.timer.after(420, cx => this.previewRow(row, ticket, cx));
+        const ticket = this.ticket, t = theme();
+        // Read it just before the card opens. Herdr's own hint in other themes opens after half a second.
+        cx.timer.after(t.glass_side && t.glass_rim ? ROW_DETAILS_DELAY - 150 : 420, cx => this.previewRow(row, ticket, cx));
       }
     }
   }
@@ -350,12 +352,15 @@ export default class UnifiedSidebar {
     const statusColor = disabled || row.status === "idle" ? t.dim : t[row.status] || t.accent;
     const hasDetails = detailed && Boolean(contextDetails), showAgentPin = agent && (this.hovered === row.id || row.pinned && row.section !== "pinned");
     const showStatus = !terminalOnly && knownStatus && (row.status !== "idle" || row.agent === true) && !["space", "group"].includes(row.kind), pinWidth = agent || row.kind === "space" || directoryPin ? SIDEBAR_COLUMNS.pin : 0;
-    // Idle is the resting state: a dot marks a real agent, the word is kept for states that need a look.
-    const statusText = detailed && row.status !== "idle", statusWidth = showStatus ? statusText ? 72 : 13 : 0, actionWidth = pinWidth + (pinWidth && statusWidth ? SIDEBAR_COLUMNS.gap : 0) + statusWidth;
+    // Working and idle are a glyph alone; the word is kept for states that need a look.
+    const statusText = detailed && !["working", "idle"].includes(row.status), statusWidth = showStatus ? statusText ? 72 : 13 : 0;
+    // A glyph alone shares the pin's slot, which hovering hands to the pin. The title keeps its width either way.
+    const shareSlot = agent && statusWidth === 13 && !(row.pinned && row.section !== "pinned");
+    const actionWidth = shareSlot ? SIDEBAR_COLUMNS.pin : pinWidth + (pinWidth && statusWidth ? SIDEBAR_COLUMNS.gap : 0) + statusWidth;
     const fullDetails = [this.metadata(row, true), activity?.tooltip, ownStatus, !terminalOnly && row.branchStatus && row.branchStatus !== row.status ? "Child activity: " + statusName(row.branchStatus) : ""].filter(Boolean).join(" · ");
     const preview = this.preview?.id === row.id && this.preview.created === target?.created_ms && !hn.on() ? this.preview.text : "";
     const glass = t.glass_side && t.glass_rim;
-    const tooltip = preview ? completeTask + "\n\n" + preview : [completeTask, fullDetails, glass && usage?.tooltip, row.parentId ? "Parent: " + label(hn.text(row.parentId, this.knownNames ?? []), 256) : "", hn.text(target?.address, this.knownNames ?? []), hn.text(target?.reason, this.knownNames ?? [])].filter(Boolean).join("\n");
+    const tooltip = preview ? [completeTask, ownStatus, "", preview].filter((line, index) => line || index === 2).join("\n") : [completeTask, fullDetails, glass && usage?.tooltip, row.parentId ? "Parent: " + label(hn.text(row.parentId, this.knownNames ?? []), 256) : "", hn.text(target?.address, this.knownNames ?? []), hn.text(target?.reason, this.knownNames ?? [])].filter(Boolean).join("\n");
     const folding = div().id("unified-fold-" + row.id).w(18).h(16).flex_none().rounded(4).flex().items_center().justify_center().text_color(t.dim)
       .when(Boolean(row.foldable), el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click((_event, cx) => { cx.stop_propagation(); this.fold(row, cx); }).child(svg(chrome(row.folded ? "chevron-right" : "chevron-down")).size(10)))
       .when(!row.foldable, el => el.child(div().w(1)));
@@ -365,15 +370,16 @@ export default class UnifiedSidebar {
     if (program?.icon) icon = this.programIcon(program, t, 14);
     const statusGlyph = row.status === "working" ? svg(chrome("spinner")).size(11).text_color(t.working).spin(900) : this.breathing(row, div().flex_none().child(statusMark(t, row.status, 7, 13)), cx);
     const statusControl = showStatus ? hoverHint(t, "unified-status-" + row.id, h_flex().id("unified-status-" + row.id).h(19).gap(4).items_center().justify_end()
-      .child(div().size(13).flex_none().flex().items_center().justify_center().child(statusGlyph))
+      .child(div().id("unified-status-glyph-" + row.id).size(13).flex_none().flex().items_center().justify_center().accessibility_label(ownStatus).child(statusGlyph))
       .when(statusText, el => el.child(div().id("unified-status-text-" + row.id).flex_none().text_size(TYPE.xs).font_medium().text_color(statusColor).child(ownStatus))), !glass && !this.popupTooltipState?.open ? ownStatus : null) : null;
     const pinControl = !agent ? directoryPin : showAgentPin ? hoverHint(t, "unified-pin-" + row.id, div().id("unified-pin-" + row.id).size(19).flex_none().rounded(4).flex().items_center().justify_center().text_color(row.pinned ? t.accent : t.dim)
       .cursor_pointer().hover(el => el.bg(t.hover)).on_mouse_down("left", (_event, cx) => cx.stop_propagation()).on_mouse_up("left", (_event, cx) => cx.stop_propagation())
       .on_click((_event, cx) => { cx.stop_propagation(); this.pin(row, cx); }).child(svg(chrome(row.pinned ? "pin-off" : "pin")).size(12)), !this.popupTooltipState?.open ? row.pinned ? "Unpin agent" : "Pin agent" : null, null, "top_right") : null;
     const actions = h_flex().id("unified-actions-" + row.id).w(actionWidth).h(19).flex_none().gap(SIDEBAR_COLUMNS.gap).items_center()
-      .when(pinWidth > 0, el => el.child(div().id((agent ? "unified-agent-pin-slot-" : "unified-directory-pin-slot-") + row.id).size(pinWidth).flex_none().when(Boolean(pinControl), el => el.child(pinControl))))
-      .when(statusWidth > 0, el => el.child(div().id("unified-status-slot-" + row.id).w(statusWidth).h(19).flex_none().flex().items_center().justify_end().when(Boolean(statusControl), el => el.child(statusControl))));
-    const metadataLine = hasDetails ? hoverHint(t, "unified-meta-" + row.id, div().id("unified-meta-" + row.id).min_w(0).truncate().h(13).text_size(TYPE.xs).line_height("13px").text_color(cacheWarning ? t.ansi3 : t.dim).child(contextDetails), !glass && !this.popupTooltipState?.open ? preview ? tooltip : activity?.tooltip || fullDetails : null, div().min_w(0)) : null;
+      .when(shareSlot, el => el.child(div().id("unified-shared-slot-" + row.id).size(SIDEBAR_COLUMNS.pin).flex_none().flex().items_center().justify_end().child(pinControl || statusControl)))
+      .when(!shareSlot && pinWidth > 0, el => el.child(div().id((agent ? "unified-agent-pin-slot-" : "unified-directory-pin-slot-") + row.id).size(pinWidth).flex_none().when(Boolean(pinControl), el => el.child(pinControl))))
+      .when(!shareSlot && statusWidth > 0, el => el.child(div().id("unified-status-slot-" + row.id).w(statusWidth).h(19).flex_none().flex().items_center().justify_end().when(Boolean(statusControl), el => el.child(statusControl))));
+    const metadataLine = hasDetails ? hoverHint(t, "unified-meta-" + row.id, div().id("unified-meta-" + row.id).min_w(0).truncate().h(13).text_size(TYPE.xs).line_height("13px").text_color(cacheWarning ? t.ansi3 : row.focused ? t.muted : t.dim).child(contextDetails), !glass && !this.popupTooltipState?.open ? preview ? tooltip : activity?.tooltip || fullDetails : null, div().min_w(0)) : null;
     const selected = /^#[\da-f]{6}/i.test(t.accent) ? t.accent.slice(0, 7) + "21" : t.selected;
     const body = h_flex().id(this.tooltipKey("unified-entity-" + row.id)).relative().min_w(0).min_h(detailed ? 26 : 28).py(detailed ? 3 : 0).when(!detailed, el => el.h(28)).flex_none().pl(4 + depth * TREE_STEP).pr(SIDEBAR_COLUMNS.inset).gap(5).items_start().when(!detailed, el => el.items_center()).rounded(7)
       .bg(row.focused ? selected : "#00000000").text_color(disabled ? t.dim : t.foreground).when(row.kind === "space", el => el.rounded(4)).cursor_pointer().hover(el => el.bg(row.focused ? selected : t.hover))
@@ -420,7 +426,9 @@ export default class UnifiedSidebar {
       .gap(6).items_center().rounded(4).text_size(TYPE.xs).text_color(t.muted).children(this.guides(row, t, index))
       .when(!disabled, el => el.cursor_pointer().hover(node => node.bg(t.hover)).on_click((_event, cx) => this.navigate(row, cx)))
       .child(div().flex_1().min_w(0).truncate().child(hn.title(row.title)))
-      .when(Boolean(row.status), el => el.child(div().flex_none().text_color(t[row.status] || t.dim).child(statusName(row.status))));
+      .when(Boolean(row.status), el => el.child(row.status === "working"
+        ? div().size(13).flex_none().flex().items_center().justify_center().accessibility_label(statusName(row.status)).child(svg(chrome("spinner")).size(9).text_color(t.working).spin(900))
+        : div().flex_none().text_color(t[row.status] || t.dim).child(statusName(row.status))));
     return this.popupTooltipState?.open ? entry : rowDetails(t, this.tooltipKey("record-" + row.id), entry, title, "row");
   }
   draw(row, index, frame, owner, cx, canonical) {

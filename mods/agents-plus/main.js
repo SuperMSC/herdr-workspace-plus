@@ -3,7 +3,7 @@ import { TYPE } from "./type-scale.js";
 import { privacyGuard } from "./privacy.js";
 import { hn } from "./names.js";
 import { clip } from "./text-safe.js";
-import { cacheNote } from "./cache-note.js";
+import { cacheNote, contextUse } from "./cache-note.js";
 // Agents Plus: Herdr's Agents sidebar (Apache-2.0) with a choice of where pinned agents go:
 // together at the top (Herdr's way), split by space at the top, or at the top of their own
 // group. Parents take their most urgent sub-agent's place. A viewed done agent stays in Done
@@ -17,13 +17,14 @@ import { RANK, SORTS, PIN_MODES, SORT_KEY, PIN_KEY, sortOf, pinModeOf, buildGrou
 // Shared registry contract. Mods each keep their own formatter because imports are local.
 function liveContext(entry, terminal, now) {
   if (!terminal || terminal.state !== "live" || terminal.address.includes("/") || !Number.isSafeInteger(terminal.foreground?.pid) ||
-    entry?.pid !== terminal.foreground.pid || !Number.isFinite(entry.used) || entry.used < 0 || !Number.isFinite(entry.at) || now - entry.at > 120000) return null;
-  const window = entry.window, percent = Number.isFinite(window) && window > 0 && entry.used <= window ? Math.floor(entry.used * 100 / window) : null;
+    entry?.pid !== terminal.foreground.pid || !Number.isFinite(entry.used) || entry.used < 0 || !Number.isFinite(entry.at) || now - entry.at > 120000 ||
+    entry.inferred && entry.shown !== terminal.title) return null;
+  const window = entry.window, { percent, limit } = contextUse(entry);
   const tokens = n => n >= 1000000 ? `${+(n / 1000000).toFixed(2)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
   const s = Math.max(0, Math.floor((now - entry.asOf) / 1000));
   const ago = s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`;
   const cache = cacheNote(entry, now);
-  const tooltip = [`Context ${tokens(entry.used)}${window ? ` of ${tokens(window)}` : ""} tokens`, entry.model || "Unknown model",
+  const tooltip = [`Context ${tokens(entry.used)}${window ? ` of ${tokens(window)}` : ""} tokens`, limit ? `compacts near ${tokens(limit)}` : "", entry.model || "Unknown model",
     Number.isFinite(entry.asOf) ? `as of ${ago}` : "", cache?.tooltip, "window table 2026-11-03"].filter(Boolean).join(" · ");
   return { label: percent === null ? tokens(entry.used) : `${percent}%`, tooltip, level: percent >= 90 ? "strong" : percent >= 80 ? "warn" : null, cache };
 }

@@ -229,16 +229,17 @@ test('ordinary terminals omit agent status in both densities and the collapsed r
  const process={...row,title:'Editor',program:{name:'Vim',shell:false,agent:false},inlineMetadata:'Vim',activityAt:1};assert(!nodes(f.view.entityRow(process,0,f.frame(),f.cx)).some(node=>node.attrs.id===`unified-meta-${row.id}`));
 });
 
-test('Idle agents keep a status dot without the word in both densities and the collapsed rail',()=>{
+test('Idle and working agents keep a glyph without the word in both densities and the collapsed rail',()=>{
  const f=harness();f.render();const row=f.view.result.rows.find(row=>row.address==='t1');
  for(const density of ['detailed','compact'])for(const status of ['idle','working','blocked','done','unknown']){
-  const tree=f.view.entityRow({...row,status,branchStatus:status},0,{...f.frame(),density},f.cx),all=nodes(tree),width=density==='detailed'&&status!=='idle'?72:13;
-  assert.equal(all.find(n=>n.attrs.id==='unified-status-slot-'+row.id).attrs.w,width);
-  assert.equal(all.find(n=>n.attrs.id==='unified-actions-'+row.id).attrs.w,19+3+width);
-  assert.equal(all.find(n=>n.attrs.id==='unified-agent-pin-slot-'+row.id).attrs.size,19);
+  const tree=f.view.entityRow({...row,status,branchStatus:status},0,{...f.frame(),density},f.cx),all=nodes(tree),word=density==='detailed'&&!['idle','working'].includes(status),find=id=>all.find(n=>n.attrs.id===id+row.id);
+  assert.equal(find('unified-actions-').attrs.w,word?19+3+72:19);
+  if(word){assert.equal(find('unified-status-slot-').attrs.w,72);assert.equal(find('unified-agent-pin-slot-').attrs.size,19);assert(!find('unified-shared-slot-'));}
+  else{assert.equal(find('unified-shared-slot-').attrs.size,19);assert(!find('unified-status-slot-'));assert(!find('unified-agent-pin-slot-'));}
+  assert.equal(find('unified-status-glyph-').attrs.accessibility_label,find('unified-status-').attrs.tooltip);
   assert(all.some(n=>n.attrs.id==='unified-status-'+row.id));
   assert.equal(all.find(n=>n.attrs.id==='unified-status-'+row.id).attrs.tooltip,status==='idle'?'Idle':status==='blocked'?'Needs you':status[0].toUpperCase()+status.slice(1));
-  if(density==='detailed'&&status!=='idle')assert(all.find(n=>n.attrs.id==='unified-status-text-'+row.id).childNodes.includes(status==='blocked'?'Needs you':status[0].toUpperCase()+status.slice(1)));
+  if(word)assert(all.find(n=>n.attrs.id==='unified-status-text-'+row.id).childNodes.includes(status==='blocked'?'Needs you':status[0].toUpperCase()+status.slice(1)));
   else assert(!all.some(n=>n.attrs.id==='unified-status-text-'+row.id));
  }
  f.agent.status='idle';const rail=nodes(f.render({collapsed:true})).find(n=>n.attrs.id==='unified-rail-'+row.id),slot=nodes(rail).find(n=>n.attrs.id==='unified-rail-status-'+row.id);assert(Object.hasOwn(slot.attrs,'bg'));assert(rail.attrs.tooltip.includes('Idle'));
@@ -436,17 +437,32 @@ test("compact rows stay readable while project boundaries get more space than ro
  const key=f.groups[0].key,state={...f.owner.state(),assign:{s2:key}};f.owner.save(state);f.groups.splice(0,f.groups.length,...buildGroups(rows,state));f.owner.lastGroups=f.groups;f.owner.lastRows=f.groups.flatMap(g=>g.rows);tree=f.render();directory=f.view.result.rows.find(r=>r.kind==='space'&&r.spaceId==='s2');card=nodes(tree).find(n=>n.attrs.id==='unified-space-'+directory.id);assert.equal(card.attrs.mt,0);const compact=f.render({density:'compact'}),task=f.view.result.rows.find(r=>r.address==='t1'),entity=nodes(compact).find(n=>n.attrs.id==='unified-entity-'+task.id);assert.equal(entity.attrs.h,28);
 });
 
+test("the focused row's second line uses the stronger text color, and a cache warning keeps its own",()=>{
+ const f=harness({colors:{ansi3:'#fa0'}});f.render();const row={...f.view.result.rows.find(r=>r.address==='t1'),status:'idle',branchStatus:'idle'};
+ const line=(patch,warn=false)=>{f.view.contextFor=()=>({label:'42%',model:'Fable 5.2',cache:{warn,label:'cache cold'}});const node=nodes(f.view.entityRow({...row,...patch},0,f.frame(),f.cx)).find(n=>n.attrs.id==='unified-meta-'+row.id);assert(node);return node.attrs.text_color;};
+ assert.equal(line({focused:false}),'#777');assert.equal(line({focused:true}),'#888');
+ for(const focused of [false,true])assert.equal(line({focused},true),'#fa0');
+});
+
+test("a working subagent is a small spinner, while other subagent states keep their word",()=>{
+ const f=harness();f.render();const parent=f.view.result.rows.find(r=>r.address==='t1'),draw=status=>f.view.recordRow({id:'record:1',kind:'record',title:'Check the build',status,depth:1,ancestorIds:[],target:parent.target},0,{...f.frame(),working:'#147',blocked:'#d40',dim:'#777',hover:'#444',muted:'#888'});
+ const texts=tree=>nodes(tree).flatMap(n=>n.childNodes.filter(v=>typeof v==='string')),working=draw('working'),spinner=nodes(working).find(n=>n.attrs.spin===900);
+ assert(spinner);assert.equal(spinner.attrs.size,9);assert(!texts(working).includes('Working'));assert(nodes(working).some(n=>n.attrs.accessibility_label==='Working'));
+ for(const [status,word] of [['blocked','Needs you'],['done','Done']]){const tree=draw(status);assert(texts(tree).includes(word));assert(!nodes(tree).some(n=>n.attrs.spin));}
+});
+
 test("active directories stay transparent while only the focused task keeps its selected background",()=>{
  const f=harness();f.space.active=true;f.agent.focused=true;let tree=f.render(),directory=f.view.result.rows.find(r=>r.kind==='space'),task=f.view.result.rows.find(r=>r.address==='t1');assert.equal(nodes(tree).find(n=>n.attrs.id==='unified-space-'+directory.id).attrs.bg,'#00000000');const entity=nodes(tree).find(n=>n.attrs.id==='unified-entity-'+task.id);assert.equal(entity.attrs.bg,'#225');assert.equal(entity.attrs.py,3);assert.equal(entity.childNodes.find(n=>n?.attrs?.gap===2)?.attrs.gap,2);tree=f.render({state:{...f.owner.state(),mode:'status'}});directory=f.view.result.rows.find(r=>r.kind==='space');assert.equal(nodes(tree).find(n=>n.attrs.id==='unified-entity-'+directory.id).attrs.bg,'#00000000');
 });
 
 
-test("hover keeps the title stable and status glyph and text share one right-aligned line",()=>{
- const f=harness();f.render();const row={...f.view.result.rows.find(r=>r.address==='t1'),inlineMetadata:''};
- const signature=(tree,density='detailed')=>{const all=nodes(tree),actions=all.find(n=>n.attrs.id==='unified-actions-'+row.id),status=all.find(n=>n.attrs.id==='unified-status-slot-'+row.id),pin=all.find(n=>n.attrs.id==='unified-agent-pin-slot-'+row.id),control=all.find(n=>n.attrs.id==='unified-status-'+row.id);assert.equal(actions.attrs.w,19+3+(density==='compact'?13:72));assert.equal(status.attrs.w,density==='compact'?13:72);assert.equal(status.attrs.h,19);assert.equal(pin.attrs.size,19);assert(Object.hasOwn(control.attrs,'items_center'));assert(Object.hasOwn(control.attrs,'justify_end'));assert(!all.some(n=>n.attrs.id==='unified-meta-'+row.id));if(density==='detailed')assert(control.childNodes.some(n=>n.attrs.id==='unified-status-text-'+row.id));else assert(!all.some(n=>n.attrs.id==='unified-status-text-'+row.id));assert.equal(tree.attrs.pr,5);return flow(tree).map(n=>({w:n.attrs.w,size:n.attrs.size,mr:n.attrs.mr,min_w:n.attrs.min_w}));};
- for(const density of ['detailed','compact']){f.view.hovered=null;const frame={...f.frame(),density},before=f.view.entityRow(row,0,frame,f.cx),plain=signature(before,density);assert(!nodes(before).some(n=>n.attrs.id==='unified-pin-'+row.id));before.events.on_hover(true,f.cx);const hovered=f.view.entityRow(row,0,frame,f.cx);assert(nodes(hovered).some(n=>n.attrs.id==='unified-pin-'+row.id));assert.deepEqual(signature(hovered,density),plain);hovered.events.on_hover(false,f.cx);assert.deepEqual(signature(f.view.entityRow(row,0,frame,f.cx),density),plain);}
- const unknown=f.view.entityRow({...row,status:'unknown',branchStatus:'unknown'},0,f.frame(),f.cx);assert.equal(nodes(unknown).find(n=>n.attrs.id==='unified-actions-'+row.id).attrs.w,94);assert.equal(nodes(unknown).find(n=>n.attrs.id==='unified-agent-pin-slot-'+row.id).attrs.size,19);assert(nodes(unknown).some(n=>n.attrs.id==='unified-status-text-'+row.id));
- const contextual=f.view.entityRow({...row,inlineMetadata:'Remote project context',branchStatus:'blocked'},0,f.frame(),f.cx);assert(!nodes(contextual).some(n=>n.attrs.id==='unified-meta-'+row.id));assert(contextual.attrs.tooltip.includes('Child activity: Needs you'));assert.equal(nodes(contextual).filter(n=>n.attrs.id==='unified-status-text-'+row.id).length,1);
+test("hover keeps the title stable while the pin takes the slot of a glyph and leaves a status word alone",()=>{
+ const f=harness();f.render();const base={...f.view.result.rows.find(r=>r.address==='t1'),inlineMetadata:''};
+ for(const status of ['working','blocked']){const row={...base,status,branchStatus:status};
+ const signature=(tree,density='detailed')=>{const all=nodes(tree),actions=all.find(n=>n.attrs.id==='unified-actions-'+row.id),status=all.find(n=>n.attrs.id==='unified-status-slot-'+row.id),pin=all.find(n=>n.attrs.id==='unified-agent-pin-slot-'+row.id),control=all.find(n=>n.attrs.id==='unified-status-'+row.id);const word=density==='detailed'&&row.status==='blocked',shared=all.find(n=>n.attrs.id==='unified-shared-slot-'+row.id),hovered=f.view.hovered===row.id;assert.equal(actions.attrs.w,word?94:19);if(word){assert(!shared);assert.equal(status.attrs.w,72);assert.equal(status.attrs.h,19);assert.equal(pin.attrs.size,19);}else{assert(!status&&!pin);assert.equal(shared.attrs.size,19);assert.equal(shared.childNodes.length,1);}assert.equal(Boolean(control),word||!hovered);if(control){assert(Object.hasOwn(control.attrs,'items_center'));assert(Object.hasOwn(control.attrs,'justify_end'));}assert(!all.some(n=>n.attrs.id==='unified-meta-'+row.id));if(word)assert(control.childNodes.some(n=>n.attrs.id==='unified-status-text-'+row.id));else assert(!all.some(n=>n.attrs.id==='unified-status-text-'+row.id));assert.equal(tree.attrs.pr,5);return flow(tree).map(n=>({w:n.attrs.w,size:n.attrs.size,mr:n.attrs.mr,min_w:n.attrs.min_w}));};
+ for(const density of ['detailed','compact']){f.view.hovered=null;const frame={...f.frame(),density},before=f.view.entityRow(row,0,frame,f.cx),plain=signature(before,density);assert(!nodes(before).some(n=>n.attrs.id==='unified-pin-'+row.id));before.events.on_hover(true,f.cx);const hovered=f.view.entityRow(row,0,frame,f.cx);assert(nodes(hovered).some(n=>n.attrs.id==='unified-pin-'+row.id));assert.deepEqual(signature(hovered,density),plain);hovered.events.on_hover(false,f.cx);assert.deepEqual(signature(f.view.entityRow(row,0,frame,f.cx),density),plain);}}
+ const row=base,unknown=f.view.entityRow({...row,status:'unknown',branchStatus:'unknown'},0,f.frame(),f.cx);assert.equal(nodes(unknown).find(n=>n.attrs.id==='unified-actions-'+row.id).attrs.w,94);assert.equal(nodes(unknown).find(n=>n.attrs.id==='unified-agent-pin-slot-'+row.id).attrs.size,19);assert(nodes(unknown).some(n=>n.attrs.id==='unified-status-text-'+row.id));
+ const contextual=f.view.entityRow({...row,status:'done',inlineMetadata:'Remote project context',branchStatus:'blocked'},0,f.frame(),f.cx);assert(!nodes(contextual).some(n=>n.attrs.id==='unified-meta-'+row.id));assert(contextual.attrs.tooltip.includes('Child activity: Needs you'));assert.equal(nodes(contextual).filter(n=>n.attrs.id==='unified-status-text-'+row.id).length,1);
 });
 
 
@@ -512,13 +528,19 @@ test("attention prioritizes blocked over done across folded branches and ignores
 });
 
 test("hover preview discards late results and avoids reads when disabled",async()=>{
- const f=harness();f.render();const row=f.view.result.rows.find(r=>r.address==="t1");
+ const f=harness({colors:{glass_side:'#2a313d80',glass_rim:'#ffffff47'}});f.render();const row=f.view.result.rows.find(r=>r.address==="t1");
  const tasks=[];f.cx.spawn=fn=>tasks.push(fn(f.cx));f.view.screen=async()=>({text:"sample"});
- f.view.hoverRow(row,true,f.cx);f.advance(450);f.view.hoverRow(row,false,f.cx);await tasks[0];
+ f.view.hoverRow(row,true,f.cx);f.advance(849);assert.equal(tasks.length,0,"a pointer passing by reads nothing");f.advance(1);f.view.hoverRow(row,false,f.cx);await tasks[0];
  assert.equal(f.view.preview,null);
- f.view.hoverRow(row,true,f.cx);f.advance(450);await tasks[1];assert.equal(f.view.preview.text,"sample");
+ f.view.hoverRow(row,true,f.cx);f.advance(850);await tasks[1];assert.equal(f.view.preview.text,"sample");
+ // The pin covers the glyph while hovering, so the card names the status above the preview.
+ const card=nodes(f.render()).find(n=>n.attrs.id==="workspace-hover-entity-"+row.id);assert.deepEqual(card.hoverContent.childNodes[1].childNodes,["Working\n\nsample"]);
  f.view.hoverRow(row,false,f.cx);f.storage.set("project-spaces.preview.v1",false);
- f.view.hoverRow(row,true,f.cx);f.advance(500);assert.equal(tasks.length,2);
+ f.view.hoverRow(row,true,f.cx);f.advance(1000);assert.equal(tasks.length,2);
+ // Herdr's own hint in other themes opens after half a second.
+ const plain=harness();plain.render();const reads=[];plain.cx.spawn=fn=>reads.push(fn(plain.cx));plain.view.screen=async()=>({text:"sample"});
+ plain.view.hoverRow(row,true,plain.cx);plain.advance(420);await reads[0];assert.equal(plain.view.preview.text,"sample");
+ assert.equal(nodes(plain.render()).find(n=>n.attrs.id==="unified-entity-"+row.id).attrs.tooltip,row.title+"\nWorking\n\nsample");
 });
 
 test("screen summaries and Git exceptions are bounded and scoped to the current commit",()=>{
@@ -545,7 +567,7 @@ test('emoji cut at every title limit leaves no lone UTF-16 surrogate in the rend
   assert(clean(tree,'project view').some(text=>text==='Pinned'),'the agent is rendered in the Pinned section');
   const tasks=[];f.cx.spawn=fn=>tasks.push(fn(f.cx));
   f.view.screen=async()=>projectModel.screenSummary(['','z'].map(pad=>'😀'.repeat(7000)+pad+'\na'+'😀'.repeat(100)+'\nab'+'😀'.repeat(100))[lead.length-1]);
-  f.view.hoverRow(row,true,f.cx);f.advance(450);await tasks[0];assert(f.view.preview?.text,'hover preview loaded');
+  f.view.hoverRow(row,true,f.cx);f.advance(850);await tasks[0];assert(f.view.preview?.text,'hover preview loaded');
   const hovered=f.render(),entity=nodes(hovered).find(node=>node.attrs.id===`unified-entity-${row.id}`);entity.events.on_hover(true,f.cx);
   const tooltip=clean(f.render(),'hover preview').find(text=>text.includes(f.view.preview.text));assert(tooltip,'preview reaches the tooltip');
   clean(f.render({density:'compact'}),'compact');

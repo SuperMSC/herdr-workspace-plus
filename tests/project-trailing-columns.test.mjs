@@ -67,11 +67,13 @@ test("unified task trailing columns reserve status width only for visible states
  assert.equal(badge.attrs.text_color,t.blocked);assert.deepEqual(badge.childNodes,["+3"]);
  assert.equal(find(draw("working","detailed",{folded:false,childCount:3}),"unified-fold-count-"),undefined);
  for(const density of ['detailed','compact'])for(const status of ['idle',null,'working','blocked','done','unknown']){
-  view.hovered=null;const before=draw(status,density),actions=find(before,'unified-actions-'),pin=find(before,'unified-agent-pin-slot-'),slot=find(before,'unified-status-slot-'),statusWidth=status==='idle'?13:['working','blocked','done','unknown'].includes(status)?density==='detailed'?72:13:0;
-  assert.equal(actions.attrs.w,19+(statusWidth?3+statusWidth:0));assert.equal(slot?.attrs.w||0,statusWidth);assert.equal(actions.childNodes.length,statusWidth?2:1);assert.equal(pin.attrs.size,19);assert.equal(pin.childNodes.length,0);
-  before.events.on_hover(true,cx);const hovered=draw(status,density);assert.equal(find(hovered,'unified-actions-').attrs.w,actions.attrs.w);assert.equal(find(hovered,'unified-agent-pin-slot-').attrs.size,19);assert.equal(find(hovered,'unified-agent-pin-slot-').childNodes.length,1);
-  hovered.events.on_hover(false,cx);const after=draw(status,density);assert.equal(find(after,'unified-actions-').attrs.w,actions.attrs.w);assert.equal(find(after,'unified-agent-pin-slot-').childNodes.length,0);
+  view.hovered=null;const before=draw(status,density),actions=find(before,'unified-actions-'),slot=find(before,'unified-status-slot-'),statusWidth=status&&density==='detailed'&&!['idle','working'].includes(status)?72:0,glyph=Boolean(status)&&!statusWidth,pinSlot=glyph?'unified-shared-slot-':'unified-agent-pin-slot-',pin=find(before,pinSlot);
+  assert.equal(actions.attrs.w,19+(statusWidth?3+statusWidth:0));assert.equal(slot?.attrs.w||0,statusWidth);assert.equal(actions.childNodes.length,statusWidth?2:1);assert.equal(pin.attrs.size,19);assert.equal(pin.childNodes.length,glyph?1:0);assert.equal(find(before,'unified-pin-'),undefined);assert.equal(Boolean(find(before,'unified-status-')),Boolean(status));
+  before.events.on_hover(true,cx);const hovered=draw(status,density);assert.equal(find(hovered,'unified-actions-').attrs.w,actions.attrs.w);assert.equal(find(hovered,pinSlot).attrs.size,19);assert.equal(find(hovered,pinSlot).childNodes.length,1);assert(find(hovered,'unified-pin-'));assert.equal(Boolean(find(hovered,'unified-status-')),Boolean(status)&&!glyph);
+  hovered.events.on_hover(false,cx);const after=draw(status,density);assert.equal(find(after,'unified-actions-').attrs.w,actions.attrs.w);assert.equal(find(after,pinSlot).childNodes.length,glyph?1:0);assert.equal(find(after,'unified-pin-'),undefined);
  }
+ // A pin that stays on screen outside Pinned keeps its own column beside the glyph.
+ view.hovered=null;const kept=draw('working','detailed',{pinned:true,section:'project'});assert.equal(find(kept,'unified-actions-').attrs.w,19+3+13);assert(find(kept,'unified-pin-')&&find(kept,'unified-status-'));
  for(const density of ['detailed','compact']){
   const shell=draw('unknown',density,{kind:'terminal',agent:false,program:{name:'zsh',shell:true,agent:false},target:{kind:'terminal',address:'t1'}});assert.equal(find(shell,'unified-status-slot-'),undefined);assert.equal(find(shell,'unified-status-'),undefined);assert.equal(find(shell,'unified-actions-').attrs.w,19);assert(!strings(shell).includes('Unknown'));
  }

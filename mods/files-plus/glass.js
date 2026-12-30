@@ -122,10 +122,13 @@ export function measureRow(key, row) {
   });
 }
 
+// The pointer crosses rows on its way elsewhere, so a row's large card waits longer than a control's hint.
+export const ROW_DETAILS_DELAY = 1000;
+
 /** Details of a whole row: the card starts at the row's left edge and stops at its right one. */
 export function rowDetails(t, id, row, text, fit = id, slot = null) {
   if (t?.glass_side && t.glass_rim && text) measureRow(fit, row);
-  return hoverDetails(t, id, row, text, "top_left", slot, fit);
+  return hoverDetails(t, id, row, text, "top_left", slot, fit, ROW_DETAILS_DELAY);
 }
 
 function hoverBody(t, id, text, limit = Infinity) {
@@ -148,13 +151,13 @@ function hoverBody(t, id, text, limit = Infinity) {
 // Native hints take only text. Use the same trigger and accessible name in both themes.
 // `fit` names the measured row the card must not outgrow. Without one it keeps its full width,
 // which the collapsed rail needs because its icons have no text of their own.
-export function hoverDetails(t, id, trigger, text, anchor = "top_left", slot = null, fit = null) {
+export function hoverDetails(t, id, trigger, text, anchor = "top_left", slot = null, fit = null, delay = 500) {
   if (text == null) return trigger;
   if (!t?.glass_side || !t.glass_rim) return trigger.tooltip(text);
   if (!text) return trigger;
   if (slot) trigger.w_full();
   const key = "workspace-hover-" + id;
-  const card = HoverCard.new(key).anchor(anchor).open_delay(500).close_delay(70)
+  const card = HoverCard.new(key).anchor(anchor).open_delay(delay).close_delay(70)
     .trigger(trigger).content(hoverBody(t, key, text, rowWidths.get(fit)));
   return slot ? slot.child(card) : card;
 }

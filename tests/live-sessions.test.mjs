@@ -6,8 +6,10 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readLive } from "../mods/sessions-plus/live.mjs";
-import { claudeWindow, contextLabel, contextPercent, LIVE_KEY, LIVE_LIMITS, updateLive } from "../mods/sessions-plus/live-model.js";
-import { argvIdentity, liveKey, sessionKey, sessionRows } from "../mods/sessions-plus/model.js";
+import { claudeWindow, COMPACT_KEY, contextLabel, LIVE_KEY, LIVE_LIMITS, updateCompactPoints, updateLive } from "../mods/sessions-plus/live-model.js";
+import { reviewSessions } from "../mods/files-plus/agent-changes-model.js";
+import { contextUse } from "../mods/sessions-plus/cache-note.js";
+import { argvIdentity, liveIdentity, liveKey, sessionIdentity, sessionKey, sessionRows } from "../mods/sessions-plus/model.js";
 import { promptTarget } from "../mods/sessions-plus/prompt-queue-model.js";
 import { uiFunction } from "./helpers/ui-function.mjs";
 
@@ -81,7 +83,72 @@ test("stale, missing, mismatched and non-interactive Claude pid records never re
     assert.equal(f.read(), undefined);
   }
   rmSync(f.pidFile);
-  assert.equal(f.read(), undefined);
+  assert.deepEqual(f.read(), { provider: "claude", pid: process.pid, unmatched: true });
+});
+
+// A background session runs in its own process. The terminal only shows it, under a pid with no record.
+function backgroundFixture(t) {
+  const f = fixture(t), viewer = 2 ** 30, cwd = join(f.folder, "repo"), { procStart } = JSON.parse(readFileSync(f.pidFile, "utf8"));
+  const writeBackground = (props = {}, pid = process.pid) => put(join(f.store, "sessions", pid + ".json"), JSON.stringify({
+    pid, sessionId: id, kind: "bg", procStart, name: "Fix the build", cwd, ...props }));
+  writeBackground();
+  put(f.transcript, jsonl(user("First prompt"), assistant()));
+  return { ...f, cwd, viewer, writeBackground, none: { provider: "claude", pid: viewer, unmatched: true }, show: (changes = {}) => f.read({ pid: viewer, argvId: undefined, title: "Fix the build", cwd, ...changes }) };
+}
+
+test("a terminal that shows a Claude background session reads the one running session with its name and folder", t => {
+  const f = backgroundFixture(t), entry = f.show();
+  assert.deepEqual({ id: entry.id, pid: entry.pid, title: entry.title, inferred: entry.inferred }, { id, pid: f.viewer, title: "Fix the build", inferred: true });
+  assert.equal(entry.context.used, 174000);
+  assert.equal(f.show({ title: "  Fix the\n build " }).id, id);
+  const same = f.show({ prev: entry.stamp });
+  assert.equal(same.unchanged, true);
+  assert.equal(same.inferred, true);
+  // Claude moves a session into a worktree below the folder its terminal stays in.
+  f.writeBackground({ cwd: join(f.cwd, ".claude", "worktrees", "build") });
+  assert.equal(f.show().id, id);
+  assert.equal(f.show({ cwd: "/" }).id, id);
+});
+
+test("a background session is not matched by a different name, folder, process or by one of several candidates", t => {
+  const f = backgroundFixture(t);
+  for (const changes of [{ title: "Fix the builds" }, { title: "" }, { title: undefined }, { title: 7 }, { cwd: f.cwd + "-2" }, { cwd: join(f.cwd, "src") }, { cwd: "repo" }, { cwd: undefined }])
+    assert.deepEqual(f.show(changes), f.none, JSON.stringify(changes));
+  for (const props of [{ spare: true }, { kind: "interactive" }, { kind: "sdk" }, { sessionId: "one" }, { procStart: "Sun Nov 22 12:37:13 2026" }, { procStart: null }, { pid: process.pid + 1 }, { name: "" }, { name: null }, { cwd: "repo" }]) {
+    f.writeBackground(props);
+    assert.deepEqual(f.show(), f.none, JSON.stringify(props));
+  }
+  f.writeBackground();
+  const rival = process.ppid, rivalFile = join(f.store, "sessions", rival + ".json");
+  const procStart = execFileSync("/bin/ps", ["-o", "lstart=", "-p", String(rival)], { encoding: "utf8", env: { ...process.env, TZ: "UTC", LC_ALL: "C" } }).trim();
+  // The rival's process has ended: only the running session can be the one on screen.
+  f.writeBackground({ sessionId: other, procStart: "Sun Nov 22 12:37:13 2026" }, rival);
+  assert.equal(f.show().id, id);
+  // The terminal's process can switch sessions, so a namesake counts wherever it works.
+  for (const cwd of [f.cwd, join(f.cwd, "src"), join(f.folder, "elsewhere")]) {
+    f.writeBackground({ sessionId: other, procStart, cwd }, rival);
+    assert.deepEqual(f.show(), f.none, cwd);
+    assert.deepEqual(f.show({ cwd }), f.none, cwd);
+  }
+  // A record that cannot be read might be a namesake, so this gives no answer at all.
+  writeFileSync(rivalFile, "{");
+  assert.equal(f.show(), undefined);
+  rmSync(rivalFile);
+  assert.equal(f.show().id, id);
+  // A foreground process with a record of its own is judged by that record alone.
+  put(join(f.store, "sessions", f.viewer + ".json"), JSON.stringify({ pid: f.viewer, sessionId: other, kind: "interactive", procStart: "Sun Nov 22 12:37:13 2026" }));
+  assert.equal(f.show(), undefined);
+});
+
+test("too many pid records or a linked sessions folder leave background sessions unmatched", t => {
+  const f = backgroundFixture(t), sessions = join(f.store, "sessions");
+  for (let pid = 1; pid <= 200; pid++) writeFileSync(join(sessions, 2 ** 29 + pid + ".json"), JSON.stringify({ kind: "interactive" }));
+  assert.equal(f.show(), undefined);
+  rmSync(join(sessions, 2 ** 29 + 1 + ".json"));
+  assert.equal(f.show().id, id);
+  renameSync(sessions, join(f.folder, "moved"));
+  symlinkSync(join(f.folder, "moved"), sessions);
+  assert.equal(f.show(), undefined);
 });
 
 test("Claude retries a usage-free 512 KiB tail once at 2 MiB", t => {
@@ -217,8 +284,8 @@ test("formatting honors known models, warning thresholds, over-window readings a
   for (const model of ["claude-fable-5-20261010", "claude-mythos-5-1", "claude-opus-5", "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8", "claude-sonnet-5-1", "claude-sonnet-4-6", "claude-haiku-5-5"]) assert.equal(claudeWindow(model), 1000000, model);
   for (const model of ["claude-haiku-4-5-20251001", "claude-sonnet-4-5", "claude-3-5-haiku-20241022", "claude-2.1"]) assert.equal(claudeWindow(model), 200000, model);
   assert.equal(claudeWindow("unknown"), null);
-  assert.equal(contextPercent(174000, null), null);
-  assert.equal(contextPercent(200400, 200000), null);
+  assert.equal(contextUse({ used: 174000, window: null }).percent, null);
+  assert.equal(contextUse({ used: 200400, window: 200000 }).percent, null);
   const entry = { used: 126000, window: 200000, model: "gpt-fixture", asOf, at: asOf };
   assert.deepEqual(contextLabel(entry, asOf + 12000), { label: "63%", level: null, tooltip: "Context 126K of 200K tokens · gpt-fixture · as of 12s ago · window table 2026-11-03" });
   assert.equal(contextLabel({ ...entry, used: 160000 }, asOf).level, "warn");
@@ -229,12 +296,101 @@ test("formatting honors known models, warning thresholds, over-window readings a
   assert.equal(contextLabel({ ...entry, used: null }, asOf), null);
 });
 
+// Claude compacts by itself long before a 1M window is full. These sizes are from real sessions.
+test("the percentage counts towards the size at which Claude compacts by itself", () => {
+  const entry = { window: 1000000, limit: 387000 };
+  for (const [used, percent] of [[0, 0], [122000, 31], [221000, 57], [310000, 80], [365000, 94], [387000, 100], [425700, 100]]) assert.equal(contextUse({ ...entry, used }).percent, percent, used);
+  // Well past the point without compacting: it no longer holds.
+  assert.deepEqual(contextUse({ ...entry, used: 430000 }), { percent: 43, limit: null });
+  for (const limit of [null, undefined, 0, NaN, 1000000, 2000000]) assert.deepEqual(contextUse({ used: 500000, window: 1000000, limit }), { percent: 50, limit: null });
+  const label = contextLabel({ ...entry, used: 350000, model: "claude-opus-5-6", asOf, at: asOf }, asOf);
+  assert.deepEqual(label, { label: "90%", level: "strong", tooltip: "Context 350K of 1M tokens · compacts near 387K · claude-opus-5-6 · as of 0s ago · window table 2026-11-03" });
+});
+
+test("the compaction point is the largest recent one of a store and model, so an early compaction does not lower it", () => {
+  const day = 86400000, model = "claude-opus-5-6", learn = (previous, tokens, at, changes = {}) =>
+    updateCompactPoints(previous, { a: { provider: "claude", store: "/s", compact: { tokens, at, model, ...changes } } }, 100 * day);
+  const only = points => Object.values(points)[0], first = learn(null, 368633, day);
+  assert.deepEqual(only(first), { tokens: 368633, at: day });
+  assert.equal(learn(first, 368633, day), null, "the same record is read on every poll");
+  assert.equal(learn(first, 213626, 2 * day), null, "an early compaction");
+  assert.deepEqual(only(learn(first, 387833, 2 * day)), { tokens: 387833, at: 2 * day });
+  assert.deepEqual(only(learn(first, 362450, 3 * day)), { tokens: 368633, at: 3 * day }, "confirmed");
+  assert.equal(learn(first, 180000, 8 * day), null);
+  assert.deepEqual(only(learn(first, 180000, 8 * day + 1)), { tokens: 180000, at: 8 * day + 1 }, "a lower setting takes over in time");
+  // An old session reports its last compaction again and again. It must not undo what newer ones taught.
+  const lowered = learn(first, 180000, 8 * day + 1);
+  assert.equal(learn(lowered, 368633, day), null);
+  assert.equal(learn(learn(null, 368633, 90 * day), 960000, 10 * day), null);
+  // A higher point counts from its own time, not from the lower one's.
+  assert.deepEqual(only(learn(learn(null, 180000, 5 * day), 368633, day)), { tokens: 368633, at: day });
+  for (const [low, high] of [[5, 1], [8.5, 1], [1, 5], [1, 9]]) {
+    const pair = [["a", 180000, low], ["b", 368633, high]].map(([key, tokens, at]) => [key, { provider: "claude", store: "/s", compact: { tokens, at: at * day, model } }]);
+    assert.deepEqual(updateCompactPoints(null, Object.fromEntries(pair), 100 * day), updateCompactPoints(null, Object.fromEntries(pair.reverse()), 100 * day), `the order of two readings does not matter: ${low}, ${high}`);
+  }
+  assert.equal(Object.keys(learn(first, 160000, day, { model: "claude-haiku-4-5" })).length, 2);
+  for (const bad of [{ tokens: 0 }, { tokens: "1" }, { tokens: 1000000 }, { at: NaN }, { at: 101 * day }, { model: "unknown" }, { model: null }, { tokens: 300000, model: "claude-haiku-4-5" }]) assert.equal(learn(null, 368633, day, bad), null, JSON.stringify(bad));
+  assert.equal(updateCompactPoints(null, { a: { provider: "codex", store: "/s", compact: { tokens: 1000, at: day, model } }, b: { provider: "claude", store: "/s" } }, day), null);
+  let many = null;
+  for (let index = 1; index <= 25; index++) many = updateCompactPoints(many, { a: { provider: "claude", store: "/s" + index, compact: { tokens: 1000, at: index, model } } }, day);
+  assert.equal(Object.keys(many).length, 20); assert(!Object.keys(many).some(key => key.includes('"/s5"')));
+  // Every session of that model uses it, whether it has compacted or not. Other models and stores do not.
+  const reading = (store, model) => ({ provider: "claude", id, store, pid: 1, context: { used: 221000, window: 1000000, model, asOf } });
+  const published = updateLive(null, { a: reading("/s", model), b: reading("/other", model), c: reading("/s", "claude-fable-5-2") }, asOf, first);
+  assert.deepEqual([published.a.limit, published.b.limit, published.c.limit], [369000, null, null]);
+  assert.equal(updateLive(published, { a: reading("/s", model), b: reading("/other", model), c: reading("/s", "claude-fable-5-2") }, asOf + 1000, learn(first, 387833, 2 * day)).a.limit, 388000);
+});
+
+test("a reading reports the latest automatic compaction of its own session with the model that filled it", t => {
+  const f = fixture(t), compacted = (preTokens, extra = {}, trigger = "auto") => ({ type: "system", subtype: "compact_boundary", sessionId: id, timestamp, compactMetadata: { trigger, preTokens }, ...extra });
+  const padding = bytes => ({ type: "progress", data: "a".repeat(bytes) });
+  put(f.transcript, jsonl(user("First prompt"), assistant("claude-opus-5-6"), compacted(368633), assistant("claude-fable-5-2"), compacted(120000, {}, "manual"), compacted(90000, { isSidechain: true }), assistant("claude-fable-5-2")));
+  assert.deepEqual(f.read().compact, { tokens: 368633, at: asOf, model: "claude-opus-5-6" });
+  put(f.transcript, jsonl(compacted(368633), assistant("claude-opus-5-6")));
+  assert.deepEqual(f.read().compact, { tokens: 368633, at: asOf, model: "claude-opus-5-6" }, "the current model when none is left before it");
+  put(f.transcript, jsonl(compacted("368633"), assistant("claude-opus-5-6")));
+  assert.equal(f.read().compact, undefined);
+  put(f.transcript, jsonl(compacted(368633), assistant("claude-opus-5-6"), assistant("claude-fable-5-2")));
+  assert.equal(f.read().compact.model, "claude-opus-5-6", "the model right after it, not a later one");
+});
+
+test("the latest compaction is searched further back in one session per poll, after every reading", t => {
+  const f = fixture(t), padding = bytes => ({ type: "progress", data: "a".repeat(bytes) });
+  const boundary = { type: "system", subtype: "compact_boundary", sessionId: id, timestamp, content: "é".repeat(700), compactMetadata: { trigger: "auto", preTokens: 368633 } };
+  const write = (before, after) => put(f.transcript, jsonl(padding(before), assistant("claude-opus-5-6"), boundary, ...Array.from({ length: Math.floor(after / 65536) }, () => padding(65536)), padding(after % 65536), assistant("claude-opus-5-6")));
+  write(1000, 3500 * 1024);
+  assert.deepEqual([f.read().compact, f.read().searched], [undefined, undefined], "a poll reads the tail alone");
+  const found = f.read({ search: true });
+  assert.equal(found.compact.tokens, 368633); assert.equal(found.searched, true); assert.equal(found.context.used, 174000);
+  const same = f.read({ search: true, prev: found.stamp });
+  assert.equal(same.unchanged, true); assert.equal(same.compact.tokens, 368633);
+  // No record is lost where two steps of the search meet.
+  for (const step of [1024 * 1024, 2 * 1024 * 1024 - 32 * 1024]) for (let shift = -4000; shift <= 4000; shift += 500) {
+    write(300 * 1024, step + shift);
+    assert.equal(f.read({ search: true }).compact?.tokens, 368633, `${step} ${shift}`);
+  }
+  // It stops at the shared read budget and does not take a reading from another session.
+  write(1000, 9 * 1024 * 1024);
+  for (const [count, searched] of [[4, 1], [10, 0]]) {
+    const many = Object.values(readLive(Array.from({ length: count }, (_, index) => ({ ...f.request, key: `t${index}@100`, search: true }))));
+    assert.equal(many.filter(entry => entry.context.used === 174000 && !entry.deferred && !entry.compact).length, count);
+    assert.equal(many.filter(entry => entry.searched).length, searched, "too little is left after ten readings, so a later poll searches");
+  }
+  // A session without a readable transcript does not use up the turn of the next one.
+  const missing = join(f.folder, "empty"), pidRecord = join(missing, "sessions", process.pid + ".json");
+  put(pidRecord, readFileSync(f.pidFile)); mkdirSync(join(missing, "projects"));
+  const mixed = readLive([{ ...f.request, key: "t1@100", store: missing, search: true }, { ...f.request, key: "t2@100", search: true }]);
+  assert.deepEqual([mixed["t1@100"].searched, mixed["t2@100"].searched], [undefined, true]);
+  put(f.transcript, jsonl(user("First prompt"), assistant("claude-opus-5-6")));
+  assert.deepEqual([f.read({ search: true }).compact, f.read({ search: true }).searched], [undefined, true]);
+});
+
 test("confirmed idle context gets one publication per minute and deferred readings still expire", () => {
   const key = "t7@100", entry = { provider: "claude", pid: 11, id, store: "/claude", title: "Title",
     context: { used: 200201, window: 200000, model: "claude-haiku-4-5", asOf } };
   const first = updateLive({}, { [key]: entry }, asOf);
   assert.equal(first[key].at, asOf);
-  assert.equal(contextPercent(first[key].used, first[key].window), null);
+  assert.equal(contextUse(first[key]).percent, null);
   assert.equal(updateLive(first, { [key]: { ...entry, context: { ...entry.context, used: 200301 } } }, asOf + 20000), null);
   const second = updateLive(first, { [key]: entry }, asOf + 60000);
   assert.deepEqual(second[key], { ...first[key], at: asOf + 60000 });
@@ -269,6 +425,109 @@ test("prompt targets use only a live matching foreground PID in the local identi
   assert.equal(promptTarget({ ...agent, address: "host/t7" }, { ...terminal, address: "host/t7" }, {}, { "host/t7@100": current }).sessionId, other);
 });
 
+test("a session found by its title shows its context but never identifies the terminal for an action", () => {
+  const terminal = { state: "live", address: "t7", created_ms: 100, pid: 10, title: "Fix the build", foreground: { pid: 11, argv: ["claude"] } }, key = liveKey(terminal), now = Date.now();
+  const entry = { provider: "claude", id, store: "/claude", pid: 11, title: "Fix the build", context: { used: 17000, window: 200000, asOf } };
+  const published = updateLive({}, { [key]: { ...entry, inferred: true, shown: terminal.title } }, now), history = [{ key: sessionKey(entry), provider: "claude", id, store: "/claude", title: "Saved" }];
+  assert.equal(published[key].inferred, true);
+  assert.equal(updateLive(published, { [key]: { ...entry, inferred: true, shown: terminal.title } }, now + 1000), null);
+  // A deferred reading keeps the last one only when both were found the same way.
+  assert.equal(updateLive(published, { [key]: { ...entry, inferred: true, shown: terminal.title, deferred: true } }, now + 1000), null);
+  assert.equal(updateLive({ [key]: { ...published[key], inferred: undefined, shown: undefined } }, { [key]: { ...entry, inferred: true, shown: terminal.title, deferred: true } }, now)[key].inferred, true);
+  const proven = updateLive(published, { [key]: entry }, now + 1000);
+  assert.equal(Object.hasOwn(proven[key], "inferred"), false);
+  assert.equal(sessionIdentity(terminal, published).id, null);
+  assert.equal(sessionIdentity(terminal, proven).id, id);
+  assert.equal(promptTarget({ address: "t7", status: "idle" }, terminal, {}, published)?.sessionId ?? null, null);
+  const [row, saved] = sessionRows(history, [terminal], [], {}, published);
+  assert.equal(row.context.label, "8%");
+  assert.equal(row.id, undefined);
+  assert.equal(row.key, JSON.stringify(["terminal", "t7", 100]));
+  assert.equal(saved.live, false);
+  assert.equal(sessionRows(history, [terminal], [], {}, proven).length, 1);
+  // The title changed after the last probe, so the terminal shows another session by now.
+  const renamed = { ...terminal, title: "Another session" };
+  assert.equal(liveIdentity(renamed, published), null);
+  assert.equal(liveIdentity(renamed, proven).id, id);
+  const [plain] = sessionRows(history, [renamed], [], {}, published);
+  assert.deepEqual([plain.title, plain.context], ["Another session", null]);
+  assert.equal(reviewSessions([terminal], published, {}, null, now).length, 1);
+  assert.equal(reviewSessions([renamed], published, {}, null, now).length, 0);
+  // Fork and rename act on the session in argv. Its row must not carry the name and context of the one on screen.
+  const switched = { ...terminal, foreground: { pid: 11, argv: ["claude", "--resume", other] } }, started = { ...history[0], key: "started", id: other, defaultStore: true, title: "Started with" };
+  const [row_] = sessionRows([started], [switched], [], {}, published);
+  assert.deepEqual([row_.id, row_.title, row_.context], [other, "Started with", null]);
+  const same = { ...terminal, foreground: { pid: 11, argv: ["claude", "--resume", id] } };
+  assert.equal(sessionRows([{ ...started, id }], [same], [], {}, published)[0].context.label, "8%");
+});
+
+test("both sidebars drop a reading found by title as soon as the terminal's title changes", () => {
+  const terminal = { state: "live", address: "t7", created_ms: 100, title: "Fix the build", foreground: { pid: 11 } }, now = Date.now();
+  const proven = { provider: "claude", id, pid: 11, used: 17000, window: 200000, asOf: now, at: now }, inferred = { ...proven, inferred: true, shown: terminal.title };
+  for (const path of ["project-spaces/unified.js", "agents-plus/main.js"]) {
+    const source = readFileSync(new URL("../mods/" + path, import.meta.url), "utf8"), start = source.indexOf("function liveContext(");
+    const liveContext = new Function("cacheNote", "contextUse", "modelName", source.slice(start, source.indexOf("\n}\n", start) + 2) + "\nreturn liveContext;")(() => null, contextUse, model => model);
+    assert.equal(liveContext(inferred, terminal, now).label, "8%", path);
+    const near = liveContext({ ...proven, used: 350000, window: 1000000, limit: 387000 }, terminal, now);
+    assert.deepEqual([near.label, near.level, near.tooltip.includes("Context 350K of 1M tokens · compacts near 387K")], ["90%", "strong", true], path);
+    assert.equal(liveContext(inferred, { ...terminal, title: "Another session" }, now), null, path);
+    assert.equal(liveContext(proven, { ...terminal, title: "Another session" }, now).label, "8%", path);
+  }
+});
+
+test("the footer publishes a session found by title for display only and drops it when the title changes", async () => {
+  let pending, published, probe, tick, task, observation, points;
+  const terminal = { state: "live", address: "t7", created_ms: 100, pid: 10, title: "Fix the build", cwd: "/repo", foreground: { pid: 11, argv: ["claude"], cwd: "/repo/app" } };
+  const codex = { ...terminal, address: "t8", foreground: { pid: 12, argv: ["codex", "resume", other], cwd: "/repo" } };
+  const source = readFileSync(new URL("../mods/sessions-plus/footer.js", import.meta.url), "utf8").replace(/^import .*;\n/gm, "").replace("export default class", "class");
+  const Service = uiFunction("checking", "window", "terminals", "exec", "appHome", "shared", "setShared", "argvIdentity", "liveKey", "LIVE_KEY", "LIVE_LIMITS", "updateLive",
+    source + "\nreturn LiveSessions;")(() => false, () => ({ active: true }), () => [terminal, codex],
+    (_node, argv) => { probe = JSON.parse(argv[1]); return new Promise(resolve => { pending = resolve; }); },
+    () => "/app", key => key === COMPACT_KEY ? points : published, (key, value) => { if (key === COMPACT_KEY) points = value; else published = value; }, argvIdentity, liveKey, LIVE_KEY, LIVE_LIMITS, updateLive);
+  const service = new Service((...args) => { observation = args; });
+  service.init({}, { spawn: run => { task = run(); }, timer: { every: (_ms, fn) => { tick = fn; } } });
+  const cx = { spawn: run => { task = run(); } }, entry = { provider: "claude", id, store: "/claude", pid: 11, inferred: true, title: "Fix the build", context: { used: 17000, window: 200000, asOf } };
+  const answer = async value => { pending({ code: 0, stdout: JSON.stringify(value) }); await task; };
+  if (!pending) tick(cx);
+  assert.deepEqual(probe.map(({ title, cwd }) => ({ title, cwd })), [{ title: "Fix the build", cwd: "/repo/app" }, { title: undefined, cwd: undefined }]);
+  await answer({ "t7@100": entry });
+  assert.equal(published["t7@100"].id, id);
+  assert.equal(published["t7@100"].shown, "Fix the build");
+  assert.deepEqual([points, published["t7@100"].limit], [undefined, null]);
+  // One reading reports a compaction. The next ones without it still use the point.
+  for (const compact of [{ tokens: 168000, at: asOf, model: "claude-haiku-4-5" }, undefined]) {
+    tick(cx); await answer({ "t7@100": { ...entry, context: { ...entry.context, model: "claude-haiku-4-5" }, compact } });
+    assert.equal(Object.values(points)[0].tokens, 168000);
+    assert.equal(published["t7@100"].limit, 168000);
+  }
+  // Each session is searched once, and Codex never.
+  assert.deepEqual(probe.map(item => item.search), [true, undefined]);
+  tick(cx); await answer({ "t7@100": { ...entry, searched: true } });
+  tick(cx); assert.deepEqual(probe.map(item => item.search), [undefined, undefined]); await answer({ "t7@100": entry });
+  tick(cx); await answer({ "t7@100": { ...entry, id: other } });
+  tick(cx); assert.deepEqual(probe.map(item => item.search), [true, undefined]); await answer({ "t7@100": entry });
+  // Restoring, closing and automatic titles read these two. The terminal stays unidentified there.
+  assert.deepEqual(observation.slice(1), [{}, new Set(["t7@100", "t8@100"])]);
+  // A probe that skips the terminal keeps the reading while the title still names the session.
+  tick(cx); await answer({});
+  assert.equal(published["t7@100"].id, id);
+  terminal.title = "Another session";
+  tick(cx); await answer({});
+  assert.deepEqual(published, {});
+  // The title changed while the probe ran, so its answer is about the previous session.
+  tick(cx); terminal.title = "Third session"; await answer({ "t7@100": entry });
+  assert.deepEqual(published, {});
+  // A second session took the same name. The title says nothing about it, but the probe does.
+  for (const inferred of [true, undefined]) {
+    tick(cx); await answer({ "t7@100": { ...entry, inferred } });
+    assert.equal(published["t7@100"].id, id);
+    tick(cx); await answer({ "t7@100": { provider: "claude", pid: 11, unmatched: true } });
+    assert.deepEqual(published, {});
+    assert.deepEqual(observation.slice(1), [{}, new Set(["t7@100", "t8@100"])]);
+  }
+  service.close();
+});
+
 test("footer respects process identity and preserves the Sessions key and badge when a requested probe is omitted", async () => {
   let active = false, inCheck = true, probe, pending, published, probes = 0, delay, tick;
   const terminal = { state: "live", address: "t7", created_ms: 100, pid: 10, foreground: { pid: 11, argv: ["claude", "--resume", other] } };
@@ -290,7 +549,7 @@ test("footer respects process identity and preserves the Sessions key and badge 
   active = true;
   tick(cx); tick(cx);
   assert.equal(probes, 1);
-  assert.deepEqual(probe, [{ key: "t7@100", provider: "claude", pid: 11, argvId: other, store: null }]);
+  assert.deepEqual(probe, [{ key: "t7@100", provider: "claude", pid: 11, argvId: other, store: null, search: true }]);
   const entry = { provider: "claude", id, store: "/claude", pid: 11, context: { used: 17000, window: 200000, asOf } };
   const answer = { code: 0, stdout: JSON.stringify({ "t7@100": entry }) };
   terminal.pid = 12;

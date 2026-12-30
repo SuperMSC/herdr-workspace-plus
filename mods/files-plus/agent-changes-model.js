@@ -10,7 +10,8 @@ export function reviewSessions(terminals, identities, names, active, now = Date.
     const live = identities?.[term.address + "@" + term.created_ms];
     if (!live || !["claude", "codex"].includes(live.provider) || !live.id || !live.store
         || !Number.isSafeInteger(live.pid) || live.pid !== term.foreground?.pid
-        || !Number.isFinite(live.at) || now - live.at > 120000) continue;
+        || !Number.isFinite(live.at) || now - live.at > 120000
+        || live.inferred && live.shown !== term.title) continue;
     const { id, store, provider } = live;
     const key = JSON.stringify([provider, store, id]);
     const title = clip(names?.[key] || live.title || term.title || "", 90);

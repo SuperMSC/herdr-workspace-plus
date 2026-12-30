@@ -7,7 +7,7 @@
 import { clip, tail } from "./text-safe.js";
 import { projectIconId } from "./project-icons-model.js";
 export { PROJECT_ICONS, projectIconId, projectIconFile } from "./project-icons-model.js";
-export { modelName, cacheNote } from "./cache-note.js";
+export { modelName, cacheNote, contextUse } from "./cache-note.js";
 
 export const STATE_KEY = "project-spaces.v1";
 export const FILTER_KEY = "project-spaces.filter.v1";

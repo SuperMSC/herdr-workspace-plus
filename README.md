@@ -10,7 +10,7 @@ Native Herdr mods for files, Git changes, saved agent sessions, project navigati
 
 The glass layout uses the same borderless cards for task, project and session details, workspace close confirmations and rename prompts. When a menu is open, the originating sidebar hides its details. Hide names suppresses live terminal previews.
 
-Details of a sidebar or Sessions row are never wider than the row. They follow the panel as you drag it, wrap when it gets narrow, and stop growing at 364px. Hints on the left sidebar's right-hand buttons open into the sidebar. The collapsed rail only has icons, so its details still open past its edge.
+Details of a sidebar or Sessions row are never wider than the row. They open after the pointer has rested on the row for a second, follow the panel as you drag it, wrap when it gets narrow, and stop growing at 364px. Hints on the left sidebar's right-hand buttons open into the sidebar. The collapsed rail only has icons, so its details still open past its edge.
 
 In the glass layout with **Sidebar button** set to **Fold to rail**, **Fold sidebar** goes straight to the narrowest rail, 44px, which you could already reach by dragging. Expanding returns to the width you folded from.
 
@@ -28,6 +28,10 @@ To update an existing installation, run `node update.mjs`, `node configure-toolb
 - Project and directory context menus can now use up to 680 logical pixels and the unified display menu up to 720, within 85% of the viewport. Long menus hide the scrollbar and scroll with the wheel or arrow keys.
 - On compatible Herdr versions, the tab, **+**, hidden tabs and default terminal menus use private copies. Herdr's bundled files and custom terminal menu choices stay intact. Herdr still draws the terminal menu's outer edge and its own system dialogs.
 - Terminal pane headers now use a 14 pt program icon in a 20 pt rounded tile.
+- Claude Code sessions that run in the background and are shown in a terminal have their context percentage, model and cache reminder again. They are matched by session name and folder, so sessions running under the same name show no reading, whatever their folder. The match is for display only: it is not used to restore, rename or fork a session.
+- Claude's context percentage now counts towards the size at which Claude Code compacts by itself, instead of the model's full window, so its colors warn before a compaction. The size is learned from the automatic compactions on this machine, per model, and shown in the tooltip as **compacts near 369K**. Until the first one the window is used. Claude's own status line may differ by a few points.
+- Titles in the unified sidebar get more room. **Working** and **Idle** are an icon only, and hovering the row shows the pin in the same place. **Needs you**, **Done** and **Unknown** keep their word. The small text on the selected row is brighter.
+- In a narrow **Changes** panel the viewed count shortens and **Review** moves to a second line instead of being cut off.
 - Click the sliders beside the Settings gear for [CLI statistics](#footer-quota-and-resources). Both statistics switches and all three CLIs default to off. Each layout has its own refresh interval, from 1 to 1,440 minutes. The default is 15 minutes.
 
 ## 0.27.0
@@ -314,7 +318,7 @@ Enable **`--unified-sidebar`** for one project/space/tab/task tree, or use `--pr
 
 Projects group a Git checkout and its worktrees, or a non-Git working folder. Drag spaces onto a project or use **Move to project**, **New project…**, **Back to…** and **Release moved spaces**; rename/color/reorder headers and use **+** for a new space. **Group by Project / Status / None**, **Sort Manual / Recent** and group folding remain available. Project + Manual keeps native space navigation in displayed order. State is kept in `project-spaces.v1`; the filter uses `project-spaces.filter.v1`.
 
-Use **Display → Detailed / Compact** for row density, shared with Files/Changes/Sessions. Titles stay on one line with full tooltips; Detailed adds available activity context. Folders show relative paths, omit main/master branch decoration and retain full paths in tooltips. Idle status is hidden; other reported states remain visible. Right-click **Pin directory / Pin project**, or pin a task; hover the reserved pin control to unpin. Pinned/attention entries appear once, with their containing directories when appropriate. Search temporarily expands matches and clearing it restores folds. An open project menu hides the hover tooltip of its row.
+Use **Display → Detailed / Compact** for row density, shared with Files/Changes/Sessions. Titles stay on one line with full tooltips; Detailed adds available activity context. Folders show relative paths, omit main/master branch decoration and retain full paths in tooltips. Working and Idle show an icon only; other reported states add a word in Detailed. Right-click **Pin directory / Pin project**, or pin a task; hover the row and click the pin to unpin. Pinned/attention entries appear once, with their containing directories when appropriate. Search temporarily expands matches and clearing it restores folds. An open project menu hides the hover tooltip of its row.
 
 Separate **Agents Plus** offers native Priority / Grouped by space sorting and pin placement **Together at top / Split by space / Inside groups**. Pins use Herdr `terminal.pin`, and next/previous-agent navigation follows the display. `--separate-sidebar` restores the recorded two-block structure; ordinary updates retain your selection.
 

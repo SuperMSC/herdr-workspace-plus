@@ -10,7 +10,8 @@ import { claudeWindow, LIVE_LIMITS } from "./live-model.js";
 
 const HEAD = 256 * 1024, TAIL = HEAD * 2, CLAUDE_RETRY = TAIL * 4;
 const CODEX_HEAD_PROBE = 16 * 1024;
-const MAX_ENTRIES = 6000, MAX_PID_FILE = 16 * 1024;
+const MAX_ENTRIES = 6000, MAX_PID_FILE = 16 * 1024, MAX_PID_FILES = 200;
+const SEARCH = 1024 * 1024, MAX_BOUNDARY = 32 * 1024;
 const LIMIT = Symbol("live read limit");
 const json = line => { try { return JSON.parse(line); } catch { return null; } };
 const safeCount = value => Number.isSafeInteger(value) && value >= 0;
@@ -37,7 +38,8 @@ function processStart(pid, remaining) {
   const result = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], {
     env: { ...process.env, TZ: "UTC", LC_ALL: "C" }, encoding: "utf8", timeout: Math.min(500, Math.ceil(remaining)), maxBuffer: 1024,
   });
-  return result.status === 0 ? result.stdout.trim() : "";
+  // Null means ps gave no answer, which is not the same as a process that is gone.
+  return result.status === 0 ? result.stdout.trim() : result.status === null ? null : "";
 }
 
 function records(buffer, { cutStart = false, cutEnd = false } = {}) {
@@ -73,6 +75,18 @@ function claudeContext(values, id) {
   return null;
 }
 
+// The size at which Claude last compacted this session by itself, and the model that filled it.
+function claudeCompact(values, id, current) {
+  const index = values.findLastIndex(record => record.type === "system" && record.subtype === "compact_boundary" &&
+    record.compactMetadata?.trigger === "auto" && record.isSidechain !== true && record.sessionId === id);
+  if (index < 0) return null;
+  const tokens = values[index].compactMetadata.preTokens, at = time(values[index].timestamp);
+  const reply = record => record.type === "assistant" && record.isSidechain !== true && record.message?.model && record.message.model !== "<synthetic>";
+  const nearest = values.slice(0, index).findLast(reply) ?? values.slice(index).find(reply);
+  const model = cleanTitle(nearest?.message.model ?? current);
+  return safeCount(tokens) && Number.isFinite(at) && model ? { tokens, at, model } : null;
+}
+
 function codexContext(values) {
   let model = "", context = null;
   for (const record of values) {
@@ -104,8 +118,8 @@ function sessionTitle(provider, values) {
 
 export function readLive(request, { home = homedir() } = {}) {
   const deadline = performance.now() + LIVE_LIMITS.deadline;
-  const results = {}, stores = new Map(), starts = new Map();
-  let bytes = 0;
+  const results = {}, stores = new Map(), starts = new Map(), backgrounds = new Map();
+  let bytes = 0, unsearched;
   const check = () => { if (performance.now() >= deadline) throw LIMIT; };
   const read = (fd, size, position) => {
     check();
@@ -162,6 +176,57 @@ export function readLive(request, { home = homedir() } = {}) {
     return files;
   }
 
+  const startOf = pid => {
+    if (!starts.has(pid)) starts.set(pid, processStart(pid, deadline - performance.now()));
+    return starts.get(pid);
+  };
+  const pidRecord = path => file(path, (fd, stat) => stat.size <= MAX_PID_FILE ? { data: json(read(fd, stat.size, 0)), stamp: stamp(path, stat) } : null);
+
+  // Named sessions that run under Claude's daemon, or null when one could not be read.
+  function backgroundSessions(store) {
+    if (backgrounds.has(store)) return backgrounds.get(store);
+    backgrounds.set(store, null);
+    const found = [], dir = join(store, "sessions");
+    if (!safePath(dir, true)) return null;
+    const entries = opendirSync(dir);
+    try {
+      let visited = 0;
+      for (let entry; (entry = entries.readSync());) {
+        check();
+        if (!/^[1-9]\d*\.json$/.test(entry.name)) continue;
+        if (++visited > MAX_PID_FILES) return null;
+        const path = join(dir, entry.name), session = pidRecord(path), data = session?.data;
+        if (!data) return null;
+        if (data.kind !== "bg" || data.spare === true) continue;
+        const name = typeof data.name === "string" ? cleanTitle(data.name) : "";
+        if (data.pid !== Number(entry.name.slice(0, -5)) || !UUID.test(data.sessionId ?? "") || typeof data.procStart !== "string" ||
+          !name || typeof data.cwd !== "string" || !isAbsolute(data.cwd)) continue;
+        found.push({ path, stamp: session.stamp, id: data.sessionId, pid: data.pid, procStart: data.procStart.trim(), name, cwd: resolve(data.cwd) });
+      }
+    } finally { entries.closeSync(); }
+    backgrounds.set(store, found);
+    return found;
+  }
+
+  // A claude process that shows a background session has no record of its own, and nothing on disk links
+  // the two. Its terminal carries the session's name, so take a session only when no other running one has
+  // that name, and it works in the terminal's folder or below it, where a worktree puts it.
+  // False means there is no such session, null that this could not be told.
+  function shownSession(store, title, cwd) {
+    const name = typeof title === "string" ? cleanTitle(title) : "";
+    if (!name || typeof cwd !== "string" || !isAbsolute(cwd)) return false;
+    const sessions = backgroundSessions(store), running = [];
+    if (!sessions) return null;
+    for (const session of sessions) {
+      if (session.name !== name) continue;
+      const started = startOf(session.pid);
+      if (started === null) return null;
+      if (started === session.procStart) running.push(session);
+    }
+    const folder = resolve(cwd), [only] = running;
+    return running.length === 1 && (only.cwd === folder || only.cwd.startsWith(folder === sep ? sep : folder + sep)) ? only : false;
+  }
+
   for (const agent of Array.isArray(request) ? request.slice(0, LIVE_LIMITS.agents) : []) {
     if (performance.now() >= deadline) break;
     const { key, provider, pid, argvId, prev } = agent ?? {};
@@ -170,30 +235,43 @@ export function readLive(request, { home = homedir() } = {}) {
     if (typeof requested !== "string" || !isAbsolute(requested) || requested.length > 1024) continue;
     const store = resolve(requested);
     try { if (!safePath(store, true)) continue; } catch { continue; }
-    let id = argvId, pidFile, pidStamp, name;
+    let id = argvId, pidFile, pidStamp, name, inferred = false;
     if (provider === "claude") {
       pidFile = join(store, "sessions", pid + ".json");
-      let session;
+      let session, shown;
       try {
-        session = file(pidFile, (fd, stat) => stat.size <= MAX_PID_FILE ? { data: json(read(fd, stat.size, 0)), stamp: stamp(pidFile, stat) } : null);
+        try { session = pidRecord(pidFile); }
+        catch (error) {
+          if (error?.code !== "ENOENT") throw error;
+          shown = shownSession(store, agent.title, agent.cwd);
+          // An earlier reading of this process no longer holds.
+          if (shown === false) results[key] = { provider, pid, unmatched: true };
+          if (!shown) continue;
+        }
         check();
-        if (!session?.data || session.data.pid !== pid || session.data.kind !== "interactive" || typeof session.data.sessionId !== "string" ||
-          !UUID.test(session.data.sessionId) || typeof session.data.procStart !== "string") continue;
-        if (!starts.has(pid)) starts.set(pid, processStart(pid, deadline - performance.now()));
+        if (!shown) {
+          if (!session?.data || session.data.pid !== pid || session.data.kind !== "interactive" || typeof session.data.sessionId !== "string" ||
+            !UUID.test(session.data.sessionId) || typeof session.data.procStart !== "string") continue;
+          const started = startOf(pid);
+          if (!started || started !== session.data.procStart.trim()) continue;
+        }
       } catch { continue; }
-      const started = starts.get(pid);
-      if (!started || started !== session.data.procStart.trim()) continue;
-      id = session.data.sessionId;
-      const { name: pidName, nameSource } = session.data;
-      if (typeof pidName === "string" && typeof nameSource === "string" && nameSource !== "derived") name = cleanTitle(pidName);
-      pidStamp = session.stamp;
+      if (shown) {
+        ({ id, name, path: pidFile, stamp: pidStamp } = shown);
+        inferred = true;
+      } else {
+        id = session.data.sessionId;
+        const { name: pidName, nameSource } = session.data;
+        if (typeof pidName === "string" && typeof nameSource === "string" && nameSource !== "derived") name = cleanTitle(pidName);
+        pidStamp = session.stamp;
+      }
     } else if (typeof id !== "string" || !UUID.test(id)) continue;
-    const value = { provider, id, store, pid, title: name || null, context: null };
-    let reading;
+    const value = { provider, id, store, pid, title: name || null, context: null, ...(inferred ? { inferred } : {}) };
+    let reading, path;
     try {
       const paths = locate(store, provider);
       if (!paths) throw LIMIT;
-      const path = paths.get(id);
+      path = paths.get(id);
       if (path) reading = file(path, (fd, stat) => {
         const info = stamp(path, stat);
         if (sameStamp(info, prev)) {
@@ -217,13 +295,14 @@ export function readLive(request, { home = homedir() } = {}) {
           tail = tailRecords(tailSize);
           context = claudeContext(tail, id);
         }
+        const compact = provider === "claude" ? claudeCompact(tail, id, context?.model) : null;
         const headSize = Math.min(HEAD, Math.max(0, stat.size - tailSize));
         const head = headSize ? records(read(fd, headSize, 0), { cutEnd: true }) : [];
         const values = [...head, ...tail];
         if (provider === "codex") {
           if (codexID(values) !== id) return null;
         } else if (values.some(record => !record.isSidechain && typeof record.sessionId === "string" && record.sessionId !== id)) return null;
-        return { stamp: info, context, transcriptTitle: sessionTitle(provider, values) };
+        return { stamp: info, context, transcriptTitle: sessionTitle(provider, values), ...(compact ? { compact } : {}) };
       }, { appendOnly: true });
     } catch (error) {
       if (error === LIMIT) value.deferred = true;
@@ -233,6 +312,27 @@ export function readLive(request, { home = homedir() } = {}) {
       try { if (!sameStamp(pidStamp, stamp(pidFile, safePath(pidFile)))) continue; } catch { continue; }
     }
     results[key] = { ...value, ...reading, title: name || reading?.transcriptTitle || null };
+    // Only a session that could be read takes the turn, so a broken one does not keep it from the others.
+    if (reading && provider === "claude" && agent.search === true) unsearched ??= { key, path, id };
+  }
+  // The latest compaction is usually megabytes back. Look for it in one session per poll, with what the readings left.
+  if (unsearched) {
+    const entry = results[unsearched.key];
+    try {
+      const { path, id } = unsearched, compact = file(path, (fd, stat) => {
+        // Steps overlap by more than the length of such a record, so none is lost between two of them.
+        for (let start = stat.size, end = start; start > 0; end = start + MAX_BOUNDARY) {
+          start = Math.max(0, end - SEARCH);
+          if (end - start > LIVE_LIMITS.bytes - bytes) return null;
+          const buffer = read(fd, end - start, start);
+          entry.searched = true;
+          const found = buffer.includes('"compact_boundary"') && claudeCompact(records(buffer, { cutStart: start > 0, cutEnd: true }), id, entry.context?.model);
+          if (found) return found;
+        }
+        return null;
+      }, { appendOnly: true });
+      if (compact) entry.compact = compact;
+    } catch { /* Without `searched`, a later poll tries again. */ }
   }
   return results;
 }

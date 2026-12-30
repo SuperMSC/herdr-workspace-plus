@@ -79,7 +79,7 @@ export default class AgentMenu {
       .when(Boolean(enabled), el => el.on_click(() => this.choose(action))).child(label), !enabled ? hint : null, div().w_full().min_w(0));
     return menuSurface(t, v_flex().size_full().p(5)).text_size(TYPE.md).track_focus(this.handle)
       .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); closeOverlay(this.p.overlay); } })
-      .child(option("preview", "Last Answer", canPreview, "Requires a verified local Claude or Codex session."))
+      .child(option("preview", "Last Answer", canPreview, "No local Claude or Codex session was found for this agent."))
       .child(option(marked ? "read" : "unread", marked ? "Mark read" : "Mark unread",
         current?.agent.status === "idle", "Only idle agents can be marked unread."));
   }

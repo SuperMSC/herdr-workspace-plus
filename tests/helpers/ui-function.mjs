@@ -6,7 +6,8 @@ import { INBOX_SETTLED, settledAgent } from "../../mods/sessions-plus/inbox-mode
 import { TYPE } from "../../mods/files-plus/type-scale.js";
 import { DOCK_BADGE_KEY, KEEP_AWAKE_KEY } from "../../mods/sessions-plus/desk-model.js";
 import * as switcher from "../../mods/sessions-plus/switcher-model.js";
-import { cacheNote } from "../../mods/sessions-plus/cache-note.js";
+import { cacheNote, contextUse } from "../../mods/sessions-plus/cache-note.js";
+import { COMPACT_KEY, updateCompactPoints } from "../../mods/sessions-plus/live-model.js";
 import { fileIconPath } from "../../mods/files-plus/icon-model.js";
 import { clip, tail, wellFormed } from "../../mods/sessions-plus/text-safe.js";
 
@@ -36,7 +37,7 @@ export function glassFixture(div, PathBuilder, Background, v_flex = div, setting
     return node;
   } };
   return new Function("div", "PathBuilder", "Background", "v_flex", "HoverCard", "TYPE", "settings",
-    glassSource + "\nreturn { cardFill, rim, glassDialog, menuSurface, popoverSurface, menuRow, hoverDetails, hoverHint, measureRow, rowDetails };")(
+    glassSource + "\nreturn { cardFill, rim, glassDialog, menuSurface, popoverSurface, menuRow, hoverDetails, hoverHint, measureRow, rowDetails, ROW_DETAILS_DELAY };")(
     div, PathBuilder, Background, v_flex, HoverCard, TYPE, settings);
 }
 
@@ -45,7 +46,7 @@ export function glassFixture(div, PathBuilder, Background, v_flex = div, setting
 export function uiFunction(...parameters) {
   const defaults = { workspaceDialog: () => false, DEFAULT_STATS_MINUTES, MAX_STATS_MINUTES, statsMinutes, quotaRefresh, TYPE, dialogScroll, ...glassFixture(), ScrollHandle: { new: () => ({ scroll_to_item() {} }) }, layoutOptions: () => ({}), checking: () => false, markedAgents, UNREAD_KEY, reconcileUnread, VisitHistory, INBOX_SETTLED, settledAgent,
     // The footer's own helpers; tests of the Dock badge and staying awake pass the real Desk.
-    Desk: class { tick() {} close() {} }, DOCK_BADGE_KEY, KEEP_AWAKE_KEY, ...switcher, fileIconPath, cacheNote, iconTabs() {},
+    Desk: class { tick() {} close() {} }, DOCK_BADGE_KEY, KEEP_AWAKE_KEY, ...switcher, fileIconPath, cacheNote, contextUse, COMPACT_KEY, updateCompactPoints, iconTabs() {},
     hn: namesOff.hn, namesHidden: namesOff.namesHidden, namesToggle: namesOff.namesToggle, HIDE_NAMES_KEY: namesOff.HIDE_NAMES_KEY };
   // The hover surface needs the test's own elements just like the row it wraps.
   const surfaces = ["hoverHint", "hoverDetails", "measureRow", "rowDetails"].filter(name => !parameters.includes(name) && (parameters.at(-1).includes(name + "(") || parameters.at(-1).includes("refreshButton(")));

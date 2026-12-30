@@ -1,8 +1,9 @@
 import { observedFlags, storedFlags } from "./revive-model.js";
 import { clip } from "./text-safe.js";
-import { cacheNote } from "./cache-note.js";
+import { cacheNote, contextUse } from "./cache-note.js";
 export { AUTO_RESUME_ENABLED, AUTO_RESUME_KEY, REVIVE_LIMITS, launchFlags, resumeFlags, observedFlags, storedFlags, promptState, shellName, shellQuote, shellLine, hereTarget, autoResumeToken, autoResumeState, markTried, autoResumeCandidates } from "./revive-model.js";
 export const LIVE_KEY = "sessions-plus.live.v1";
+export const COMPACT_KEY = "sessions-plus.compact-points.v1";
 export const WINDOW_TABLE_DATE = "2026-11-03";
 export const LIVE_LIMITS = { agents: 40, bytes: 8 * 1024 * 1024, deadline: 8000 };
 export const LIVE_MAX_AGE = 120000;
@@ -245,28 +246,46 @@ export function claudeWindow(model) {
   return null;
 }
 
-export function contextPercent(used, window) {
-  return Number.isFinite(used) && used >= 0 && Number.isFinite(window) && window > 0 && used <= window
-    ? Math.floor(used * 100 / window) : null;
+// Claude compacts far below some models' windows, at a size its records only show afterwards. The size is the same for
+// every session of a model, but it sometimes compacts one early, so keep the largest recent one.
+const COMPACT_POINT_AGE = 7 * 86400000, COMPACT_POINTS = 20;
+const compactKey = (store, model) => JSON.stringify([store, model]);
+
+/** The sizes at which Claude compacts by itself, or null when these readings teach nothing new. */
+export function updateCompactPoints(previous, results, now = Date.now()) {
+  let next = null;
+  for (const { provider, store, compact } of Object.values(results)) {
+    const { tokens, at, model } = compact ?? {};
+    if (provider !== "claude" || !store || !Number.isSafeInteger(tokens) || tokens <= 0 || !Number.isFinite(at) || at > now + 60000 || !(tokens < claudeWindow(model))) continue;
+    const key = compactKey(store, model), old = (next ?? previous)?.[key];
+    // Old sessions keep reporting old compactions. Those must not bring back a point that has been replaced.
+    if (old && old.at - at > COMPACT_POINT_AGE) continue;
+    const near = old && Math.min(tokens, old.tokens) >= Math.max(tokens, old.tokens) * 0.9;
+    const value = near ? { tokens: Math.max(tokens, old.tokens), at: Math.max(at, old.at) }
+      : !old || tokens > old.tokens || at - old.at > COMPACT_POINT_AGE ? { tokens, at } : old;
+    if (value.tokens !== old?.tokens || value.at !== old.at) next = { ...(next ?? previous), [key]: value };
+  }
+  return next && Object.fromEntries(Object.entries(next).sort(([, a], [, b]) => b.at - a.at).slice(0, COMPACT_POINTS));
 }
 
 export function contextLabel(entry, now = Date.now()) {
   if (!Number.isFinite(entry?.used) || entry.used < 0 || !Number.isFinite(entry.at) || now - entry.at > LIVE_MAX_AGE) return null;
-  const percent = contextPercent(entry.used, entry.window);
+  const { percent, limit } = contextUse(entry);
   const tokens = count => count >= 1000000 ? `${+(count / 1000000).toFixed(2)}M` : count >= 1000 ? `${Math.round(count / 1000)}K` : String(count);
   const seconds = Math.max(0, Math.floor((now - entry.asOf) / 1000));
   const ago = seconds < 60 ? `${seconds}s ago` : seconds < 3600 ? `${Math.floor(seconds / 60)}m ago` : seconds < 86400 ? `${Math.floor(seconds / 3600)}h ago` : `${Math.floor(seconds / 86400)}d ago`;
   const cache = cacheNote(entry, now);
-  const tooltip = [`Context ${tokens(entry.used)}${entry.window ? ` of ${tokens(entry.window)}` : ""} tokens`, entry.model || "Unknown model",
+  const tooltip = [`Context ${tokens(entry.used)}${entry.window ? ` of ${tokens(entry.window)}` : ""} tokens`, limit ? `compacts near ${tokens(limit)}` : "", entry.model || "Unknown model",
     Number.isFinite(entry.asOf) ? `as of ${ago}` : "", cache?.tooltip, `window table ${WINDOW_TABLE_DATE}`].filter(Boolean).join(" · ");
   return { label: percent === null ? tokens(entry.used) : `${percent}%`, tooltip, level: percent >= 90 ? "strong" : percent >= 80 ? "warn" : null };
 }
 
-export function updateLive(previous, results, now = Date.now()) {
+export function updateLive(previous, results, now = Date.now(), points = null) {
   const next = {}, due = [];
   for (const [key, entry] of Object.entries(results)) {
-    const old = previous?.[key];
-    if (entry.deferred && old?.provider === entry.provider && old.pid === entry.pid && old.id === entry.id && old.store === entry.store) {
+    const old = previous?.[key], inferred = entry.inferred === true ? { inferred: true, shown: entry.shown ?? null } : {};
+    const sameSource = old?.inferred === inferred.inferred && old?.shown === inferred.shown;
+    if (entry.deferred && sameSource && old?.provider === entry.provider && old.pid === entry.pid && old.id === entry.id && old.store === entry.store) {
       next[key] = old;
       continue;
     }
@@ -278,8 +297,9 @@ export function updateLive(previous, results, now = Date.now()) {
       if (context.used > window && used <= window) used = (Math.floor(window / 1000) + 1) * 1000;
       if (context.used <= window && used > window) used = Math.floor(window / 1000) * 1000;
     }
-    const value = { provider, id, store, pid, title: title || null, used, window, model: context?.model || null, asOf: context?.asOf ?? null, cacheMs: context?.cacheMs ?? null };
-    if (old && Number.isFinite(old.at) && Object.keys(value).every(field => value[field] === old[field])) {
+    const point = provider === "claude" ? points?.[compactKey(store, context?.model)]?.tokens : null;
+    const value = { provider, id, store, pid, title: title || null, used, window, limit: point ? Math.round(point / 1000) * 1000 : null, model: context?.model || null, asOf: context?.asOf ?? null, cacheMs: context?.cacheMs ?? null, ...inferred };
+    if (old && Number.isFinite(old.at) && sameSource && Object.keys(value).every(field => value[field] === old[field])) {
       next[key] = old;
       if (now - old.at >= LIVE_PUBLISH_INTERVAL) due.push(key);
     } else next[key] = { ...value, at: now };

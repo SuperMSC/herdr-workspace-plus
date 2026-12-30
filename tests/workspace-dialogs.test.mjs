@@ -197,6 +197,15 @@ test("a row's card follows the width a sidebar is dragged to, and stops at its o
   assert.equal(plain.attrs.on_size_change, undefined);
 });
 
+test("a row's details wait longer than the hint of a control", () => {
+  const { rowDetails, hoverHint, hoverDetails, ROW_DETAILS_DELAY } = glassFixture(div);
+  assert.equal(ROW_DETAILS_DELAY, 1000);
+  assert.equal(rowDetails(glass, "agent", div(), "Task\nIdle", "row").attrs.open_delay, ROW_DETAILS_DELAY);
+  assert.equal(hoverHint(glass, "pin", div(), "Pin agent").attrs.open_delay, 500);
+  // The collapsed rail has no other text, so its icons answer as fast as a control.
+  assert.equal(hoverDetails(glass, "rail", div(), "Task\nIdle").attrs.open_delay, 500);
+});
+
 test("a zoomed window reports larger rows, and the card still ends with its row", () => {
   for (const zoom of [0.8, 1, 1.25, 2]) {
     const { rowDetails } = glassFixture(div, undefined, undefined, div, () => ({ zoom })), row = div();

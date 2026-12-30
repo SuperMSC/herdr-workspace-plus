@@ -304,6 +304,11 @@ test("Changes opens a compare, marks files viewed and moves to the next unviewed
   assert.deepEqual(f.view.compareFiles.map(file => file.path), ["src/a.txt", "src/b.txt", "src/c.txt"]);
   assert.equal(f.view.selectedFile().path, "src/a.txt"); assert.equal(f.view.reviewComplete, true);
   assert.deepEqual(f.view.headerItems("mode").map(item => item.id), ["git-changes-tab", "git-history-tab", "git-compare-tab"]);
+  // In a narrow panel the count shortens first and Review wraps instead of leaving the panel.
+  const inside = node => Object.getOwnPropertyDescriptor(node, "children").value, toolbar = f.view.reviewToolbar({}), count = inside(toolbar).find(node => node.attributes.id === "git-viewed-count");
+  assert(["w_full", "flex_wrap"].every(name => Object.hasOwn(toolbar.attributes, name))); assert.equal(toolbar.attributes.min_w, 0);
+  assert.deepEqual(inside(count), ["0 of 3 viewed"]); assert(["flex_1", "truncate"].every(name => Object.hasOwn(count.attributes, name))); assert.equal(count.attributes.min_w, 0);
+  assert.equal(inside(toolbar).at(-1).attributes.id, "git-review"); assert(Object.hasOwn(inside(toolbar).at(-1).attributes, "flex_none"));
   f.view.markViewed(f.cx); await f.drain();
   assert.equal(f.view.selectedFile().path, "src/b.txt");
   assert.deepEqual(viewedProgress(f.view.orderedFiles(), file => f.view.fileViewed(file)), { viewed: 1, total: 3 });
