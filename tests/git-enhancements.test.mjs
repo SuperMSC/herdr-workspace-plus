@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { test } from "node:test";
 import { createGitReader, READ } from "../mods/files-plus/git-reader.js";
-import { branchInfo, diffRows, splitRows, splitDisplay, inlineDisplay, diffCounts, treeFolders, fileTree, folderKey, statusFiles, fileKey, PAGE_SIZE, lineMarks, expandTabs } from "../mods/files-plus/git-model.js";
+import { branchInfo, diffRows, diffLayout, incomplete, splitRows, splitDisplay, inlineDisplay, diffCounts, treeFolders, fileTree, folderKey, statusFiles, fileKey, PAGE_SIZE, lineMarks, expandTabs } from "../mods/files-plus/git-model.js";
 import * as compareModel from "../mods/files-plus/compare-model.js";
 import * as reviewOrderModel from "../mods/files-plus/review-order.js";
 
@@ -134,6 +134,7 @@ test("missing, oversized and truncated untracked files have explicit preview out
 function element() {
   const node = { children: [], attributes: {}, events: {} };
   const proxy = new Proxy(node, { get(target, key) {
+    if (key === "raw") return target;
     if (key === "child") return child => { target.children.push(child); return proxy; };
     if (key === "children") return children => { target.children.push(...children); return proxy; };
     if (key === "when") return (condition, callback) => condition ? callback(proxy) : proxy;
@@ -151,7 +152,7 @@ async function changesHarness(status = () => "") {
   const cx = { notify() { notifications++; }, stop_propagation() {}, focus_handle: () => ({ focus() {} }), spawn(task) { pending.push(task(cx)); }, timer: { every() {}, after(_ms, task) { timers.push(task); } } };
   const dependencies = {
     ...reviewModel, ...compareModel, ...reviewOrderModel, FILE_LIMIT: 1000,
-    projectContext: () => ({ cwd: active, on: null }), closeButton: element, v_resizable: element, resizable_panel: element, fileIcon: element, div: element, svg: element, h_flex: element, v_flex: element, fileKey, fileTree, folderKey, diffRows, splitRows, splitDisplay, inlineDisplay, diffCounts, treeFolders, splitHeader: () => null, createGitReader, READ,
+    projectContext: () => ({ cwd: active, on: null }), closeButton: element, v_resizable: element, resizable_panel: element, fileIcon: element, div: element, svg: element, h_flex: element, v_flex: element, fileKey, fileTree, folderKey, diffRows, diffLayout, incomplete, diffCounts, treeFolders, splitHeader: () => null, createGitReader, READ,
     diffView: () => element().id("diff-preview"), theme: () => ({}), settings: () => ({}), window: () => ({ platform: "macos" }),
     Popover: { new: element }, Input: { new: element }, InputState: { new: () => ({ on() {}, set_value() {}, release() {} }) }, VirtualListScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) },
     spaces: () => [{ active: true, folder: active }], focused: () => ({}), panes: () => [], shared: () => change, setShared() {}, CHANGE_KEY: "changes", targetFor() {}, menuHeight: () => 200, menuSize: () => ({ width: 200, height: 200 }),
@@ -192,6 +193,65 @@ test("expanded preview captures the selected section, source machine and commit 
   f.view.expand(); const overlay = f.overlays[0];
   assert.equal(overlay.kind, "dialog"); assert.equal(overlay.props.selection.section, "staged"); assert.deepEqual(overlay.props.source, { cwd: "/repo", on: "remote" });
   assert.equal(overlay.props.expanded, true); assert.equal(overlay.width, 1100);
+});
+
+test("History's larger preview opens the selected commit, also after a file was picked in Changes", async () => {
+  const f = await changesHarness(); f.view.init({ source: { cwd: "/repo", on: null } }, f.cx); await f.drain();
+  f.view.reader = () => ({ diff: async () => ({ lines: ["@@ -1 +1 @@", "-a", "+b"] }), commitDiff: async () => ({ lines: ["@@ -1 +1 @@", "-a", "+b"] }) });
+  f.view.files = [{ path: "one", section: "unstaged" }, { path: "two", section: "history", commit: "c".repeat(40) }];
+  const commit = { hash: "a".repeat(40), parents: ["b".repeat(40)], subject: "Fix" };
+  for (const file of f.view.files) {
+    f.view.page = "changes"; f.view.pick(file, f.cx); await f.drain();
+    // What was picked must not take the place of the method with the same purpose.
+    f.view.page = "history"; f.view.showCommit(commit, f.cx); await f.drain();
+    f.view.expand();
+    const overlay = f.overlays.pop();
+    assert.equal(overlay.kind, "dialog"); assert.deepEqual(overlay.props.selection, { commit: commit.hash, parents: commit.parents, subject: "Fix" });
+  }
+  f.view.selectedCommit = null; f.view.expand(); assert.equal(f.overlays.length, 0);
+});
+
+test("a diff is laid out for the view in force only, and again when that changes", async () => {
+  const lines = ["@@ -1,2 +1,2 @@", " keep", "-old", "+new"], raw = diffRows(lines);
+  const inline = diffLayout(raw, "inline"), split = diffLayout(raw, "split");
+  assert.equal(inline.rows.length, 4); assert.deepEqual(inline.split, []); assert.deepEqual(split.rows, []); assert.equal(split.split.length, 3);
+  assert.equal(diffLayout(diffRows(["@@ -1 +1 @@", "+" + "x".repeat(9000)]), "inline").diffWidth, 4000 * 7 + 130);
+  const f = await changesHarness(); f.view.init({}, f.cx); await f.drain();
+  f.view.diffMode = "inline"; f.view.setLines(lines); assert.equal(f.view.split.length, 0);
+  let top = 0; f.view.diffScroll = { scroll_to_item: at => { top += at === 0; }, release() {} };
+  const tasks = [], later = { ...f.cx, spawn: task => tasks.push(task) };
+  f.view.showDiffAs("split", later); f.view.showDiffAs("split", later); assert.equal(f.view.diffMode, "inline", "The work is a task of its own");
+  for (const task of tasks.splice(0)) await task(f.cx);
+  assert.equal(f.view.diffMode, "split"); assert.equal(f.view.split.length, 3); assert.equal(f.view.rows.length, 0); assert.equal(top, 1);
+  f.view.showDiffAs("inline", later); f.view.close(); await tasks[0](f.cx); assert.equal(f.view.diffMode, "split");
+});
+
+test("only the notes of a preview that leaves something out count as such", () => {
+  for (const line of ["+abc… (line truncated)", "Preview truncated · 2 MB", "Binary file changed", "Binary file · no text diff", "GIT binary patch"]) assert.equal(incomplete(line), true, line);
+  for (const line of ["", "+Binary file changed", " Preview truncated · here", "+… (line truncated) no"]) assert.equal(incomplete(line), false, line);
+});
+
+test("an empty Changes list says why in its middle, and nothing crosses the panel before a file is open", async () => {
+  const f = await changesHarness(); f.view.init({ source: { cwd: "/repo", on: null } }, f.cx); await f.drain();
+  const all = node => node?.raw ? [node.raw, ...node.raw.children.flatMap(all)] : [], text = tree => all(tree).flatMap(node => node.children).filter(child => typeof child === "string");
+  const ids = tree => all(tree).map(node => node.attributes.id).filter(Boolean), draw = () => { f.view.disposed = false; return f.view.render(f.cx); };
+  assert(text(draw()).includes("No uncommitted changes")); assert(!ids(draw()).includes("git-diff-bar")); assert(!ids(draw()).includes("git-resizable-content"));
+  f.view.loading = true; assert(text(draw()).includes("Loading changes…")); f.view.loading = false;
+  f.view.error = "Something failed"; assert.equal(text(draw()).filter(line => line === "Something failed").length, 1); f.view.error = null;
+  // A window with the diff alone has no list to say it, and a file's history does not know. They say it below.
+  f.view.error = "Not a git repository";
+  const says = () => text(draw()).filter(line => line === "Not a git repository").length;
+  f.view.props = { ...f.view.props, expanded: true }; f.view.showFiles = false; assert.equal(says(), 1); f.view.showFiles = true; assert.equal(says(), 1);
+  f.view.page = "file-history"; assert.equal(says(), 1);
+  f.view.props = { ...f.view.props, expanded: false }; f.view.page = "changes"; f.view.error = null;
+  // With a file: its bar, with both views in sight and the one in force marked.
+  f.view.reader = () => ({ diff: async () => ({ lines: ["@@ -1 +1 @@", "-a", "+b"] }) });
+  f.view.files = [{ path: "src/one.js", section: "unstaged" }]; f.view.pick(f.view.files[0], f.cx); await f.drain();
+  const open = draw(); assert(ids(open).includes("git-diff-bar")); assert(ids(open).includes("git-resizable-content"));
+  const part = id => all(draw()).find(node => node.attributes.id === id), choice = id => "cursor_pointer" in part(id).attributes;
+  assert.deepEqual([choice("git-inline"), choice("git-split")], [false, true]);
+  part("git-split").events.on_click({}, f.cx); await f.drain();
+  assert.deepEqual([choice("git-inline"), choice("git-split")], [true, false]); assert.equal(part("git-inline").attributes.accessibility_label, "Inline");
 });
 
 test("no-newline markers do not separate matching before/after replacement rows", () => {
@@ -268,9 +328,9 @@ test("compact Changes menus retain every mode and repository tool at the capture
 });
 
 test('Changes puts History and commit guidance in tooltips while keeping status notes visible',async()=>{
- const f=await changesHarness();f.view.init({source:{cwd:'/repo',on:null}},f.cx);await f.drain();
+ const f=await changesHarness();f.view.init({source:{cwd:'/repo',on:null}},f.cx);await f.drain();f.view.root='/repo';f.view.files=[{path:'a',section:'staged',status:'M'}];
  const children=node=>node&&typeof node==='object'?Object.getOwnPropertyDescriptor(node,'children')?.value||[]:[],nodes=node=>!node||typeof node!=='object'?[]:[node,...children(node).flatMap(nodes),...[node.attributes?.trigger,node.attributes?.content].filter(Boolean).flatMap(nodes)],text=node=>typeof node==='string'?node:children(node).map(text).join(' ');
- f.view.page='history';assert.equal(text(f.view.footer({})).trim(),'');const mode=f.view.headerPopover('mode',{});assert(nodes(mode).some(node=>node.attributes.id==='git-header-mode'&&/History is read-only/.test(node.attributes.tooltip)));
+ f.view.page='history';assert.equal(text(f.view.footer({})).trim(),'');assert(nodes(f.view.pages({})).some(node=>node.attributes.id==='git-history-tab'&&/History is read-only/.test(node.attributes.tooltip)));
  f.view.page='changes';let footer=f.view.footer({});assert.doesNotMatch(text(footer),/Commit uses staged changes/);assert.match(nodes(footer).find(node=>node.attributes.id==='commit').attributes.tooltip,/Commit uses staged changes/);
  f.view.on='server';footer=f.view.footer({});assert.match(nodes(footer).find(node=>node.attributes.id==='commit').attributes.tooltip,/require local macOS/);f.view.note='Fixture status';assert.match(text(f.view.footer({})),/Fixture status/);
 });

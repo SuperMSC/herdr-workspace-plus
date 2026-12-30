@@ -1,4 +1,4 @@
-import { hoverHint, openOverlay } from "./glass.js";
+import { hoverHint, openOverlay, field } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { div, svg } from "gpui-kit";
@@ -189,7 +189,7 @@ export default class Docker {
         .child(refreshButton(t, "docker-refresh", "Refresh containers", cx => this.refresh(cx), {
           loading: this.loading, disabled: this.busy, hint: this.busy ? "Starting container…" : ""
         })))
-      .child(Input.new(this.query).w_full())
+      .child(field(t, Input.new(this.query).w_full().h(32).px(10).flex_none()))
       .when(this.limited, el => el.child(div().text_color(t.working).child("Showing the first 150 containers.")))
       .when(Boolean(this.error), el => el.child(div().text_color(t.blocked).child(this.error)))
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("docker-list").flex_1().min_h(0).gap(6)

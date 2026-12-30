@@ -1,4 +1,4 @@
-import { hoverHint, menuSurface, menuRow, openOverlay } from "./glass.js";
+import { hoverHint, menuSurface, menuRow, stepRow, openOverlay } from "./glass.js";
 // The pane menu: opened from a pane header's ⋯ button or a right-click on the header. It only
 // picks an action; the pane's own header runs it (see pane-actions.js), because this popup closes
 // before the file picker or region capture finishes.
@@ -17,7 +17,7 @@ export default class PaneMenu {
   init(p, cx) {
     this.p = p;
     this.items = Array.isArray(p.items) ? p.items : [];
-    this.at = this.items.findIndex(item => !item.disabled);
+    this.at = -1;
     this.handle = cx.focus_handle();
     this.handle.focus();
   }
@@ -36,8 +36,7 @@ export default class PaneMenu {
   step(by) {
     const usable = this.items.map((item, i) => item.disabled ? -1 : i).filter(i => i >= 0);
     if (!usable.length) return;
-    const now = usable.indexOf(this.at);
-    this.at = usable[(now + by + usable.length) % usable.length];
+    this.at = usable[stepRow(usable.indexOf(this.at), by, usable.length)];
   }
 
   render() {
@@ -55,11 +54,10 @@ export default class PaneMenu {
       .child(div().h(24).flex_none().px(8).pt(4).truncate().text_size(TYPE.sm).text_color(t.glass_side ? t.muted : t.dim).font_medium().child(hn.label(this.p.title) || "Pane"))
       .children(this.items.map((item, i) => v_flex().flex_none()
         .when(Boolean(item.separator), el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
-        .child(hoverHint(t, "pane-option-" + item.id, menuRow(t, h_flex().id(`pane-menu-${item.id}`).h(31).px(8).items_center(), i === this.at, item.disabled)
+        .child(hoverHint(t, "pane-option-" + item.id, menuRow(t, h_flex().id(`pane-menu-${item.id}`).h(31).px(8).items_center(), i === this.at, item.disabled, false, () => { this.at = i; })
           .text_color(item.disabled ? t.dim : t.foreground)
           .when(Boolean(t.glass_side), el => el.gap(9).child(svg("mods/" + icons[item.id] + ".svg").size(14).flex_none()
             .text_color(item.disabled ? t.dim : i === this.at ? t.accent : t.muted)))
-          .on_mouse_move((_event, cx) => { if (!item.disabled && this.at !== i) { this.at = i; cx.notify(); } })
           .on_click(() => this.choose(i)).child(div().flex_1().truncate().child(item.label)), Boolean(item.disabled && item.hint) ? item.hint : null, div().w_full().min_w(0)))))
       .child(div().h(22).flex_none().px(8).pt(3).truncate().text_size(TYPE.xs).text_color(t.dim)
         .child(current?.hint || this.items.find(item => item.disabled && item.hint)?.hint || "↑ ↓ select · Enter run · Esc close"));

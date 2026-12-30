@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { after, test } from "node:test";
-import { fileKey, fileTree, folderKey, diffRows, splitRows, splitDisplay, inlineDisplay, diffCounts, treeFolders } from "../mods/files-plus/git-model.js";
+import { fileKey, fileTree, folderKey, diffRows, diffLayout, incomplete, diffCounts, treeFolders } from "../mods/files-plus/git-model.js";
 import { createGitReader, READ } from "../mods/files-plus/git-reader.js";
 import { createGitActions } from "../mods/files-plus/git-actions.js";
 
@@ -165,7 +165,7 @@ async function changesClass(overrides = {}) {
   source = source.replace(/^import .+;$/gm, "").replace("export default class Changes {", "return class Changes {");
   const values = {
     ...reviewModel,
-    projectContext: () => ({ cwd: "/fixture", on: null }), fileKey, fileTree, folderKey, diffRows, splitRows, splitDisplay, inlineDisplay, diffCounts, treeFolders, splitHeader: () => null, createGitReader, READ, VirtualListScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) },
+    projectContext: () => ({ cwd: "/fixture", on: null }), fileKey, fileTree, folderKey, diffRows, diffLayout, incomplete, diffCounts, treeFolders, splitHeader: () => null, createGitReader, READ, VirtualListScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) },
     spaces: () => [{ active: true, folder: "/fixture", machine: null }], panes: () => [], focused: () => ({}),
     exec: async () => ({ code: 0, stdout: "", stderr: "" }), readTextFile: async () => "", watchFolder: () => new Promise(() => {}),
     window: () => ({ platform: "macos" }), theme: () => ({}), settings: () => ({}), openOverlay() {},

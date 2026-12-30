@@ -1,4 +1,4 @@
-import { hoverHint } from "./glass.js";
+import { hoverHint, field } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
@@ -123,13 +123,13 @@ export default class WorkspacePresets {
       .when(!row.reviewed, el => el.child(button(`preset-review-${row.token}`, PRESET_WORKING.includes(row.status) ? "Review interrupted launch" : "I reviewed this result", cx => this.review(row, cx), row.token === this.busyToken || PRESET_WORKING.includes(row.status) && Date.now() <= row.expires)));
     let body;
     if (this.form) {
-      const field = (key, label, multi = false, height = 70) => v_flex().flex_none().gap(4).child(div().text_size(TYPE.xs).text_color(t.dim).child(label)).child(div().h(multi ? height : 30).border_1().border_color(t.input).rounded(5).child(multi ? Textarea.new(this.inputs[key]).size_full() : Input.new(this.inputs[key]).size_full()));
+      const entry = (key, label, multi = false, height = 70) => v_flex().flex_none().gap(4).child(div().text_size(TYPE.xs).text_color(t.dim).child(label)).child(field(t, div().h(multi ? height : 30).when(!multi, el => el.px(9))).child(multi ? Textarea.new(this.inputs[key]).size_full() : Input.new(this.inputs[key]).size_full()));
       body = v_flex().flex_1().min_h(0).gap(9)
         .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("preset-form-scroll").flex_1().min_h(0).gap(9)
-          .child(field("name", "Project name")).child(field("machine", "Machine · empty means this computer")).child(field("root", "Main folder · existing checkout"))
-          .child(field("rootsText", "File roots · JSON array, up to 8; main folder is included", true, 75))
-          .child(field("agentText", "Initial agent · literal argv JSON array", true, 75))
-          .child(field("tabsText", 'Extra terminal tabs · 1–3 objects: {"name", "argv", "cwd"}', true, 125))
+          .child(entry("name", "Project name")).child(entry("machine", "Machine · empty means this computer")).child(entry("root", "Main folder · existing checkout"))
+          .child(entry("rootsText", "File roots · JSON array, up to 8; main folder is included", true, 75))
+          .child(entry("agentText", "Initial agent · literal argv JSON array", true, 75))
+          .child(entry("tabsText", 'Extra terminal tabs · 1–3 objects: {"name", "argv", "cwd"}', true, 125))
           .child(div().text_size(TYPE.xs).text_color(t.muted).child("Saving never starts a program. argv strings stay literal; a shell command needs an explicit shell executable. Restoring opens a separate copy and keeps the original."))))
         .child(h_flex().gap(8).justify_end().child(button("preset-form-back", "Back · keep form", cx => this.back(cx))).child(button("preset-form-save", "Save preset", cx => this.save(cx), false, true)));
     } else if (this.preview) {

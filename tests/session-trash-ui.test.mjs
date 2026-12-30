@@ -47,7 +47,7 @@ test('session and Trash hints appear only for empty lists while their filled vie
  }
 });
 
-function harness({ state = {}, target = session(), role, action = "trash", platform = "macos", zoom = 1, response, context = {} } = {}) {
+function harness({ state = {}, target = session(), role, action = "trash", platform = "macos", zoom = 1, response, context = {}, look = {} } = {}) {
   const calls = [], tasks = [], queued = [], timers = [], closed = [], overlays = [], launches = [], running = [];
   let stopped = 0, notifications = 0, defer = false;
   const p = { target, role, action, overlay: "overlay-1", node: "/fixture/node", stores: { claude: ["/fixture/claude"] } };
@@ -57,7 +57,7 @@ function harness({ state = {}, target = session(), role, action = "trash", platf
   const dependencies = { promptTargets, privacyGuard: () => null, settings: () => ({ zoom }), ...model, agents: () => running, createTrashClient, View: class {}, div: element, svg: element, h_flex: element, v_flex: element,
     InputState: { new: () => ({ on() {}, value: () => "", focus() {} }) }, Input: { new: element }, providerIcon: (provider, size) => element().id(`provider-icon-${provider}`).size(size),
     Popover: { new: id => element().id(id) },
-    theme: () => ({}), window: () => ({ platform }), appHome: () => "/fixture/herdr", props: () => p,
+    theme: () => look, window: () => ({ platform }), appHome: () => "/fixture/herdr", props: () => p,
     focused: () => context.focus || ({ cwd: "/fixture/project" }), spaces: () => context.spaces || [], panes: () => context.panes || [], terminals: () => running,
     shared: key => state[key], setShared: (key, value) => { state[key] = value; },
     run: (...args) => launches.push(args), closeOverlay: id => closed.push(id), openOverlay: data => overlays.push(data),
@@ -151,12 +151,14 @@ test("Workspace tools popover allocates height from its rows, padding and border
     const popover = panel.toolbarPopover("sessions-more-actions", "Workspace tools", "more.svg", panel.toolsMenu());
     const menu = find(popover, "sessions-more-actions-popover").slots.content;
     assert.equal(menu.attributes.id, "sessions-tools-menu");
-    assert.equal(menu.childNodes.length, count);
-    assert(menu.childNodes.every(row => row.attributes.h === 31 && row.attributes.rounded === 7));
+    // The outline belongs to the menu and the rows scroll inside it.
+    const list = find(menu, "sessions-tools-items");
+    assert.equal(list.childNodes.length, count);
+    assert(list.childNodes.every(row => row.attributes.h === 31 && row.attributes.rounded === 7));
     const natural = 2 * (5 + 1) + count * 31;
     assert.equal(menu.attributes.h, Math.min(natural, viewport ? viewport / 2 * 0.85 : Infinity));
     assert(menu.attributes.h > 0);
-    assert.equal(menu.attributes.overflow_y_scrollbar, true);
+    assert.deepEqual([menu.attributes.overflow_y_scrollbar, list.attributes.overflow_y_scrollbar], [undefined, true]);
     assert.equal(typeof menu.events["on_key_down:"], "function");
   }
 });
@@ -166,6 +168,8 @@ test("live, remote and unsupported-platform menus disable Trash", () => {
     const f = harness(options), menu = f.menu();
     assert.equal(menu.items[1].disabled, true); menu.choose(1);
     assert.equal(f.overlays.length, 0); assert.equal(f.calls.length, 0);
+    // Two steps down from nothing: the first command, then the next one that can run.
+    menu.render().events["on_key_down:"]({ key: "down" }, f.cx); assert.equal(menu.at, 0);
     menu.render().events["on_key_down:"]({ key: "down" }, f.cx); assert.equal(menu.at, menu.items.findIndex((item, index) => index > 0 && !item.disabled));
   }
 });
@@ -367,7 +371,8 @@ test("Scope and Agent filters open real menus, then select directly without laun
   assert.match(text(agents.slots.trigger), /All agents.*▾/);
   assert.equal(scope.attributes.anchor, "top_left");
   assert.equal(scope.slots.trigger.events["on_click:"], undefined);
-  assert.match(text(find(tree, "sessions-scope-option-current")), /✓.*This folder/);
+  const checked = (tree, id) => nodes(find(tree, id)).filter(node => node.attributes.size === 13).length === 2; // The mark in its place.
+  assert.match(text(find(tree, "sessions-scope-option-current")), /This folder/); assert(checked(tree, "sessions-scope-option-current"));
   for (const [provider, label] of Object.entries(model.PROVIDERS)) {
     const option = find(tree, `sessions-provider-option-${provider}`);
     assert.match(text(option), new RegExp(label));
@@ -391,8 +396,7 @@ test("Scope and Agent filters open real menus, then select directly without laun
   assert.equal(panel.filterMenu, null);
   assert.deepEqual(rowIds(), [`session-${panel.history[2].key}`]);
   tree = panel.render(f.cx);
-  assert.match(text(find(tree, "sessions-provider-option-agy")), new RegExp(`✓.*${model.PROVIDERS.agy}`));
-  assert.doesNotMatch(text(find(tree, "sessions-provider-option-all")), /✓/);
+  assert(checked(tree, "sessions-provider-option-agy")); assert(!checked(tree, "sessions-provider-option-all"));
   assert(find(find(tree, "sessions-provider"), "provider-icon-agy"));
   open("sessions-provider"); choose("sessions-provider", "codex");
   assert.deepEqual(rowIds(), [`session-${panel.history[1].key}`]);
@@ -446,7 +450,7 @@ test("filter menus support keyboard selection while retaining the query and scan
   panel.visible = 120;
   find(panel.render(f.cx), "sessions-provider-popover").events["on_open_change:"](true, f.cx);
   let key = find(panel.render(f.cx), "sessions-provider-menu").events["on_key_down:"];
-  key({ key: "down" }, f.cx); key({ key: "ArrowDown" }, f.cx);
+  key({ key: "down" }, f.cx); key({ key: "down" }, f.cx); key({ key: "ArrowDown" }, f.cx);
   assert.equal(panel.provider, "all");
   key({ key: "enter" }, f.cx);
   assert.equal(panel.provider, "codex");
@@ -491,7 +495,7 @@ test("a missing restore payload stays visible as an error instead of claiming su
 test("Trash uses an accessible icon and refresh removes externally emptied entries", async () => {
   const f = harness(), panel = f.panel(); await f.finish();
   const button = find(panel.render(f.cx), "sessions-trash");
-  assert.equal(text(button).trim(), "Session Trash"); assert.equal(button.attributes.tooltip, "Session Trash"); assert.equal(button.attributes.accessibility_label, "Session Trash");
+  assert.equal(text(button).trim(), "Session Trash"); assert.equal(button.attributes.tooltip, undefined, "a hint would only repeat the name"); assert.equal(button.attributes.accessibility_label, "Session Trash");
   button.events["on_click:"]({}, f.cx); await f.finish(); assert.equal(panel.trashEntries.length, 1);
   panel.trashRead = async () => ({ entries: [] }); panel.refreshTrash(f.cx); await f.finish();
   assert.deepEqual(panel.trashEntries, []); assert.match(text(panel.render(f.cx)), /No sessions in Trash/);
@@ -776,4 +780,17 @@ test("Hide names covers the machine in the sidebar footer, its tooltip and acces
   const tree = footer.render(), machine = find(tree, "sheet-machines");
   assert.doesNotMatch(JSON.stringify([text(tree), machine.attributes.tooltip, machine.attributes.accessibility_label]), /build-box/);
   assert.equal(machine.attributes.tooltip, names.hn.machine("build-box.example.com"));
+});
+
+test("only the session under the pointer draws its card", async () => {
+  const f = harness({ look: { glass_side: "#222222", glass_rim: "#333333", background: "#101010", foreground: "#eeeeee" } }), panel = f.panel(); await f.finish();
+  panel.rows = () => [session(), { ...session(), key: "[\"claude\",\"other\"]", id: "other", title: "Other" }];
+  const rows = () => nodes(panel.render(f.cx)).filter(node => node.attributes.id?.startsWith("session-["));
+  const cards = () => nodes(panel.render(f.cx)).filter(node => /^workspace-hover-session-\[.*\]$/.test(node.attributes.id)).map(node => Boolean(text(node.slots.content)));
+  assert.deepEqual(cards(), [false, false]);
+  const enter = (index, on = true) => rows()[index].events["on_hover:"](on, f.cx);
+  enter(1); assert.deepEqual(cards(), [false, true]);
+  // The card is still open while the pointer moves from the row to it.
+  enter(1, false); assert.deepEqual(cards(), [false, true]);
+  enter(0); assert.deepEqual(cards(), [true, false]);
 });

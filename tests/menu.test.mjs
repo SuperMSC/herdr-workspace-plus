@@ -118,6 +118,8 @@ test("copy and rename use the captured target, without running programs", () => 
 test("menu keyboard selection runs the selected action and stops propagation", () => {
   const env = menuHarness(targetFor(root, "x", false, "server", "macos"));
   const key = env.menu.render().events["on_key_down:"];
+  key({ key: "enter" }, env.cx); assert.deepEqual(env.clipboard, [], "nothing is selected yet");
+  key({ key: "down" }, env.cx); assert.equal(env.menu.at, 0);
   key({ key: "down" }, env.cx);
   key({ key: "enter" }, env.cx);
   assert.deepEqual(env.clipboard, ["x"]);

@@ -1,3 +1,4 @@
+import { field } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
@@ -101,8 +102,8 @@ export default class Dialog {
         .child(div().flex_none().px(6).h(20).flex().items_center().rounded(5).border_1().border_color(t.border)
           .text_size(TYPE.xs).text_color(t.dim).child("Esc")))
       .child(target)
-      .when(!trash && !this.immediate, el => el.child(h_flex().h(36).px(10).flex_none().items_center().rounded(8).border_1()
-        .border_color(t.input).bg(t.background).child(Input.new(this.input).w_full().h_full().text_color(t.foreground))))
+      .when(!trash && !this.immediate, el => el.child(field(t, h_flex().h(36).px(10).flex_none().items_center(), false, t.background)
+        .child(Input.new(this.input).w_full().h_full().text_color(t.foreground))))
       .child(dialogScroll(v_flex().flex_1().min_h(0), div().flex_1().min_h(0).text_size(TYPE.md).text_color(t.blocked).child(this.error || "")))
       .child(h_flex().flex_none().justify_end().gap(8)
         .when(!this.immediate, el => el.child(button("files-plus-cancel", "Cancel", false, () => { if (!this.busy) closeOverlay(this.p.overlay); })))

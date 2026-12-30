@@ -92,12 +92,12 @@ test('the framed unified sidebar takes its gap and corners from the selected Pan
     bare: { main: { content: { pane: { gap: 5, corners: corners(7) } } } },
     glass: { sheet: { gap: 8 }, panel: { radius: 14, corners: null, border: { width: 1, color: 'border' }, padding: 0 } },
   } } };
-  const draw = (choice, theme = { background: '#101010' }) => {
+  const draw = (choice, theme = { background: '#101010' }, own = null) => {
     const frames = [], f = fixture(undefined, 'project', {
       v_flex: element, layoutOptions: () => ({ pane_gaps: choice }), theme: () => theme, edges: (_t, r) => ({ edges: r }),
       UnifiedSidebar: class { init() {} render(frame) { frames.push(frame); return element(); } close() {} },
     });
-    Object.assign(f.layout, { options, children: [
+    Object.assign(f.layout, own ?? { options, children: [
       { id: 'sidebar-lists', type: 'column', padding: 0, children: [] },
       { id: 'panel', type: 'column', padding: [1, 0], children: [{ id: 'panel-body', type: 'stack', children: [{ id: 'files', content: { mod: 'files-plus', props: { bare: true } } }] }] },
     ] });
@@ -118,6 +118,12 @@ test('the framed unified sidebar takes its gap and corners from the selected Pan
   assert.deepEqual(tree.children[0].children.filter(child => child.edges), [{ edges: 13 }]);
   // Its panel has a border of its own, which moves the panel's header down by the same 1pt.
   assert.equal(frame.headerHeight, 32);
+  // Where the lists lie on the window's own glass there is no card to draw, only the room around it.
+  options.pane_gaps.set.frosted = { sheet: { gap: 8 }, panel: { corners: null, background: '#00000000', padding: 0 } };
+  ({ tree, frame } = draw('frosted', { background: '#1a1f2900', glass_side: '#00000000', glass_rim: '#ffffff99' }));
+  assert.equal(tree.attrs.id, 'workspace-project-frame'); assert.equal(tree.attrs.px, 8);
+  assert.deepEqual([tree.children[0].attrs, tree.children[0].children], [{}, []]);
+  assert.equal(frame.headerHeight, 32);
   // Off, or a choice the layout does not declare, leaves the list unframed.
   for (const choice of ['off', 'missing']) {
     ({ tree, frame } = draw(choice));
@@ -125,4 +131,11 @@ test('the framed unified sidebar takes its gap and corners from the selected Pan
     // Off: the panel keeps its 1pt top padding over the 32pt header and the list has none.
     assert.equal(frame.headerHeight, 33);
   }
+  // A layout without that choice says it on its sheet and panel: the frosted window has one gap and no edge.
+  const plain = border => ({ options: {}, children: [{ id: 'sheet', type: 'row', gap: 4, children: [
+    { id: 'sidebar-lists', type: 'column', padding: 0, children: [] }, { id: 'panel', type: 'column', padding: 0, ...border, children: [] }] }] });
+  const clear = { background: '#1a1f2900', glass_side: '#00000000', glass_rim: '#ffffff99' };
+  ({ tree, frame } = draw(undefined, clear, plain({})));
+  assert.equal(tree.attrs.px, 4); assert.deepEqual(tree.children[0].children, []); assert.equal(frame.headerHeight, 32);
+  ({ frame } = draw(undefined, clear, plain({ border: { width: 1, color: 'border' } }))); assert.equal(frame.headerHeight, 33);
 });

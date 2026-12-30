@@ -2,13 +2,13 @@
 // Gives the installed layout the glass look, or brings the tab bar of a glass layout up to date.
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { companionOverlays, connectDialogs, styledCompanion, connectMenu, overflowMenu, styledMenu, pinBar, tabActions, tabHints } from "./workspace-menus.mjs";
+import { companionOverlays, connectDialogs, hasTrack, styledCompanion, connectMenu, overflowMenu, raisedTabs, styledMenu, pinBar, tabActions, tabHints, tabIcons, tabNames, tabRows, tabScroll } from "./workspace-menus.mjs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { installedLayoutName } from "./layout-name.mjs";
 import { removeStatsOptions, WORKSPACE_TABS } from "./workspace-layout.mjs";
-import { darkenGlass, glassLayout, glassTabs, hasRoundedTabs, isGlass, PICTURE, UnsupportedTabs, useSidebarTop } from "./workspace-look.mjs";
+import { glassLayout, glassTabs, hasRoundedTabs, isGlass, levelRow, PICTURES, renewGlass, UnsupportedTabs, useSidebarTop } from "./workspace-look.mjs";
 
 const CARD_MODS = ["files-plus", "sessions-plus", "project-spaces"];
 const info = path => lstatSync(path, { throwIfNoEntry: false });
@@ -127,14 +127,14 @@ export const hasTabs = home => ["main.js", "sidebar.js", "mod.json"].every(file 
 /**
  * The glass version of a sheet layout, with its private tab bar installed. Null when this layout or Herdr release cannot
  * take the look. A layout that is glass already may have been edited since, so only its tabs are brought up to date,
- * and the colors and picture of the earlier gray look where they are still the pack's own.
- * `notes` collects what was done to the tab bar, or why nothing was.
+ * and the colors and picture of an earlier look where they are still the pack's own.
+ * `notes` collects what was done to the tab bar, or why nothing was. `kept` is a background to use instead of the layout's.
  */
-export function withGlass(home, layout, notes = []) {
+export function withGlass(home, layout, notes = [], kept = undefined) {
   const keep = reason => { notes.push(reason); return null; };
   if (!rowTabs(layout)) return keep("This layout has no sheet tab row with a Sessions button. " +
     "node update.mjs --rebuild-layout makes one from Herdr's own layout.");
-  const glass = isGlass(layout) ? structuredClone(layout) : glassLayout(layout);
+  const glass = isGlass(layout) ? { ...structuredClone(layout), ...(kept && { background: kept }) } : glassLayout(layout, { kept });
   if (!glass) return keep("This layout's pane gaps or pane header differ from the sheet this pack knows.");
   const tabs = rowTabs(glass), mods = join(home, "mods"), source = join(mods, "sheet-tabs"), target = join(mods, WORKSPACE_TABS);
   if (!statSync(mods, { throwIfNoEntry: false })?.isDirectory()) return keep(`No mods folder in ${home}.`);
@@ -178,7 +178,9 @@ export function withGlass(home, layout, notes = []) {
     else {
       if (exists && before === null) writeFileSync(file, helper, { flag: "wx" });
       else if (before && before !== helper) replaceFile(file, before, helper);
-      bar.code = tabHints(connectDialogs("tabs", canPin ? pinBar(overflow) ?? overflow : overflow, companions));
+      bar.code = tabScroll(tabNames(tabRows(tabIcons(tabHints(connectDialogs("tabs", canPin ? pinBar(overflow) ?? overflow : overflow, companions))))));
+      const raised = raisedTabs(bar.code);
+      if (raised) bar.code = raised; else notes.push("This tab bar cannot get its groove. Check your installed version.");
       if (canPin && !bar.code.includes("const pins = pinnedTabs(")) notes.push("This tab bar cannot show pins. Check your installed version.");
     }
   }
@@ -193,9 +195,16 @@ export function withGlass(home, layout, notes = []) {
     notes.push("The tab bar differs from the one this pack knows, so its tabs stay still.");
     if (!isGlass(layout)) glass.options.motion.description = "Pulse agents that need you in the sidebar.";
   }
-  if (darkenGlass(glass)) notes.push("Changed the gray picture and card colors to the dark blue ones. Colors you had edited stay.");
+  const image = glass.background?.image;
+  if (renewGlass(glass)) {
+    notes.push("Changed the pack's earlier picture and colors to the frosted window. Colors you had edited stay. " +
+      "Settings > Look > Frosted window sets how much shows through. Pane gaps is gone, because the terminals have no cards any more.");
+    if (!/^#[\da-f]{6}00$/i.test(glass.colors.background)) notes.push("Your own background color hides what is behind the window. An alpha of 00 lets it show.");
+  } else if (glass.options?.frosted && image && !PICTURES.includes(image)) notes.push("Settings > Look > Frosted window covers your own picture unless it is off. " +
+    "node update.mjs --rebuild-layout puts the lists on cards, which keep them readable over it.");
   tabs.content.mod = WORKSPACE_TABS;
   if (useSidebarTop(glass) && isGlass(layout)) notes.push("The sidebar's Fold button now goes to the narrowest rail.");
+  levelRow(glass, hasTrack(bar.code));
   return glass;
 }
 
@@ -203,7 +212,7 @@ export function withGlass(home, layout, notes = []) {
 // other footers unless the layout asked for these, and older ones have no row to put above the sidebar.
 function modsAreGlass(home) {
   const mods = join(home, "mods"), footer = join(mods, "sessions-plus/sidebar-footer.js");
-  return info(join(home, PICTURE))?.isFile() &&
+  return PICTURES.every(picture => info(join(home, picture))?.isFile()) &&
     CARD_MODS.every(mod => !info(join(mods, mod)) || info(join(mods, mod, "glass.js"))?.isFile()) &&
     existsSync(join(mods, "sessions-plus/sidebar-top.js")) && existsSync(footer) && !readFileSync(footer, "utf8").includes("this.p.sheet");
 }
@@ -216,15 +225,15 @@ export function configureToolbar(home, notes = []) {
   let next = null, backup = null;
   if (modsAreGlass(home)) next = withGlass(home, layout, notes);
   else notes.push("The installed mods are older than this look. Run node update.mjs first.");
-  const statsChanged = next && removeStatsOptions(next);
+  if (next) removeStatsOptions(next);
   const changed = next !== null && JSON.stringify(next) !== JSON.stringify(layout);
-  if (changed && (!isGlass(layout) || statsChanged || next.terminal_menu !== layout.terminal_menu || next.toast !== layout.toast || next.background?.image !== layout.background?.image || useSidebarTop(structuredClone(layout)))) {
+  if (changed) {
     // A hidden folder: Herdr lists every layouts/*.json as a layout, but not files in dot folders.
     backup = join(layouts, ".agent-workspace-backups", `${basename(path, ".json")}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
     mkdirSync(dirname(backup), { recursive: true });
     writeFileSync(backup, before, { flag: "wx" });
+    replaceFile(path, before, JSON.stringify(next, null, 2) + "\n");
   }
-  if (changed) replaceFile(path, before, JSON.stringify(next, null, 2) + "\n");
   return { path, glass: next !== null, changed, backup };
 }
 

@@ -1,4 +1,4 @@
-import { hoverHint } from "./glass.js";
+import { hoverHint, field } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { closeButton } from "./icons.js";
 // Replace for content search: previews every replacement against file text read once, then
@@ -137,7 +137,7 @@ export default class Replace {
     const summary = this.summary, lines = summary?.skipped?.slice(0, 6) || [];
     return v_flex().id('replace-controls').flex_none().gap(6)
       .child(h_flex().flex_none().gap(5).items_center()
-        .child(Input.new(this.input).h(30).flex_1().min_w(80).px(8).rounded(5).bg(t.surface).border_1().border_color(t.input))
+        .child(field(t, Input.new(this.input).h(30).flex_1().min_w(80).px(9), false, t.surface))
         .child(hoverHint(t, 'replace-apply', div().id('replace-apply').px(9).py(5).rounded(5).flex_none().font_medium().text_size(TYPE.sm)
           .bg(ready ? t.solid : t.surface).text_color(ready ? t.solid_foreground : t.dim).disabled(!ready)
           .when(ready, el => el.cursor_pointer()).when(!ready, el => el.cursor_default())

@@ -1,4 +1,4 @@
-import { hoverHint } from "./glass.js";
+import { hoverHint, field } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 // Code Tour (Tourist) dialog: on-demand AI guided walkthrough of branch, commit, or PR diffs.
 import { TYPE } from "./type-scale.js";
@@ -358,7 +358,7 @@ export default class TourDialog {
       .children(rows.map((row, idx) => {
         const lineNum = row.next ?? row.old;
         const inRange = Number.isSafeInteger(lineNum) && lineNum >= start && lineNum <= end;
-        return div().id(`tour-diff-row-${idx}`).w_full().when(inRange, el => el.border_l(2).border_color(t.accent)).child(inlineDiffRow(row, t, null));
+        return div().id(`tour-diff-row-${idx}`).w_full().when(inRange, el => el.border_l(2).border_color(t.accent)).child(inlineDiffRow(row, t, null, rows[idx - 1], rows[idx + 1]));
       }));
   }
 
@@ -444,8 +444,7 @@ export default class TourDialog {
               .child(div().text_size(TYPE.xs).font_semibold().text_color(t.accent).child(masked ? "Question hidden" : `Q: ${item.question}`))
               .child(div().text_size(TYPE.sm).child(masked ? "Answer hidden in Screenshot mode." : item.answer))))))))
         .child(h_flex().flex_none().gap(6).items_center()
-          .child(div().id("tour-ask-box").flex_1().min_w(0).h(28).px(8).flex().items_center().rounded(5).border_1()
-            .border_color(this.typing ? t.accent : t.border).bg(t.surface).cursor_text()
+          .child(field(t, div().id("tour-ask-box").flex_1().min_w(0).h(28).px(9).flex().items_center(), this.typing, t.surface).cursor_text()
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .child(Input.new(this.askInput).h_full().text_size(TYPE.md).text_color(t.foreground)))
           .child(btn("tour-ask-send", this.asking ? "Asking…" : "Ask", cx => this.ask(cx), { disabled: this.asking || this.loading || masked || Boolean(this.context?.on) })));

@@ -1,4 +1,4 @@
-import { menuSurface, menuRow, openOverlay } from "./glass.js";
+import { menuSurface, menuRow, stepRow, openOverlay } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, ScrollHandle } from "gpui-base";
@@ -27,7 +27,7 @@ export default class Actions {
       { id: "notes", label: "Session notes", disabled: !this.project.root },
       { id: "prompt-queue", label: "Pending prompts", disabled: !this.promptTarget }];
     if (p.forkToken && canFork(this.target)) this.items.push({ id: "fork", label: "Fork" });
-    this.at = 0;
+    this.at = -1;
     this.scroll = ScrollHandle.new(); this.handle = cx.focus_handle();
     this.handle.focus();
   }
@@ -71,7 +71,7 @@ export default class Actions {
         if (event.key === "escape") closeOverlay(this.p.overlay);
         else if (event.key === "down" || event.key === "up") {
           const step = event.key === "down" ? 1 : -1;
-          do { this.at = (this.at + step + this.items.length) % this.items.length; } while (this.items[this.at].disabled);
+          do { this.at = stepRow(this.at, step, this.items.length); } while (this.items[this.at].disabled);
           this.scroll.scroll_to_item(this.at + 1); // The session title is the first child.
         }
         else if (event.key === "enter") this.choose(this.at);
@@ -83,11 +83,10 @@ export default class Actions {
       .p(ACTION_MENU.padding).gap(ACTION_MENU.gap)
       .child(div().h(ACTION_MENU.title).flex_none().px(8).pt(4).truncate().text_size(TYPE.sm).text_color(t.glass_side ? t.muted : t.dim).font_medium().child(hn.title(this.target.title) || "Session"))
       .children(this.items.map((item, index) => menuRow(t, div().id(`session-action-${item.id}`).h(ACTION_MENU.row).flex_none()
-        .flex().items_center().px(8), this.at === index, item.disabled, item.id === "trash")
+        .flex().items_center().px(8), this.at === index, item.disabled, item.id === "trash", () => { this.at = index; })
         .text_color(item.disabled ? t.dim : item.id === "trash" ? t.ansi1 : t.foreground)
         .when(Boolean(t.glass_side), el => el.gap(9).child(svg("mods/" + icons[item.id] + ".svg").size(14).flex_none()
           .text_color(item.disabled ? t.dim : item.id === "trash" ? t.ansi1 : this.at === index ? t.accent : t.muted)))
-        .on_mouse_move((_event, cx) => { if (!item.disabled && this.at !== index) { this.at = index; cx.notify(); } })
         .on_click(() => this.choose(index)).child(item.label)))
       .when(!this.canTrash, el => el.child(div().h(ACTION_MENU.note).flex_none().px(8).text_size(TYPE.xs).line_height("14px").text_color(t.dim)
         .child("Only stopped local sessions can\nbe moved to Trash.")));

@@ -1,8 +1,11 @@
-import { div, image } from "gpui-kit";
+import { div } from "gpui-kit";
+import { theme } from "herdr";
+import { programIcon } from "./glass.js";
 
-// Use Herdr's own assets so its agent icons stay consistent after app updates.
-export function providerIcon(provider, size = 18) {
+/** The icon of a CLI, like everywhere else a program shows. `bare` is its size on layouts without the glass look. */
+export function providerIcon(provider, size = 18, bare = size) {
   const name = { claude: "claude", codex: "codex", agy: "antigravity" }[provider];
   if (!name) return div().w(size).h(size).text_center().child("●");
-  return image(`icons/${name}.svg`).w(size).h(size).flex_none();
+  // Use Herdr's own assets so its agent icons stay consistent after app updates.
+  return programIcon(theme(), { icon: `icons/${name}.svg` }, size, bare);
 }

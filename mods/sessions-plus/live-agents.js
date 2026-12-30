@@ -1,7 +1,7 @@
-import { hoverHint, openOverlay } from "./glass.js";
+import { hoverHint, openOverlay, programIcon, field } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from './type-scale.js';
-import { div, image, svg } from 'gpui-kit';
+import { div, svg } from 'gpui-kit';
 import { h_flex, v_flex, Input, InputState } from 'gpui-base';
 import { markedAgents, UNREAD_KEY } from "./workspace-model.js";
 import { hn } from "./names.js";
@@ -37,14 +37,14 @@ export default class LiveAgents {
     return v_flex().id('live-agents-dialog').size_full().min_h(0).p(14).gap(10).bg(t.surface).text_color(t.foreground).text_size(TYPE.md)
       .track_focus(this.handle).on_key_down((e, cx) => { if (e.key === 'escape') { closeOverlay(this.p.overlay); cx.stop_propagation(); } })
       .child(div().font_semibold().text_size(TYPE.lg).child(`Agents · ${all.length}`))
-      .child(Input.new(this.input).w_full())
+      .child(field(t, Input.new(this.input).w_full().h(32).px(10).flex_none()))
       .child(h_flex().flex_wrap().gap(4).children(['all', 'blocked', 'done', 'working', 'idle'].map(status => button('agents-filter-' + status,
         `${status === 'all' ? 'All' : LABEL[status]} · ${status === 'all' ? all.length : all.filter(a => a.status === status).length}`, this.filter === status, cx => { this.filter = status; cx.notify(); }))))
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id('live-agents-list').flex_1().min_h(0).gap(4).children(rows.flatMap(row => {
         const group = row.pinned ? 'Pinned' : LABEL[row.status] || row.status, elements = [];
         if (group !== previous) elements.push(div().pt(7).pb(2).text_size(TYPE.xs).text_color(t.dim).child(group)); previous = group;
         const name = hn.label(row.title || row.tab_name || row.program?.name || row.address, row.program?.name), color = t[row.status] || t.dim;
-        const icon = row.program?.icon ? row.program.tint ? svg(row.program.icon).size(18) : image(row.program.icon).size(18) : null;
+        const icon = row.program?.icon ? programIcon(t, row.program, 24, 18) : null;
         elements.push(h_flex().id('live-agent-' + row.address).min_h(58).flex_none().p(9).gap(10).items_center().rounded(6).bg(row.focused ? t.selected : t.raised)
           .cursor_pointer().hover(s => s.bg(t.hover)).on_click(() => this.open(row))
           .on_mouse_down("right", (_e, cx) => {
@@ -52,7 +52,7 @@ export default class LiveAgents {
             if (this.current(row)) openOverlay({ mod: "sessions-plus", kind: "popup", width: 196, height: 74,
               props: { role: "agent-menu", address: row.address, created: row.created } });
           })
-          .when(Boolean(icon), el => el.child(icon.flex_none()))
+          .when(Boolean(icon), el => el.child(icon))
           .child(v_flex().flex_1().min_w(0).gap(4).child(hoverHint(t, "live-" + row.address, div().truncate().child(name), name, div().min_w(0)))
             .child(div().text_size(TYPE.sm).text_color(t.muted).truncate().child(`${row.space_name ? hn.name(row.space_name) : 'No project'} · ${row.program?.name || row.app || 'Agent'} · ${row.address}`)))
           .child(div().text_size(TYPE.xs).text_color(color).child(LABEL[row.status] || row.status))

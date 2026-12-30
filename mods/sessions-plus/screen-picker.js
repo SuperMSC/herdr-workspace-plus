@@ -1,4 +1,4 @@
-import { hoverHint, hoverDetails, openOverlay } from "./glass.js";
+import { hoverHint, hoverDetails, openOverlay, field } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
@@ -107,7 +107,7 @@ export default class ScreenPicker {
       .child(hoverDetails(t, "screen-source", div().text_size(TYPE.xs).text_color(t.dim).truncate()
         .child(this.target ? `${this.target.on ? hn.machine(this.target.on) : "This computer"} · ${this.target.address} · ${hn.path(this.target.cwd) || "Folder unknown"}` : "No captured live terminal"),
         `${this.target?.address || ""}\n${hn.path(this.target?.cwd || "")}\nRoot: ${hn.path(this.target?.root) || "unverified"}`))
-      .child(Input.new(this.input).h(32).flex_none())
+      .child(field(t, Input.new(this.input).h(32).px(10).flex_none()))
       .child(h_flex().flex_1().min_h(0).min_w(0).items_stretch().gap(9)
         .child(v_flex().w(310).h_full().flex_none().min_h(0).gap(5).overflow_y_scrollbar().pr(16).children(shown.map((row, index) => div().id(`screen-picker-row-${row.id}`).px(8).py(7).rounded(5).bg(selected?.id === row.id ? t.selected : t.raised).cursor_pointer().hover(el => el.bg(t.hover)).on_click((_event, cx) => this.choose(row, cx))
           .child(h_flex().gap(6).items_center().child(div().w(16).font_semibold().text_color(t.muted).child(String.fromCharCode(97 + index))).child(hoverHint(t, "screen-" + row.id, div().flex_1().truncate().child(row.value), row.value, div().flex_1().min_w(0))))

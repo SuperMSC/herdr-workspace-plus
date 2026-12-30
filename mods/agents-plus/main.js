@@ -1,4 +1,4 @@
-import { hoverHint, hoverDetails, measureRow, rowDetails, menuSurface, menuRow, openOverlay } from "./glass.js";
+import { hoverHint, hoverDetails, measureRow, rowDetails, menuSurface, menuRow, openOverlay, programIcon, withinPanel, onSide, withRetry } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { privacyGuard } from "./privacy.js";
 import { hn } from "./names.js";
@@ -9,7 +9,7 @@ import { cacheNote, contextUse } from "./cache-note.js";
 // group. Parents take their most urgent sub-agent's place. A viewed done agent stays in Done
 // until left. Pins are Herdr's own `terminal.pin` labels, shared with the shipped mod.
 
-import { View, div, image, svg } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { checking, agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, closeOverlay, props, window, layout } from "herdr";
 import { RANK, SORTS, PIN_MODES, SORT_KEY, PIN_KEY, sortOf, pinModeOf, buildGroups, groupOrder, dropNested, countByTab } from "./model.js";
@@ -106,12 +106,6 @@ function duration(ms) {
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 }
 
-// The agent's icon from the app's program table: a one-color glyph or a picture.
-function icon(p, size, color) {
-  if (!p?.icon) return null;
-  return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
-}
-
 export default class Agents extends View {
   init(_props, cx) {
     if (props()?.sortMenu) return;
@@ -162,7 +156,7 @@ export default class Agents extends View {
       .h(31)
       .px(8)
       .gap(9)
-      .items_center(), on)
+      .items_center(), false)
       .text_color(t.foreground)
       .on_click(() => {
         pick();
@@ -211,7 +205,7 @@ export default class Agents extends View {
 
   subRow(t, s, shown, compact, contextFor) {
     const { t: k, record } = s;
-    const pic = record ? null : icon(k.program, 14, t.foreground);
+    const pic = record || !k.program?.icon ? null : programIcon(t, k.program, 16, 14, t.foreground);
     const on = !record && k.address === shown;
     const usage = record ? null : contextFor(k), titleId = "sub-title-" + (record ? JSON.stringify([k.address, record.id]) : k.address);
     return h_flex()
@@ -250,9 +244,10 @@ export default class Agents extends View {
     return div().size(7).mx(3).flex_none().rounded(4).bg(t.dim + "00");
   }
 
-  render(cx) {
+  render(cx) { return withRetry(this, cx, () => this.draw(cx)); }
+  draw(cx) {
     const mask = privacyGuard("Agents", props() ?? {}); if (mask) return mask;
-    const t = theme();
+    const t = onSide(theme(), "left");
     if (props()?.sortMenu) return this.sortMenu(t);
     const collapsed = narrow();
     const sort = sortOf(shared(SORT_KEY)), pins = pinModeOf(shared(PIN_KEY)).id;
@@ -337,7 +332,7 @@ export default class Agents extends View {
     }
 
     const row = (a, i, subs = [], g = null) => {
-      const pic = icon(a.program, 16, t.foreground);
+      const pic = a.program?.icon ? programIcon(t, a.program, 18, 16, t.foreground) : null;
       const usage = contextFor(byAddress.get(a.address));
       const more = detail.get(a.address);
       // An agent on another machine (`vps/t7`) says which.
@@ -400,10 +395,10 @@ export default class Agents extends View {
           cx.notify();
         })
         .on_click(() => run("pane.focus", { pane: a.pane }))
-        .on_mouse_down("right", (_e, cx) => {
+        .on_mouse_down("right", (press, cx) => {
           cx.stop_propagation();
-          openOverlay({ mod: "sessions-plus", kind: "popup", width: 196, height: 74,
-            props: { role: "agent-menu", address: a.address, created: byAddress.get(a.address)?.created_ms } });
+          openOverlay(withinPanel(press, { mod: "sessions-plus", kind: "popup", width: 196, height: 74,
+            props: { role: "agent-menu", address: a.address, created: byAddress.get(a.address)?.created_ms } }));
         })
         .when(Boolean(pic), el => el.child(div().id(`agent-fold-${a.address}`)
           .when(subs.length > 0, el => el.on_click((_e, cx) => {
@@ -466,6 +461,9 @@ export default class Agents extends View {
       .when(!collapsed, (el) =>
         el.child(
           h_flex()
+            .id("ag-toolbar")
+            .on_mouse_down("left", press => { this.press = press; })
+            .w_full()
             .px(16)
             .h(41)
             .pt(14)
@@ -480,7 +478,7 @@ export default class Agents extends View {
                 .text_size(TYPE.sm)
                 .text_color(t.dim)
                 .hover((s) => s.text_color(t.foreground))
-                .on_click(() => openOverlay({ mod: "agents-plus", kind: "popup", width: 200, height: 232, props: { sortMenu: true } }))
+                .on_click(() => openOverlay(withinPanel(this.press, { mod: "agents-plus", kind: "popup", width: 200, height: 232, props: { sortMenu: true } }, 8)))
                 .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)), `Sort agents: ${sort.label} · Pinned: ${pinModeOf(shared(PIN_KEY)).label}`, null, "top_right"),
             ),
         ),

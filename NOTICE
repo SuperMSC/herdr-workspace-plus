@@ -18,9 +18,10 @@ mods/project-spaces/main.js derives its Git tracking, avatars and drag
 reordering from Herdr's shipped Spaces mod (defaults/mods/spaces/), under the
 same license; grouping, menus and the name dialog are Agent Workspace's.
 
-Runtime agent icons are loaded from Herdr-managed assets. The agent icons
-reproduced in preview.png were rendered from Herdr's bundled icons and
-originate from LobeHub Icons:
+Runtime agent icons are loaded from Herdr-managed assets, except the Codex mark in
+mods/sessions-plus/icons/codex.svg, which is LobeHub's without its white
+background. The agent icons reproduced in preview.png were rendered from Herdr's
+bundled icons and from that Codex mark. All of them originate from LobeHub Icons:
 https://github.com/lobehub/lobe-icons
 Copyright (c) 2023 LobeHub. MIT License; see mods/sessions-plus/icons/LICENSE.
 Brand names and marks identify the corresponding tools; no endorsement is implied.
@@ -37,6 +38,6 @@ ISC License, and MIT License for the icons that derive from Feather; see
 mods/project-spaces/icons/project/LICENSE.
 
 The original folder and action pictograms in mods/files-plus/icons/, the status
-marks in mods/project-spaces/icons/ and mods/agents-plus/icons/, and the background picture and
-thumbnail in mods/files-plus/glass/ are part of Agent Workspace and use this
+marks in mods/project-spaces/icons/ and mods/agents-plus/icons/, and the background pictures and
+thumbnails in mods/files-plus/glass/ are part of Agent Workspace and use this
 repository’s Apache-2.0 license.

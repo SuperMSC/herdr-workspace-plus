@@ -68,7 +68,7 @@ function element() {
     return value => { object.attrs[key] = value; return proxy; };
   } }); return proxy;
 }
-function inputState() { return { text: "", events: {}, on(name, callback) { this.events[name] = callback; }, value() { return this.text; }, set_value(value) { this.text = value; }, focus() { this.focused = true; this.events.focus?.({}); }, release() {} }; }
+function inputState() { return { text: "", events: {}, on(name, callback) { this.events[name] = callback; }, value() { return this.text; }, set_value(value) { this.text = value; }, focus() { this.focused = true; this.events.focus?.({}, { notify() {} }); }, release() {} }; }
 function popover(id) { const node = element().id(id); node.trigger = child => node.child(child); node.content = child => node.child(child); return node; }
 const nodes = node => !node || typeof node !== "object" ? [] : [node, ...node.childNodes.flatMap(nodes)];
 const find = (tree, id) => nodes(tree).find(node => node.attrs.id === id);
@@ -235,7 +235,9 @@ test("the compact toolbar keeps keyboard mode changes, exact remote context and 
   assert(!find(tree, "files-modes")); assert(find(tree, "files-mode-picker")); assert(!find(tree, "files-local-filter"));
   find(tree, "files-mode-popover").events.on_open_change(true, f.cx);
   tree = f.render(); const popup = find(tree, "files-view-menu");
-  popup.events.on_key_down({ key: "ArrowDown" }, f.cx); popup.events.on_key_down({ key: "Enter" }, f.cx);
+  // The menu opens without a marked row, so Enter alone does nothing.
+  popup.events.on_key_down({ key: "Enter" }, f.cx); assert.equal(f.browser.mode, "tree"); assert.equal(f.browser.modeOpen, true);
+  popup.events.on_key_down({ key: "ArrowDown" }, f.cx); popup.events.on_key_down({ key: "ArrowDown" }, f.cx); popup.events.on_key_down({ key: "Enter" }, f.cx);
   assert.equal(f.browser.mode, "recent"); assert.equal(f.browser.modeOpen, false);
   f.browser.filterInput.set_value("before-switch"); f.browser.filterInput.events.change({}, f.cx);
   f.switchTo({ cwd: "/remote-project", on: "server", space: "remote" }); f.render(); await f.flush(); tree = f.render();
@@ -273,7 +275,7 @@ test("Git state lives in the trailing mark; only deleted or conflicted names tak
   const f = harness(); await f.flush();
   const t = { foreground: "#bfbfbf", ansi1: "#cd3131", ansi2: "#0dbc79", ansi3: "#e5e510", dim: "#777777", muted: "#999999", selected: "#333333", hover: "#222222", border: "#444444" };
   f.browser.marks = { [f.browser.root + "/readme.md"]: "A", [f.browser.root + "/gone.md"]: "D", [f.browser.root + "/src/a.py"]: "M" };
-  const row = entry => f.browser.row({ depth: 0, ...entry }, t), name = (tree, path) => tree.childNodes.find(node => node.attrs.tooltip === path).attrs.text_color;
+  const row = entry => f.browser.row({ depth: 0, ...entry }, t), name = (tree, path) => nodes(tree).find(node => node.childNodes.includes(path) && Object.hasOwn(node.attrs, "truncate")).attrs.text_color;
   const added = row({ path: "readme.md", name: "readme.md", dir: false });
   assert.equal(name(added, "readme.md"), t.foreground); assert(nodes(added).some(node => node.childNodes.includes("A") && node.attrs.text_color === model.markColor("A", t)));
   assert.equal(name(row({ path: "gone.md", name: "gone.md", dir: false }), "gone.md"), model.markColor("D", t));
@@ -307,7 +309,7 @@ test("the bare Changes header keeps the same divider position as Files", () => {
   const Changes = uiFunction(...Object.keys(deps), source)(...Object.values(deps));
   const view = Object.assign(new Changes(), {
     props: { bare: true }, root: "/project", branch: { name: "main" }, files: [],
-    scheduleSync() {}, headerPopover: element, panes: element,
+    scheduleSync() {}, pages: element, actionsMenu: element, panes: element,
   });
   const tree = view.render({}), header = find(tree, "git-context-header");
   assert.equal(header.attrs.pt + header.childNodes[0].attrs.h + header.attrs.pb, 32);

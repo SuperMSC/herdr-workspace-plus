@@ -1,4 +1,4 @@
-import { hoverHint, openOverlay } from "./glass.js";
+import { hoverHint, openOverlay, field } from "./glass.js";
 // Compare picker: choose a base and a target, or a stash, then read the diff in the larger
 // Changes preview. Read only; choices are captured as commit IDs when Compare is pressed.
 import { TYPE } from "./type-scale.js";
@@ -100,7 +100,7 @@ export default class CompareDialog {
     return v_flex().flex_1().min_w(0).min_h(0).gap(5)
       .child(h_flex().flex_none().gap(6).items_center().child(div().font_semibold().child(side === "base" ? "Base" : "Target"))
         .child(div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(selected ? `${shownRef(selected)}${selected.hash ? ` · ${selected.hash.slice(0, 8)}` : ""}` : "Not chosen")))
-      .child(div().h(28).flex_none().px(7).flex().items_center().rounded(5).border_1().border_color(t.border).bg(t.background)
+      .child(field(t, div().h(28).flex_none().px(9).flex().items_center(), false, t.background)
         .child(Input.new(this.inputs[side]).h_full().text_size(TYPE.md).text_color(t.foreground)))
       .child(v_flex().id(`compare-${side}-list`).flex_1().min_h(0).overflow_y_scrollbar().pr(14).gap(1)
         .children(rows.map((choice, index) => h_flex().id(`compare-${side}-${index}`).h(30).flex_none().px(7).gap(7).items_center().rounded(5).cursor_pointer()

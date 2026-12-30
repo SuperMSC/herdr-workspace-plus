@@ -1,4 +1,4 @@
-import { hoverHint, openOverlay } from "./glass.js";
+import { hoverHint, fits, openOverlay } from "./glass.js";
 // Compose existing bounded browsers; every row keeps its original machine/root identity.
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
@@ -9,6 +9,7 @@ import { projectContext } from "./file-tabs.js";
 import { WORKSPACES_KEY, WORKSPACE_FOLDS_KEY, workspaceKey, workspaceRecord, workspaceRoots, rootKey } from "./workspace-model.js";
 import { EXPAND_LIMIT } from "./model.js";
 import { iconButton, fileIcon } from "./icons.js";
+import { rowList } from "./row-list.js";
 import { hn } from "./names.js";
 
 export default class WorkspaceBrowser {
@@ -77,22 +78,37 @@ export default class WorkspaceBrowser {
     const keys = Object.keys(current); for (const stale of keys.slice(0, Math.max(0, keys.length - 40))) if (stale !== identity) delete current[stale];
     setShared(WORKSPACE_FOLDS_KEY, current); this.applyPaused(cx); this.applied = this.signature(); cx.notify();
   }
+  /** A folder's name over its files. `button` is its search button, or a drawing of it where a list takes the clicks. */
+  rootHead(root, index, key, browser, closed, t, button) {
+    return h_flex().id(`workspace-root-${index}`).w_full().h(browser.rowHeight).flex_none().gap(6).px(5).items_center().rounded(4).hover(el => el.bg(t.hover)).cursor_pointer()
+      .child(svg(`mods/files-plus/chevron-${closed ? "right" : "down"}.svg`).size(10).text_color(t.dim)).child(fileIcon(root.path, true, !closed))
+      .child(hoverHint(t, "root-" + index, div().flex_1().min_w(0).truncate().font_semibold().child(hn.name(root.name)), `${this.context.on ? hn.machine(this.context.on) + ":" : ""}${hn.path(root.path)}`, div().flex_1().min_w(0)))
+      .child(button);
+  }
   navigation(t) {
-    const folded = this.folded(), rowHeight = shared("project-spaces.density.v1") === "compact" ? 26 : 28; let remaining = 5000;
-    return v_flex().id("workspace-navigation").flex_1().min_h(0).min_w(0).overflow_y_scrollbar().px(6).py(4).pr(16).children(this.roots.map((root, index) => {
+    const folded = this.folded(), rowHeight = shared("project-spaces.density.v1") === "compact" ? 26 : 28, tree = this.main.mode === "tree", rows = []; let remaining = 5000;
+    const lists = this.roots.map((root, index) => {
       const key = rootKey(root.path, this.context.on), browser = this.children.get(key), closed = folded.has(key);
-      browser.mode = this.main.mode; browser.filterQuery = this.main.filterQuery || ""; browser.rowHeight = rowHeight;
+      browser.mode = this.main.mode; browser.filterQuery = this.main.filterQuery || ""; browser.rowHeight = rowHeight; browser.width = this.main.width;
       const entries = closed ? [] : browser.visibleEntries(), visible = entries.slice(0, remaining); remaining -= visible.length;
+      const search = cx => Browser.prototype.search.call({ ...browser, onWorkspaceSearch: null }, cx), menu = (press, cx) => browser.menu("", true, cx, true, press);
+      const none = browser.error || (browser.loading ? "Loading files…" : browser.filterQuery?.trim() ? "No matching files in this folder." : browser.mode === "tree" ? "No files" : "No saved files in this folder");
+      const more = visible.length < entries.length || browser.limited ? "Workspace display limit reached; use Search to find more files." : null;
+      const note = (id, text, size) => hoverHint(t, `workspace-${id}-${index}`, div().id(`workspace-${id}-${index}`).w_full().h(26).px(10).truncate().line_height("26px").text_color(t.dim).text_size(size).child(text),
+        fits(text, size, (this.main.width || 280) - 42) ? null : text);
+      const notes = closed ? [] : [...(visible.length ? [] : [["empty", none, TYPE.sm]]), ...(more ? [["more", more, TYPE.xs]] : [])];
+      if (tree) {
+        rows.push({ key: `root-${index}`, height: rowHeight, click: cx => this.toggle(key, cx), tail: search, menu,
+          draw: () => this.rootHead(root, index, key, browser, closed, t, hoverHint(t, `workspace-root-search-${index}`, h_flex().size(24).flex_none().items_center().justify_center().rounded(4).text_color(t.muted).hover(el => el.bg(t.hover)).accessibility_label("Search this folder").child(svg("mods/files-plus/icons/search.svg").size(14).flex_none()), "Search this folder")) },
+          ...visible.map(entry => browser.treeRow(entry, t, `workspace-${index}`)), ...notes.map(([id, text, size]) => ({ key: `${id}-${index}`, height: 26, draw: () => note(id, text, size) })));
+        return null;
+      }
       return v_flex().id(`workspace-root-tree-${index}`).flex_none().min_w(0)
-        .child(h_flex().id(`workspace-root-${index}`).h(rowHeight).flex_none().gap(6).px(5).items_center().rounded(4).hover(el => el.bg(t.hover)).cursor_pointer()
-          .on_click((_e, cx) => this.toggle(key, cx)).on_mouse_down("right", (_e, cx) => browser.menu("", true, cx, true))
-          .child(svg(`mods/files-plus/chevron-${closed ? "right" : "down"}.svg`).size(10).text_color(t.dim)).child(fileIcon(root.path, true, !closed))
-          .child(hoverHint(t, "root-" + index, div().flex_1().min_w(0).truncate().font_semibold().child(hn.name(root.name)), `${this.context.on ? hn.machine(this.context.on) + ":" : ""}${hn.path(root.path)}`, div().flex_1().min_w(0)))
-          .child(iconButton(`workspace-root-search-${index}`, "search", "Search this folder", (_e, cx) => Browser.prototype.search.call({ ...browser, onWorkspaceSearch: null }, cx), t)))
-        .when(!closed, el => el.when(browser.mode !== "tree", child => child.child(browser.libraryHeader(t, entries.length, `workspace-${index}-`))).children(visible.map(entry => browser.row(entry, t, `workspace-${index}`)))
-          .when(!visible.length, child => child.child(div().px(10).py(6).text_color(t.dim).text_size(TYPE.sm).child(browser.error || (browser.loading ? "Loading files…" : browser.filterQuery?.trim() ? "No matching files in this folder." : browser.mode === "tree" ? "No files" : "No saved files in this folder"))))
-          .when(visible.length < entries.length || browser.limited, child => child.child(div().px(10).py(5).text_color(t.dim).text_size(TYPE.xs).child("Workspace display limit reached; use Search to find more files."))));
-    }));
+        .child(this.rootHead(root, index, key, browser, closed, t, iconButton(`workspace-root-search-${index}`, "search", "Search this folder", (_e, cx) => search(cx), t)).on_click((_e, cx) => this.toggle(key, cx)).on_mouse_down("right", menu))
+        .when(!closed, el => el.child(browser.libraryHeader(t, entries.length, `workspace-${index}-`)).children(visible.map(entry => browser.row(entry, t, `workspace-${index}`))).children(notes.map(parts => note(...parts))));
+    });
+    if (tree) return rowList("workspace-navigation", rows, { left: 6, pad: 4 });
+    return v_flex().id("workspace-navigation").flex_1().min_h(0).min_w(0).overflow_y_scrollbar().px(6).py(4).pr(16).children(lists);
   }
   close() { this.disposed = true; for (const browser of this.children.values()) browser.close(); }
   render(cx) {

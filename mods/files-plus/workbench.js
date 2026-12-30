@@ -2,7 +2,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { checking, theme, settings, window, shared, setShared, exec, readTextFile, pickFolder, closeOverlay, spaces } from "herdr";
 import { TYPE } from "./type-scale.js";
-import { hoverHint, menuRow, openOverlay } from "./glass.js";
+import { hoverHint, menuRow, openOverlay, field } from "./glass.js";
 import { hn } from "./names.js";
 import { projectContext } from "./file-tabs.js";
 import { WORKSPACES_KEY, ROOT_LIMIT, rootName } from "./workspace-model.js";
@@ -156,7 +156,7 @@ export default class Workbench {
         .child(div().font_semibold().text_size(TYPE.lg).child("Git Workbench"))
         .child(div().flex_1().truncate().text_color(t.muted).child(this.on ? hn.machine(this.on) : "Local"))
         .child(refreshButton(t, "workbench-refresh", "Refresh repositories", cx => this.refresh(cx), { loading: this.busy })))
-      .child(h_flex().items_center().gap(6).child(Input.new(this.input).flex_1().h(34).min_w(0).px(10).rounded(8).bg(t.hover))
+      .child(h_flex().items_center().gap(6).child(field(t, Input.new(this.input).flex_1().h(34).min_w(0).px(10), false, t.hover))
         .when(!this.on, el => el.child(button("pick", "Browse…", cx => this.add(cx))))
         .child(button("add", "Add repository", cx => this.add(cx, this.input.value()))))
       .when(Boolean(this.error), el => el.child(div().text_color(t.ansi1).child(this.error)))

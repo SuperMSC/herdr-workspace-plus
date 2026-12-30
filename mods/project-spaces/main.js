@@ -13,14 +13,14 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, focused, run, exec, theme, shared, setShared, watchFolder, window, layout, layoutOptions, props, home, appHome, checking } from "herdr";
 import {
-  gitAlerts, statusIcon, projectIconFile, PALETTE, STATE_KEY, FILTER_KEY, DENSITY_KEY, ICONS_KEY, ICONS_REFRESH_KEY, SIDEBAR_COLUMNS, projectDensity, groupPath, spacePath, echoesName, filterProjectGroups, projectIconRoot, projectMark, projectInitial, normalizeState, buildGroups, targetOrder, moves, assignSpace, moveGroup, toggleFold, prune, sameState,
+  gitAlerts, statusIcon, projectIconFile, PALETTE, STATE_KEY, FILTER_KEY, DENSITY_KEY, ICONS_KEY, ICONS_REFRESH_KEY, SIDEBAR_COLUMNS, sidebarInset, projectDensity, groupPath, spacePath, echoesName, filterProjectGroups, projectIconRoot, projectMark, projectInitial, normalizeState, buildGroups, targetOrder, moves, assignSpace, moveGroup, toggleFold, prune, sameState,
 } from "./model.js";
 import { menuTooltipState, menuTooltipKey, endMenuTooltip } from "./menu-tooltip.js";
 import { Menu, openMenu } from "./menus.js";
 import Prompt from "./prompt.js";
 import IconPicker from "./icon-picker.js";
 import UnifiedSidebar from "./unified.js";
-import { hoverHint, edges, glassDialog, hoverDetails, rowDetails } from "./glass.js";
+import { hoverHint, edges, glassDialog, hoverDetails, rowDetails, hasCards, keycap, field, onSide, withRetry } from "./glass.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -55,6 +55,9 @@ const tone = (t, status) => t[status] ?? t.unknown;
 // "!" and a check mark where a look is asked for, else a dot of the given size.
 const statusMark = (t, status, dot, size = 11) => statusIcon(status) ? svg(statusIcon(status)).size(size).flex_none().text_color(tone(t, status))
   : div().size(dot).flex_none().rounded(Math.ceil(dot / 2)).bg(tone(t, status));
+// The square behind a project's letter or icon. The tree gives it a solid color, which the glass look shades.
+const markTile = (t, size, color) => t.glass_side && t.glass_rim ? keycap(h_flex(), size, color)
+  : h_flex().size(size).flex_none().rounded(5).bg(color).items_center().justify_center();
 const statusLabel = status => ({ blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" }[status] || "Unknown");
 
 export default class ProjectSpaces extends View {
@@ -76,7 +79,8 @@ export default class ProjectSpaces extends View {
     this.queryInput.on("change", (_event, cx) => { this.queryText = this.queryInput.value(); cx.notify(); });
     // The unified sidebar keeps search behind a toolbar icon; an empty field folds away on blur.
     this.searchOpen = false;
-    this.queryInput.on("blur", (_event, cx) => { if (this.unifiedView && !String(this.queryText || "").trim()) { this.searchOpen = false; cx.notify(); } });
+    this.queryInput.on("focus", (_event, cx) => { this.searchFocused = true; cx.notify(); });
+    this.queryInput.on("blur", (_event, cx) => { this.searchFocused = false; if (this.unifiedView && !String(this.queryText || "").trim()) this.searchOpen = false; cx.notify(); });
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
     this.checked = {};
     this.unsure = new Set();
@@ -153,7 +157,7 @@ export default class ProjectSpaces extends View {
     // An icon chosen by hand comes first, and stays while the automatic ones are off.
     if (group?.icon) {
       const mark = projectMark(theme(), group.name, group.color, Boolean(this.unifiedView));
-      return h_flex().size(size).flex_none().rounded(5).bg(mark.background).items_center().justify_center()
+      return markTile(theme(), size, mark.background)
         .child(svg(projectIconFile(group.icon)).size(size > 16 ? 12 : 11).text_color(mark.foreground));
     }
     if (!this.projectIcons?.size || shared(ICONS_KEY) === false) return null;
@@ -421,7 +425,8 @@ export default class ProjectSpaces extends View {
 
   // ---- menus ----
 
-  spaceMenu(row) {
+  // `press` is the mouse-down that asked for the menu, which keeps it on the sidebar.
+  spaceMenu(row, press) {
     const key = this.state().assign[row.w.id] ?? row.auto.key;
     const props = {
       space: { id: row.w.id, name: row.w.name, machine: row.w.machine ?? null, folder: row.place || row.w.folder },
@@ -433,10 +438,10 @@ export default class ProjectSpaces extends View {
       groups: (this.lastProjects ?? []).map(g => ({ key: g.key, name: g.name })),
       ...(this.unifiedView ? { unified: true } : {}),
     };
-    openMenu("space-menu", props, this.menuScope());
+    openMenu("space-menu", props, this.menuScope(), press);
   }
 
-  groupMenu(group) {
+  groupMenu(group, press) {
     const st = this.state();
     const props = {
       group: { key: group.key, name: group.name, folder: group.folder, machine: group.machine, custom: group.custom, manual: group.manual },
@@ -444,12 +449,12 @@ export default class ProjectSpaces extends View {
       sort: st.sort,
       ...(this.unifiedView ? { unified: true, members: group.rows.map(row => ({ id: row.w.id, machine: row.w.machine ?? null, autoKey: row.auto.key })) } : {}),
     };
-    openMenu("group-menu", props, this.menuScope());
+    openMenu("group-menu", props, this.menuScope(), press);
   }
 
-  viewMenu() {
+  viewMenu(press) {
     const props = { keys: (this.lastGroups ?? []).filter(g => g.header).map(g => g.key), ...(this.unifiedView ? { unified: true } : {}) };
-    openMenu("view-menu", props, this.menuScope());
+    openMenu("view-menu", props, this.menuScope(), press, 8);
   }
 
   // ---- drawing ----
@@ -514,7 +519,7 @@ export default class ProjectSpaces extends View {
     const treeSummary = tree ? h_flex().w_full().min_w(0).gap(4).items_center().justify_end()
       .when(project && hovered && Boolean(group.folder), el => el.child(newSpace()))
       .when(!(project && hovered && group.folder), el => el.child(div().flex_1().min_w(0).truncate().text_size(TYPE.sm).text_color(t.dim).text_right().child(treeCount))) : null;
-    const entry = h_flex().relative().id(this.tooltipKey(`group-${n}`)).h(details ? tree ? 40 : 46 : tree ? 28 : 30).flex_none().mt(tree ? 0 : n ? 6 : 0).mb(0).pl(tree ? 4 : 6).pr(tree ? SIDEBAR_COLUMNS.inset : 4).gap(tree ? 5 : 7).items_center().when(tree, el => el.items_start().py(details ? 3 : 4)).rounded(tree ? 0 : 7)
+    const entry = h_flex().relative().id(this.tooltipKey(`group-${n}`)).h(details ? tree ? 40 : 46 : tree ? 28 : 30).flex_none().mt(tree ? 0 : n ? 6 : 0).mb(0).pl(tree ? 4 : 6).pr(tree ? sidebarInset(t) : 4).gap(tree ? 5 : 7).items_center().when(tree, el => el.items_start().py(details ? 3 : 4)).rounded(tree ? 0 : 7)
       .when(joining && !tree, el => el.bg(t.selected).border_1().border_color(t.accent))
       .when(!joining && !tree, el => el.hover(s => s.bg(t.hover)))
       .when(group.active && group.folded && !tree, el => el.bg(t.raised))
@@ -527,9 +532,9 @@ export default class ProjectSpaces extends View {
       .on_mouse_down("left", () => this.press("group", group.key))
       .on_mouse_move((_e, cx) => this.enter("group", group.key, group.machine, cx))
       .on_mouse_up("left", (_e, cx) => this.dropOnGroup(group, cx))
-      .on_mouse_down("right", () => { if (project) this.groupMenu(group); })
+      .on_mouse_down("right", press => { if (project) this.groupMenu(group, press); })
       .child(h_flex().w(tree ? 18 : 11).when(tree, el => el.h(18)).flex_none().items_center().justify_center().child(svg(chrome(group.folded ? "chevron-right" : "chevron-down")).size(11).text_color(t.dim)))
-      .when(project, el => el.child(projectIcon ? projectIcon.mr(tree ? 3 : 0) : h_flex().size(18).mr(tree ? 3 : 0).flex_none().rounded(5).bg(mark.background).items_center().justify_center()
+      .when(project, el => el.child(projectIcon ? projectIcon.mr(tree ? 3 : 0) : markTile(t, 18, mark.background).mr(tree ? 3 : 0)
         .text_size(TYPE.xs).font_bold().text_color(mark.foreground).child(tree ? projectInitial(groupName) : [...groupName][0]?.toUpperCase() ?? "?")))
       .when(!project, el => el.child(statusMark(t, group.statusGroup, 8, 12)))
       .child(v_flex().flex_shrink(1).when(tree, el => el.flex_1()).min_w(0).gap(2).child(tree ? treeTitle : div().truncate().font_medium().text_color(t.foreground).child(groupName))
@@ -574,7 +579,7 @@ export default class ProjectSpaces extends View {
       ? r.g?.linked
         ? svg(chrome("branch")).size(13).flex_none().text_color(t.dim)
         : div().size(13).flex_none().flex().items_center().justify_center().when(Boolean(w.status) && w.status !== "idle", el => el.child(hoverHint(t, "space-status-" + w.id, div().id("space-status-" + w.id).child(statusMark(t, w.status, 6)), !this.tooltipState()?.open ? "Directory activity: " + statusLabel(w.status) : null)))
-      : projectIcon || h_flex().size(18).flex_none().rounded(5).bg(mark.background).items_center().justify_center()
+      : projectIcon || markTile(t, 18, mark.background)
         .text_size(TYPE.xs).font_bold().text_color(mark.foreground).child(tree ? projectInitial(spaceName) : [...spaceName][0]?.toUpperCase() ?? "?");
     const treeMarker = nested ? svg(chrome(r.g?.linked ? "branch" : "folder")).size(14).text_color(t.muted || t.dim) : sourceMarker;
     const marker = tree ? h_flex().w(18).h(18).mr(3).flex_none().items_center().justify_center().child(treeMarker) : sourceMarker;
@@ -599,7 +604,7 @@ export default class ProjectSpaces extends View {
       .on_mouse_down("left", () => this.press("space", w.id))
       .on_mouse_move((_e, cx) => this.enter("space", w.id, w.machine, cx))
       .on_mouse_up("left", (_e, cx) => this.dropOnSpace(r, cx))
-      .on_mouse_down("right", () => this.spaceMenu(r))
+      .on_mouse_down("right", press => this.spaceMenu(r, press))
       .child(marker)
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(h_flex().min_w(0).gap(6).items_center().when(tree, el => el.h(18).line_height("18px")).child(div().flex_shrink(0).when(!tree, el => el.max_w(nested ? 140 : 150)).when(tree, el => el.flex_shrink(1).min_w(0)).truncate().text_color(t.foreground).when(tree, el => el.font_medium().text_size(TYPE.md).when(!nested, el => el.font_semibold().text_size(TYPE.md))).child(spaceName))
@@ -642,12 +647,13 @@ export default class ProjectSpaces extends View {
     run("layout.resize", { id: sidebar.id, px: Math.min(max, Math.max(min, width)) });
   }
 
-  render(cx) {
+  render(cx) { return withRetry(this, cx, () => this.draw(cx)); }
+  draw(cx) {
     const mask = privacyGuard("Projects", this.p); if (mask) { this.unifiedView?.resetPreview?.(); return mask; }
     if (this.role) return glassDialog(this.p, this.role.render(cx));
     const filter = shared(FILTER_KEY);
     if (["all", "active", "attention"].includes(filter)) this.projectFilter = filter;
-    const t = theme();
+    const t = onSide(theme(), "left");
     const collapsed = narrow();
     const st = this.state();
     const snapshots = this.unifiedView ? { spaces: spaces(), agents: agents(), terminals: terminals(), panes: panes(), focus: focused() } : null;
@@ -664,23 +670,24 @@ export default class ProjectSpaces extends View {
       this.ci = shared("files-plus.sidebar-ci.v1");
       // Follow the layout's selected Pane gaps set, so the frame matches the panes beside it
       // whatever the choice is called and whatever corners the layout gives its panels.
-      const chosen = layout()?.options?.pane_gaps?.set?.[layoutOptions().pane_gaps];
+      const root = layout(), chosen = root?.options?.pane_gaps?.set?.[layoutOptions().pane_gaps];
       const size = value => Number.isFinite(value) && value >= 0 ? value : null;
-      const gap = size(chosen?.sheet?.gap) ?? size(chosen?.main?.content?.pane?.gap) ?? 0;
+      // Without that choice the gap is on the sheet itself.
+      const gap = size(chosen?.sheet?.gap) ?? size(chosen?.main?.content?.pane?.gap) ?? size(find(root, "sheet")?.gap) ?? 0;
       const corner = size(chosen?.panel?.radius) ?? size(chosen?.panel?.corners?.radii?.[0]) ?? size(chosen?.main?.content?.pane?.corners?.radii?.[0]) ?? 12;
       // The Files, Changes and Sessions headers end 32pt below the panel's top padding. Put the
       // sidebar's divider on the same line for every Pane gaps choice, both borders included.
-      const root = layout(), inset = id => {
+      const inset = id => {
         const padding = chosen?.[id] && Object.hasOwn(chosen[id], "padding") ? chosen[id].padding : find(root, id)?.padding;
         return size(Array.isArray(padding) ? padding[0] : padding) ?? 0;
       };
-      const edge = size(chosen?.panel?.border?.width) ?? 0;
-      const headerHeight = Math.max(24, inset("panel") + edge + 32 - inset("sidebar-lists") - (gap > 0 ? 1 : 0));
+      const edge = size((chosen?.panel ?? find(root, "panel"))?.border?.width) ?? 0, framed = gap > 0 && hasCards(t);
+      const headerHeight = Math.max(24, inset("panel") + edge + 32 - inset("sidebar-lists") - (framed ? 1 : 0));
       const content = this.unifiedView.render({ headerHeight, groups, fullGroups: groups, state: st, density, query: this.queryText, filter: this.projectFilter, collapsed, snapshots, home: this.home, popupTooltipState: this.tooltipState() }, this, cx);
       // Inset only the list, leaving the traffic lights and footer in place.
       if (gap) return v_flex().id("workspace-project-frame").size_full().min_w(0).min_h(0).bg(t.chrome)
         .px(collapsed ? Math.min(4, gap) : gap)
-        .child(content.bg(t.glass_side || t.background).rounded(corner).border_1().border_color(t.border).overflow_hidden()
+        .child(!framed ? content : content.bg(t.glass_side || t.background).rounded(corner).border_1().border_color(t.border).overflow_hidden()
           .when(Boolean(t.glass_rim), el => el.relative().child(edges(t, Math.max(1, corner - 1)))));
       return content;
     }
@@ -699,14 +706,14 @@ export default class ProjectSpaces extends View {
         .child(svg(chrome("plus")).size(12)).child(machines().some(m => m.layout === "loading") ? "Loading…" : "New space"));
     }
     return v_flex().size_full().min_h(0).overflow_hidden().bg(t.chrome).text_size(TYPE.md).text_color(t.dim)
-      .child(h_flex().id(this.tooltipKey("space-toolbar")).h(31).pl(16).pr(10).gap(2).items_center().text_size(TYPE.sm)
-        .when(!collapsed, el => el.child(div().flex_1().child(title)).child(button("space-view", "layers", "Group, sort and display", () => this.viewMenu())))
+      .child(h_flex().id(this.tooltipKey("space-toolbar")).w_full().h(31).pl(16).pr(10).gap(2).items_center().text_size(TYPE.sm).on_mouse_down("left", press => { this.toolbarPress = press; })
+        .when(!collapsed, el => el.child(div().flex_1().child(title)).child(button("space-view", "layers", "Group, sort and display", () => this.viewMenu(this.toolbarPress))))
         .when(collapsed, el => el.px(0).justify_center())
         .child(button("space-new", "plus", "New space", () => run("space.new"))))
       .when(collapsed, el => el.child(h_flex().h(28).flex_none().justify_center().items_center()
         .child(button("space-expand-sidebar", "chevron-right", "Expand sidebar", () => this.expandSidebar()))))
       .when(!collapsed, el => el.child(v_flex().flex_none().px(8).pb(6).gap(5)
-        .child(Input.new(this.queryInput).h(28).px(7).bg(t.surface).border_1().border_color(t.input).rounded(5))
+        .child(field(t, Input.new(this.queryInput).h(28).px(9), this.searchFocused, t.surface))
         .child(h_flex().gap(3).children([["all", "All"], ["active", "Active"], ["attention", "Needs attention"]].map(([key, label]) => div().id(`project-filter-${key}`).px(6).py(4).rounded(4).text_size(TYPE.xs).bg(this.projectFilter === key ? t.selected : t.raised).text_color(this.projectFilter === key ? t.foreground : t.dim).cursor_pointer().on_click((_event, cx) => { this.projectFilter = key; setShared(FILTER_KEY, key); cx.notify(); }).child(label))))))
       .when(!collapsed && !body.length, el => el.child(div().px(14).py(8).text_size(TYPE.sm).text_color(t.dim).child("No matching spaces")))
       .child(v_flex().flex_1().min_h(0).px(8).pb(14).overflow_y_scrollbar().mode("always")

@@ -12,6 +12,9 @@ export { modelName, cacheNote, contextUse } from "./cache-note.js";
 export const STATE_KEY = "project-spaces.v1";
 export const FILTER_KEY = "project-spaces.filter.v1";
 export const SIDEBAR_COLUMNS = { pin: 19, gap: 3, summary: 56, width: 78, inset: 5 };
+// A row in the glass look is a pill, whose round end needs more room. Its tiles are wider too, so its tree steps in less.
+export const sidebarInset = t => t.glass_side && t.glass_rim ? 8 : SIDEBAR_COLUMNS.inset;
+export const treeStep = t => t.glass_side && t.glass_rim ? 12 : 20;
 export const MODES = [
   { id: "project", label: "Project" },
   { id: "status", label: "Status" },
@@ -392,11 +395,22 @@ export function gitAlerts(git, ci, now = Date.now()) {
   return badges.length ? { text: badges.join(" "), tooltip: hints.join("\n"), critical: Boolean(git.conflicts || failed) } : null;
 }
 
+// A line drawn across the screen. The one above an agent's prompt may end with the session's name.
+const RULE = /^[\s╭╰┌└├]*[─═╌┄┈―▔▁]{8}/, DRAWN = /^[\s\u2500-\u257f―▔▁]*$/;
+
 // Only return a generic operation to the activity cache. The hover text stays transient.
 export function screenSummary(raw) {
-  const lines = tail(String(raw || ""), 12000).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
-    .split(/\r?\n/).map(line => line.replace(/[\x00-\x1f\x7f]/g, " ").trim())
-    .filter(line => line && !/^(?:[─━═\s]+|[❯›>]\s*.*|.*(?:for shortcuts|esc to interrupt|context left|accept edits on).*)$/i.test(line));
+  const screen = tail(String(raw || ""), 12000).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
+    .split(/\r?\n/).map(line => line.replace(/[\x00-\x1f\x7f]/g, " ").trim()).filter(Boolean);
+  // A prompt between two rules is the box for your next message, and what the agent wrote ends above the last one.
+  const written = [];
+  let end = Infinity;
+  for (let i = 0; i < screen.length; i++) {
+    const box = RULE.test(screen[i]) && /^[❯›>!]/.test(screen[i + 1] ?? "") ? screen.findIndex((line, at) => at > i + 1 && RULE.test(line)) : -1;
+    if (box < 0) written.push(screen[i]); else { i = box; end = written.length; }
+  }
+  const lines = written.slice(0, end).filter(line => !/^(?:[❯›>]\s*.*|.*(?:for shortcuts|esc to interrupt|context left|accept edits on|ctrl\+v to paste).*)$/i.test(line))
+    .map(line => line.replace(/\s*[─═╌┄┈―▔▁]{4,}\s*/g, " ").trim()).filter(line => !DRAWN.test(line));
   let operation = "";
   for (const line of lines.slice(-10).reverse()) {
     const s = line.replace(/^[•●✻✶✽✳⏺⎿*·\s]+/, "");

@@ -1,7 +1,7 @@
-import { menuRow } from "./glass.js";
+import { menuRow, programIcon } from "./glass.js";
 // Hold Ctrl, tap Tab, let go. The footer owns the list and the steps (it hears the shortcut); this draws them.
 import { TYPE } from "./type-scale.js";
-import { div, image, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { agents, terminals, theme, run, closeOverlay, shared, setShared } from "herdr";
 import { SWITCH_KEY, SWITCH_ROW, stepSwitch, switchable } from "./switcher-model.js";
@@ -60,9 +60,9 @@ export default class Switcher {
       .children(rows.map(({ item, index, agent }) => {
         const program = agent.program, selected = index === state.index, color = t[agent.status] || t.dim;
         const name = hn.label(agent.title || agent.tab_name || program?.name || agent.address, program?.name);
-        return menuRow(t, h_flex().id("switch-" + item.address).h(SWITCH_ROW).flex_none().px(10).gap(10).items_center(), selected)
+        return menuRow(t, h_flex().id("switch-" + item.address).h(SWITCH_ROW).flex_none().px(10).gap(10).items_center(), selected, false, false, () => setShared(SWITCH_KEY, { ...state, index, at: Date.now() }))
           .on_click(() => this.go(item))
-          .child(div().size(16).flex_none().when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(16) : image(program.icon).size(16))))
+          .child(div().size(18).flex_none().flex().items_center().justify_center().when(Boolean(program?.icon), el => el.child(programIcon(t, program, 18, 16))))
           .child(div().flex_1().min_w(0).truncate().child(name))
           .when(Boolean(agent.space_name), el => el.child(div().max_w(140).flex_none().truncate().text_size(TYPE.sm).text_color(t.dim).child(hn.name(agent.space_name))))
           .child(div().w(62).flex_none().text_right().text_size(TYPE.xs).text_color(color).child(LABEL[agent.status] || ""));

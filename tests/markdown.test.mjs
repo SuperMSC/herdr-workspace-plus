@@ -47,6 +47,8 @@ test('Markdown links stay on the captured project and preserve encoded Unicode a
 
 test('all five diagram families produce concrete native SVGs with no network fonts', () => {
   const look = diagramLook({ background: '#202020', foreground: '#eeeeee', border: '#555555' }, 'Geist');
+  // A window that lets everything through has a background without any alpha. A diagram still needs a color.
+  assert.equal(diagramLook({ background: '#1a1f2900' }).bg, '#1a1f29');
   const sources = ['flowchart LR\nA[Read] --> B[Save]', 'sequenceDiagram\nAlice->>Bob: Hello', 'stateDiagram-v2\n[*] --> Ready\nReady --> Done', 'classDiagram\nclass Document {\n+save()\n}\nDocument --> Draft', 'erDiagram\nUSER ||--o{ FILE : owns'];
   for (const source of sources) {
     validateDiagram(source);

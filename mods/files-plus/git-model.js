@@ -97,7 +97,8 @@ export function fileTree(files, collapsed = new Set()) {
 export function diffRows(lines) {
   let old = 0, next = 0;
   return lines.map(line => {
-    const match = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line);
+    // QuickJS tries an expression at every character of a line, even one that can only match at its start.
+    const match = line.startsWith("@@ ") ? /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line) : null;
     if (match) { old = +match[1]; next = +match[2]; return { kind: "@", text: line }; }
     const kind = line[0];
     if (kind === "-") return { kind, old: old++, text: line.slice(1) || " " };
@@ -139,6 +140,17 @@ export function expandTabs(text, size = 4) {
   return out;
 }
 
+// How many characters two lines share at one end. Halving compares whole stretches at a time: a file with lines of
+// hundreds of characters took too long one character after the other.
+function common(before, after, max, part) {
+  let low = 0, high = max;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (part(before, middle) === part(after, middle)) low = middle; else high = middle - 1;
+  }
+  return low;
+}
+
 /**
  * The changed span of a removed/added pair: common prefix and suffix are left out.
  * Returns `[[start, end], [start, end]]` for before and after, or null when nothing
@@ -147,12 +159,10 @@ export function expandTabs(text, size = 4) {
 export function lineMarks(before, after) {
   if (before === after) return null;
   const max = Math.min(before.length, after.length);
-  let start = 0;
-  while (start < max && before[start] === after[start]) start++;
+  let start = common(before, after, max, (text, size) => text.slice(0, size));
   // Never mark half of a surrogate pair: a shared high surrogate belongs to the changed character.
   if (start > 0 && highSurrogate(before, start - 1)) start--;
-  let end = 0;
-  while (end < max - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+  let end = common(before, after, max - start, (text, size) => text.slice(text.length - size));
   if (end > 0 && lowSurrogate(before, before.length - end)) end--;
   // Whitespace alone in common says nothing; marking the whole line would say nothing either.
   if (!before.slice(0, start).trim() && !before.slice(before.length - end).trim()) return null;
@@ -160,6 +170,8 @@ export function lineMarks(before, after) {
 }
 
 const indentOf = text => text.length - text.trimStart().length;
+// The indentation that all lines with any text have in common.
+const sharedIndent = texts => { const indents = texts.filter(text => text.trim()).map(indentOf); return indents.length ? Math.min(...indents) : 0; };
 const highSurrogate = (text, index) => (text.charCodeAt(index) & 0xfc00) === 0xd800;
 const lowSurrogate = (text, index) => (text.charCodeAt(index) & 0xfc00) === 0xdc00;
 
@@ -171,11 +183,11 @@ const lowSurrogate = (text, index) => (text.charCodeAt(index) & 0xfc00) === 0xdc
 export function splitDisplay(split) {
   const result = [], hunk = [];
   const flush = () => {
-    const texts = hunk.flatMap(row => [row.before, row.after]).filter(Boolean).map(cell => expandTabs(cell.text)).filter(text => text.trim());
-    const indent = texts.length ? Math.min(...texts.map(indentOf)) : 0;
+    const cells = hunk.flatMap(row => row.after === row.before ? [row.before] : [row.before, row.after]).filter(Boolean);
+    const texts = new Map(cells.map(cell => [cell, expandTabs(cell.text)])), indent = sharedIndent([...texts.values()]);
+    const shown = cell => cell && { ...cell, text: texts.get(cell).slice(indent) || " " };
     for (const row of hunk) {
-      const before = row.before && { ...row.before, text: expandTabs(row.before.text).slice(indent) || " " };
-      const after = row.after === row.before ? before : row.after && { ...row.after, text: expandTabs(row.after.text).slice(indent) || " " };
+      const before = shown(row.before), after = row.after === row.before ? before : shown(row.after);
       if (before && after && before !== after && before.kind === "-" && after.kind === "+") {
         const marks = lineMarks(before.text, after.text);
         if (marks) { before.mark = marks[0]; after.mark = marks[1]; }
@@ -192,6 +204,9 @@ export function splitDisplay(split) {
   return result;
 }
 
+/** Whether this line says that the preview leaves something out. Asked of every line, hence no regular expression. */
+export const incomplete = line => line.endsWith("… (line truncated)") || ["Preview truncated ·", "Binary file changed", "Binary file · no text diff", "GIT binary patch"].some(start => line.startsWith(start));
+
 /** Removed and added line counts of diff rows. */
 export function diffCounts(rows) {
   let removed = 0, added = 0;
@@ -207,9 +222,8 @@ export function diffCounts(rows) {
 export function inlineDisplay(rows) {
   const result = [], hunk = [];
   const flush = () => {
-    const texts = hunk.map(row => expandTabs(row.text)).filter(text => text.trim());
-    const indent = texts.length ? Math.min(...texts.map(indentOf)) : 0;
-    const shown = hunk.map(row => ({ ...row, text: expandTabs(row.text).slice(indent) || " " }));
+    const texts = hunk.map(row => expandTabs(row.text)), indent = sharedIndent(texts);
+    const shown = hunk.map((row, i) => ({ ...row, text: texts[i].slice(indent) || " " }));
     for (let i = 0; i < shown.length;) {
       if (shown[i].kind !== "-") { i++; continue; }
       const removed = [], added = [];
@@ -229,4 +243,11 @@ export function inlineDisplay(rows) {
   }
   flush();
   return result;
+}
+
+/** The rows of the layout in use, side by side or inline. Both at once took so long for a large diff that Herdr stopped the task. */
+export function diffLayout(raw, mode) {
+  if (mode === "split") return { rows: [], split: splitDisplay(splitRows(raw)), diffWidth: 300 };
+  const rows = inlineDisplay(raw);
+  return { rows, split: [], diffWidth: rows.reduce((width, row) => Math.max(width, Math.min(row.text.length, 4000) * 7 + 130), 300) };
 }

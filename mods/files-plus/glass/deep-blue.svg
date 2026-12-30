@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 92">
+  <defs>
+    <radialGradient id="left" cx=".02" cy="0" r=".5">
+      <stop offset="0" stop-color="#3f679f"/><stop offset="1" stop-color="#3f679f" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="right" cx="1" cy="1" r=".42">
+      <stop offset="0" stop-color="#466da6"/><stop offset="1" stop-color="#466da6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="up" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".3"/><stop offset="1" stop-color="#fff" stop-opacity=".15"/>
+    </linearGradient>
+    <linearGradient id="claude" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f39a72"/><stop offset="1" stop-color="#d2603a"/>
+    </linearGradient>
+  </defs>
+  <rect width="144" height="92" rx="8" fill="#0f1826"/>
+  <rect width="144" height="92" rx="8" fill="url(#left)" opacity=".7"/>
+  <rect width="144" height="92" rx="8" fill="url(#right)" opacity=".7"/>
+  <rect x="36" y="4" width="46" height="9" rx="4.5" fill="#fff" fill-opacity=".06"/>
+  <rect x="37" y="5" width="24" height="7" rx="3.5" fill="url(#up)" stroke="#fff" stroke-opacity=".18" stroke-width=".5"/>
+  <rect x="117" y="5" width="22" height="7" rx="3.5" fill="url(#up)" stroke="#fff" stroke-opacity=".18" stroke-width=".5"/>
+  <rect x="4" y="29" width="28" height="13" rx="4" fill="url(#up)" stroke="#fff" stroke-opacity=".18" stroke-width=".5"/>
+  <g fill="url(#claude)">
+    <rect x="39" y="6.5" width="4" height="4" rx="1.2"/><rect x="6.5" y="31.5" width="4" height="4" rx="1.2"/><rect x="6.5" y="52" width="4" height="4" rx="1.2"/>
+  </g>
+  <g fill="#fff" opacity=".62">
+    <path d="M45 7.5h12v2H45zM12.5 32.5h13v2h-13zM6 20h15v2H6zM39 20h26v2H39zM111 20h14v2h-14z"/>
+  </g>
+  <g fill="#fff" opacity=".3">
+    <path d="M66 7.5h12v2H66zM12.5 38h8v1.5h-8zM12.5 53h14v2h-14zM12.5 58.5h7V60h-7zM6 47h11v1.5H6zM6 70h13v1.5H6zM39 30h42v2H39zm0 6h34v2H39zm0 6h52v2H39zm0 6h28v2H39zm0 6h46v2H39zm0 6h38v2H39zM111 29h20v2h-20zm0 6h16v2h-16zm0 6h21v2h-21zm0 6h13v2h-13z"/>
+  </g>
+</svg>

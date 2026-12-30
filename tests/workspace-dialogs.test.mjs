@@ -178,7 +178,7 @@ test("a row's card follows the width a sidebar is dragged to, and stops at its o
   }
   assert.equal(redraws, 4);
   // The other rows of the list are as wide, and a one-line card obeys the same limit.
-  assert.equal(draw("Subagent", 466).hoverContent.attrs.max_w, 316);
+  assert.equal(draw("Subagent", 466).hoverContent.attrs.max_w, 232);
   assert.equal(redraws, 4);
   assert.equal(draw("Subagent", 200, "other").hoverContent.attrs.max_w, 200);
   assert.equal(redraws, 5);
@@ -189,7 +189,7 @@ test("a row's card follows the width a sidebar is dragged to, and stops at its o
   assert.equal(hoverDetails(glass, "context", div(), "42% of the window", "top_right", null, "row").hoverContent.attrs.max_w, 180);
   // So does a hint beside the sidebar's right edge. Elsewhere hints keep their own width.
   assert.equal(hoverHint(glass, "pin", div(), "Pin actions unavailable for this directory", null, "top_right").hoverContent.attrs.max_w, 180);
-  assert.equal(hoverHint(glass, "open", div(), "Open").hoverContent.attrs.max_w, 316);
+  assert.equal(hoverHint(glass, "open", div(), "Open").hoverContent.attrs.max_w, 232);
   // Plain themes keep Herdr's own hint, which places itself.
   const plain = div();
   rowDetails({}, "agent", plain, details, "row");
@@ -216,7 +216,7 @@ test("a zoomed window reports larger rows, and the card still ends with its row"
 });
 
 test("glass hints keep click and accessibility on the trigger, and sizing on its slot", () => {
-  const { hoverHint } = glassFixture(div);
+  const { hoverHint, hoverDetails } = glassFixture(div);
   let clicks = 0;
   const control = div().id("open").accessibility_label("Open").on_click(() => ++clicks);
   const slot = div().flex_1().min_w(0);
@@ -234,19 +234,24 @@ test("glass hints keep click and accessibility on the trigger, and sizing on its
   assert.equal(clicks, 1);
   assert.deepEqual(card.hoverContent.children, ["Open"]);
   assert.equal(card.hoverContent.attrs.rounded, 8);
-  assert.equal(card.hoverContent.attrs.border_1, undefined);
+  // The same thin edge as every larger card.
+  assert.equal(card.hoverContent.attrs.border_color, glass.glass_rim + "18");
   assert.equal(hoverHint(glass, "busy", control, null), control);
   const legacy = div();
   assert.equal(hoverHint({}, "file", legacy, "Path", slot), legacy);
   assert.equal(legacy.attrs.tooltip, "Path");
   assert.equal(legacy.attrs.w_full, undefined);
   // A long card scrolls its text, not itself: the light on its edge stays where it is.
-  const details = hoverHint(glass, "agent", div(), "Task\nLocal · Idle").hoverContent, [text] = details.children;
+  const details = hoverDetails(glass, "agent", div(), "Task\nLocal · Idle").hoverContent, [text] = details.children;
   assert.deepEqual([details.attrs.max_h, details.attrs.overflow_y_scroll, text.attrs.overflow_y_scroll], [350, undefined, true]);
   assert.deepEqual(text.children.map(line => line.children[0]), ["Task", "Local · Idle"]);
+  // A control's hint of two lines stays small: its name, and the rest below it in small print.
+  const small = hoverHint(glass, "agent", div(), "Refresh\nUpdated 2 minutes ago").hoverContent;
+  assert.deepEqual([small.attrs.max_w, small.attrs.max_h, small.attrs.rounded], [232, undefined, 8]);
+  assert.deepEqual(small.children.map(line => line.children[0]), ["Refresh", "Updated 2 minutes ago"]);
   // Nothing behind a floating card may show through, not even where a layout gives the color an alpha.
   const sheer = { ...glass, background: "#101010cc", popover: "#202020cc" };
-  assert.equal(hoverHint(sheer, "agent", div(), "Task\nLocal · Idle").hoverContent.attrs.bg, "#101010");
+  assert.equal(hoverDetails(sheer, "agent", div(), "Task\nLocal · Idle").hoverContent.attrs.bg, "#101010");
   assert.equal(hoverHint(sheer, "open", div(), "Open").hoverContent.attrs.bg, "#202020");
   const long = "目录/".repeat(130);
   const path = hoverHint(glass, "file", div(), long).hoverContent;

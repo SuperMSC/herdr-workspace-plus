@@ -96,7 +96,7 @@ export default class TrashDialog {
       .when(primary && !this.busy, el => el.child(div().text_size(TYPE.sm).opacity(0.7).child("↵")));
 
     const session = h_flex().flex_none().gap(10).items_center().px(12).py(9).rounded(8).border_1().border_color(t.border).bg(t.background)
-      .child(providerIcon(this.target.provider, 16))
+      .child(providerIcon(this.target.provider, 18, 16))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(div().text_size(TYPE.md).font_medium().text_color(t.foreground).truncate().child(hn.title(this.target.title) || this.target.id || "Session"))
         .child(div().text_size(TYPE.sm).text_color(t.dim).truncate().child(this.target.id ? `${provider} · ${this.target.id}` : provider)));

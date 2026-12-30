@@ -42,8 +42,8 @@ export default class SidebarTop {
       .text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer().accessibility_label(title)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => this.toggle())
       .child(svg("mods/workspace-chrome/sidebar.svg").size(15).flex_none()), title, null, "top_right");
-    // 11 above lines the row's middle up with the tab labels beside it.
-    const row = h_flex().size_full().pt(11).items_center();
+    // Line the row's middle up with the tabs beside it, which configure-toolbar.mjs says are level with the window buttons.
+    const row = h_flex().size_full().pt(this.p?.level === true ? 1 : 11).items_center();
     if (narrow) return row.justify_center().child(toggle);
     if (windowButtons) return row.pr(8).justify_end().child(toggle);
     return row.pl(10).pr(8).gap(3)

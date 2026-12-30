@@ -79,7 +79,7 @@ test("workspace browser retains roots while linked previews move focus and close
     close() { this.closed = true; }
     pause(value) { this.paused = value; }
     visibleEntries() { return [{ path: "same.txt", name: "same.txt" }]; }
-    row(entry, _t, prefix) { return element().id(prefix + "-" + entry.path).on_click(() => { this.opened = this.root + "/" + entry.path; }); }
+    treeRow(entry, _t, prefix) { return { key: prefix + "-" + entry.path, height: 28, draw: () => element().id(prefix + "-" + entry.path), click: () => { this.opened = this.root + "/" + entry.path; } }; }
     foldState() { return { usable: true, open: false }; }
     foldAll() {}
     libraryHeader() { return element(); }

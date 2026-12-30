@@ -8,46 +8,48 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { configureToolbar } from "../configure-toolbar.mjs";
 import { cloneLayout } from "../install.mjs";
-import { darkenGlass, glassLayout, glassTabs, movingTabs, useSidebarTop } from "../workspace-look.mjs";
+import { renewGlass, glassLayout, glassTabs, movingTabs, useSidebarTop } from "../workspace-look.mjs";
 import { SHEET_FOOTER_HEIGHT, useSheetWorkspace } from "../workspace-layout.mjs";
 import { all, find, sheetMain } from "./helpers/sheet-main.mjs";
-import { PRIVATE_TABS, SHEET_TABS, TAB_BAR } from "./helpers/tab-bar.mjs";
+import { PRIVATE_TABS, SHEET_TABS, TAB_BAR, WHOLE_TABS } from "./helpers/tab-bar.mjs";
 import { glassFixture } from "./helpers/ui-function.mjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const solid = /^#[\da-f]{6}$/i, seeThrough = /^#[\da-f]{8}$/i;
 const plainSheet = (options = { unifiedSidebar: true }) => cloneLayout(sheetMain(), { sessions: true, ...options });
 const gapsOf = layout => layout.options.pane_gaps;
+const MINE = { image: "pictures/mine.jpg", fit: "contain" };
 
-test("the glass layout keeps every block and turns each pane gap into translucent cards over the bundled picture", () => {
+test("the glass layout keeps every block and lays the terminals and the lists on the window's own glass", () => {
   const source = plainSheet(), before = JSON.stringify(source), layout = glassLayout(source);
   assert.equal(JSON.stringify(source), before, "the source is not mutated");
   assert.deepEqual(all(layout).map(node => node.id), all(source).map(node => node.id));
-  const gaps = gapsOf(layout);
-  assert.deepEqual(Object.keys(gaps.set), ["4", "8"]);
-  for (const [px, patch] of Object.entries(gaps.set)) {
-    const pane = patch.main.content.pane;
-    assert.equal(patch.sheet.gap, Number(px)); assert.equal(pane.gap, Number(px));
-    // The window's edge gets the same gap, on the left while the sidebar is hidden.
-    for (const id of ["sheet-left-margin", "sheet-right-margin"]) assert.deepEqual(patch[id], { size: { px: Number(px) } });
-    for (const card of [pane, patch.panel]) {
-      // Herdr ignores corner cuts over a picture and squares them off, so none may be left.
-      assert.equal(card.corners, null); assert.equal(card.radius, 14);
-      assert.match(card.background, seeThrough);
-    }
+  // Without cards there is nothing to set apart, so the narrow gap is the layout's own instead of a choice in Look.
+  assert.equal(gapsOf(layout), undefined); assert.equal(find(layout, "sheet").gap, 4);
+  for (const id of ["sheet-left-margin", "sheet-right-margin"]) assert.deepEqual(find(layout, id).size, { px: 4 });
+  const pane = find(layout, "main").content.pane, panel = find(layout, "panel");
+  // Herdr ignores corner cuts over a picture and squares them off, so none may be left.
+  for (const [name, part] of Object.entries({ pane, panel })) {
+    assert.equal(part.background, "#00000000", name); assert.equal(part.corners, undefined, name); assert.equal(part.radius, undefined, name);
   }
-  // "Off" has no cards; leaving it selectable would show the panes without any fill.
-  assert.deepEqual(gaps.choices.map(choice => choice.value), ["4", "8"]);
-  assert.equal(gaps.default, "8");
+  // The pane you are in is outlined only while others are beside it.
+  assert.match(pane.border.color, /00$/); assert.doesNotMatch(pane.focus.color, /00$/); assert.equal(pane.focus_lone, false);
   assert.equal(layout.terminal_opacity, 0);
   // The mods and the tab bar move only where this option is on.
   assert.deepEqual([layout.options.motion.kind, layout.options.motion.default], ["switch", true]);
   for (const file of [layout.background.image, layout.preview]) assert(existsSync(join(repo, file)), file);
-  // Nothing paints between the picture and the cards. Menus, dialogs and inverse text read the other colors as solid.
-  for (const name of ["chrome", "canvas"]) assert.match(layout.colors[name], /^#[\da-f]{6}00$/i, name);
-  for (const name of ["background", "surface", "popover", "muted", "dim"]) assert.match(layout.colors[name], solid, name);
-  // The mods' glass.js draws the sidebar card and each card's lit edge with these.
-  for (const name of ["glass_side", "glass_rim"]) assert.match(layout.colors[name], seeThrough, name);
+  // Nothing paints between the picture and what lies on it. Herdr fills the window with "background" before the picture, so any
+  // alpha there would hide the glass. glass_side is where the lists' cards were.
+  for (const name of ["chrome", "canvas", "background", "glass_side"]) assert.match(layout.colors[name], /^#[\da-f]{6}00$/i, name);
+  for (const name of ["surface", "popover", "muted", "dim"]) assert.match(layout.colors[name], solid, name);
+  assert.match(layout.colors.glass_rim, seeThrough);
+  // Herdr's Settings window is a sheet of popover with cards of surface on it, over a dimmed window.
+  const light = name => Number.parseInt(layout.colors[name].slice(5, 7), 16);
+  assert(light("popover") < light("background") && light("background") < light("surface"));
+  // The faint lists need the panes you are not in to step back further. A strength of your own stays.
+  assert.equal(find(layout, "main").content.pane.veil, 0.4);
+  find(source, "main").content.pane.veil = 0.25;
+  assert.equal(find(glassLayout(source), "main").content.pane.veil, 0.25);
   assert.equal(glassLayout({ ...source, colors: { accent: "#a7b4c6" } }).colors.accent, "#a7b4c6");
 });
 
@@ -69,13 +71,40 @@ test("the glass layout has a compact terminal and level footers, and keeps your 
   }
   // The unified sidebar is one card, level with the panel's; separate lists keep the panel's padding.
   assert.equal(find(layout, "sidebar-lists").padding, undefined);
-  assert.deepEqual(find(glassLayout(plainSheet({ projects: true, agents: true })), "sidebar-lists").padding, [1, 0]);
+  assert.equal(find(glassLayout(plainSheet({ projects: true, agents: true })), "sidebar-lists").padding, 0);
 });
 
-test("the glass layout keeps your own picture, and replaces a plain color", () => {
+test("Look offers how much shows through the window, and starts without it where the system cannot blur it", () => {
+  for (const [platform, value] of [["darwin", "soft"], ["win32", "soft"], ["linux", "off"]]) {
+    const layout = glassLayout({ ...plainSheet(), id: "mine" }, { platform }), { frosted } = layout.options;
+    assert.equal(layout.window_blur, true);
+    assert.equal(frosted.default, value); assert.deepEqual(frosted.choices.map(choice => choice.value), ["off", "soft", "clear"]);
+    // "Off" is the solid picture the layout has by itself. The others change only that picture, on the layout's root.
+    const pictures = Object.fromEntries(Object.entries(frosted.set).map(([key, patch]) => [key, patch.mine.background]));
+    assert.deepEqual(Object.keys(pictures), ["soft", "clear"]); assert.match(layout.background.image, /deep-blue\.jpg$/);
+    for (const picture of Object.values(pictures)) {
+      assert.equal(picture.fit, "cover"); assert.notEqual(picture.image, layout.background.image);
+      assert(existsSync(join(repo, picture.image)), picture.image);
+    }
+    assert.notEqual(pictures.soft.image, pictures.clear.image);
+  }
+});
+
+test("the glass layout keeps your own picture, with cards under the lists too, and replaces a plain color", () => {
+  const layout = glassLayout({ ...plainSheet(), background: MINE });
+  assert.deepEqual(layout.background, MINE);
+  for (const patch of Object.values(gapsOf(layout).set)) for (const card of [patch.main.content.pane, patch.panel]) {
+    assert.equal(card.corners, null); assert.equal(card.radius, 14); assert.match(card.background, seeThrough);
+  }
+  for (const name of ["background", "surface", "popover", "muted", "dim"]) assert.match(layout.colors[name], solid, name);
+  // The mods' glass.js draws the sidebar card and each card's lit edge with these.
+  for (const name of ["glass_side", "glass_rim"]) { assert.match(layout.colors[name], seeThrough, name); assert.doesNotMatch(layout.colors[name], /00$/, name); }
+  // Nothing behind the window shows through, so there is nothing to choose.
+  assert.equal(layout.window_blur, undefined); assert.equal(layout.options.frosted, undefined); assert(existsSync(join(repo, layout.preview)));
   const background = value => glassLayout({ ...plainSheet(), background: value }).background;
-  assert.deepEqual(background({ image: "pictures/mine.jpg", fit: "contain" }), { image: "pictures/mine.jpg", fit: "contain" });
-  assert.deepEqual(background("#101014"), background("chrome")); assert.match(background("chrome").image, /obsidian-blue\.jpg$/);
+  assert.deepEqual(background("#101014"), background("chrome")); assert.match(background("chrome").image, /deep-blue\.jpg$/);
+  // The pack's own pictures are not yours.
+  for (const image of ["graphite.jpg", "obsidian-blue.jpg", "deep-blue-soft.webp"]) assert.deepEqual(background({ image: "mods/files-plus/glass/" + image, fit: "cover" }), background("chrome"));
 });
 
 test("a card is lit from its top left corner, and its far corner returns less than half of that", t => {
@@ -115,6 +144,8 @@ test("a sheet this pack does not know has no glass version", () => {
     "a square panel": layout => { delete gapsOf(layout).set[4].panel.corners; },
     // Herdr rejects an option with one choice, which is all that is left here without "Off".
     "one gap": layout => { gapsOf(layout).choices.pop(); delete gapsOf(layout).set[8]; },
+    // The choices in Look change the picture on the root by its id.
+    "a root without an id": layout => { delete layout.id; },
   };
   for (const [name, change] of Object.entries(changes)) {
     const layout = plainSheet(); change(layout);
@@ -122,11 +153,11 @@ test("a sheet this pack does not know has no glass version", () => {
   }
 });
 
-test("a pane gap you added gets cards too", () => {
-  const custom = plainSheet(), gaps = gapsOf(custom);
+test("over a picture of your own a pane gap you added gets the look too", () => {
+  const custom = { ...plainSheet(), background: MINE }, gaps = gapsOf(custom);
   gaps.set["20"] = { sheet: { gap: 20 } }; gaps.choices.push({ value: "20", label: "20" });
   const patch = gapsOf(glassLayout(custom)).set["20"];
-  assert.equal(patch.panel.radius, 14); assert.match(patch.panel.background, seeThrough); assert.match(patch.main.content.pane.background, seeThrough);
+  for (const card of [patch.panel, patch.main.content.pane]) { assert.equal(card.radius, 14); assert.equal(card.corners, null); assert.match(card.background, seeThrough); }
 });
 
 const BUTTON = "workspace-plus-sessions-button";
@@ -190,12 +221,12 @@ test("configure-toolbar turns an installed layout into glass under its own name 
     assert.deepEqual(f.backups(), [plain]); assert.equal(f.read("keys.json"), keys);
     assert.deepEqual(f.state().folders, [[".agent-workspace-backups", "Agent-Workspace.json"], ["agent-workspace-tabs", ...CARD_MODS, "sheet-tabs"].sort()]);
 
-    // From then on the layout is yours: a rerun only brings the tab bar up to date.
+    // From then on the layout is yours: a rerun only brings the tab bar up to date, and says why a picture does not show.
     f.save({ ...f.layout(), background: { image: "pictures/mine.jpg" }, terminal_padding: [6, 18] });
-    const edited = f.read(LAYOUT);
-    assert.match(f.run(), /^Already has the glass look: .*Agent-Workspace\.json\n$/);
+    const edited = f.read(LAYOUT), hint = "  Settings > Look > Frosted window covers your own picture unless it is off\\. node update\\.mjs --rebuild-layout .*\\.\n$";
+    assert.match(f.run(), new RegExp("^Already has the glass look: .*Agent-Workspace\\.json\n" + hint));
     f.write(BAR, TAB_BAR);
-    assert.match(f.run(), /^Already has the glass look: .*\n  Updated .*main\.js\.\n$/);
+    assert.match(f.run(), new RegExp("^Already has the glass look: .*\n  Updated .*main\\.js\\.\n" + hint));
     assert.equal(f.read(BAR), GLASS_BAR); assert.equal(f.read(LAYOUT), edited); assert.deepEqual(f.backups(), [plain]);
   }
 });
@@ -228,41 +259,84 @@ test("an existing glass layout gets the Fold button for the narrowest rail, and 
   assert.deepEqual(f.backups(), [before]);
 });
 
-// What configure-toolbar.mjs wrote into a layout before the dark blue picture.
-function grayLayout() {
-  const layout = expected();
-  layout.background.image = "mods/files-plus/glass/graphite.jpg";
-  Object.assign(layout.colors, { background: "#1c2029", surface: "#1c2029", popover: "#2a2e37", glass_side: "#2a313d80", glass_rim: "#ffffff47" });
+// What configure-toolbar.mjs wrote into a layout before: a gray picture at first, then a dark blue one, each with cards
+// under the lists as well.
+const EARLIER = {
+  gray: { picture: "graphite.jpg", pane: "#1c2029c4", focus: "#ffffff57", panel: "#222834a6",
+    colors: { background: "#1c2029", surface: "#1c2029", popover: "#2a2e37", muted: "#bcc3d0", dim: "#959dac", glass_side: "#2a313d80", glass_rim: "#ffffff47" } },
+  blue: { picture: "obsidian-blue.jpg", pane: "#07090ca8", focus: "#a9cbff66", panel: "#0a0e1485",
+    colors: { background: "#0e131b", surface: "#141a24", popover: "#1a212d", muted: "#bcc3d0", dim: "#959dac", glass_side: "#0d111866", glass_rim: "#ffffff99" } },
+};
+function earlierLayout(look = "blue") {
+  // They were cards, as the look over a picture of your own still is.
+  const layout = expected({ ...plainSheet(), background: { ...MINE, fit: "cover" } }), { picture, pane, focus, panel, colors } = EARLIER[look], line = color => ({ width: 1, color });
+  layout.background.image = "mods/files-plus/glass/" + picture; layout.preview = "mods/files-plus/glass/preview.svg";
+  Object.assign(layout.colors, colors); find(layout, "main").content.pane.veil = 0.15;
   for (const patch of Object.values(gapsOf(layout).set)) {
-    Object.assign(patch.main.content.pane, { background: "#1c2029c4", focus: { width: 1, color: "#ffffff57" } });
-    patch.panel.background = "#222834a6";
+    const card = { radius: 14, corners: null, border: line("border"), shadow: "lg" };
+    Object.assign(patch.main.content.pane, card, { background: pane, focus: line(focus) });
+    Object.assign(patch.panel, card, { background: panel });
   }
   return layout;
 }
 
-test("a layout still in the gray look gets the dark one, with a backup, and keeps the colors you edited", t => {
-  // Until the script runs again, an updated pack still has to bring the picture an installed layout names.
-  assert(existsSync(join(repo, grayLayout().background.image)));
-  const f = home(t, grayLayout(), GLASS_BAR), before = f.read(LAYOUT);
-  assert.match(f.run(), /^Gave the glass look to: .*\nPrevious version kept in .*\n(?:  .*\n)*  Changed the gray picture and card colors/);
-  assert.deepEqual(f.layout(), expected()); assert.deepEqual(f.backups(), [before]);
-  assert.match(f.run(), /^Already has the glass look: .*\n$/); assert.deepEqual(f.backups(), [before]);
+test("a layout still in an earlier look gets the present one, with a backup, and keeps what you edited", t => {
+  for (const look of Object.keys(EARLIER)) {
+    // Until the script runs again, an updated pack still has to bring the files an installed layout names.
+    for (const file of [earlierLayout(look).background.image, earlierLayout(look).preview]) assert(existsSync(join(repo, file)), file);
+    const f = home(t, earlierLayout(look), GLASS_BAR), before = f.read(LAYOUT);
+    assert.match(f.run(), /^Gave the glass look to: .*\nPrevious version kept in .*\n(?:  .*\n)*  Changed the pack's earlier picture and colors to the frosted window/);
+    assert.deepEqual(f.layout(), expected()); assert.deepEqual(f.backups(), [before]);
+    assert.match(f.run(), /^Already has the glass look: .*\n$/); assert.deepEqual(f.backups(), [before]);
 
-  const mine = grayLayout(), wanted = expected();
-  for (const layout of [mine, wanted]) {
-    layout.background.fit = "contain"; layout.colors.popover = "#303030"; layout.colors.muted = "#cccccc";
-    gapsOf(layout).set[4].main.content.pane.background = "#000000cc"; gapsOf(layout).set[8].panel.background = "#101010";
+    const mine = earlierLayout(look), wanted = expected();
+    for (const layout of [mine, wanted]) {
+      layout.background.fit = "contain"; layout.colors.popover = "#303030"; layout.colors.muted = "#cccccc";
+      find(layout, "main").content.pane.veil = 0.3;
+    }
+    // The choice of 4 becomes the layout's own, with what you changed in it.
+    gapsOf(mine).set[4].main.content.pane.background = find(wanted, "main").content.pane.background = "#000000cc";
+    for (const patch of Object.values(wanted.options.frosted.set)) patch.root.background.fit = "contain";
+    // The panes were framed in the border color, so one of your own goes on framing them.
+    for (const layout of [mine, wanted]) layout.colors.border = "#ff0000";
+    find(wanted, "main").content.pane.border = { width: 1, color: "border" };
+    // Without its edge and corners a color of your own would be a bare square, so the panel keeps its whole card.
+    gapsOf(mine).set[4].panel.background = "#101010";
+    Object.assign(find(wanted, "panel"), { background: "#101010", radius: 14, border: { width: 1, color: "border" }, shadow: "lg" });
+    // Only one choice is left. What you changed in another one alone comes along, and its distances do not.
+    const elsewhere = earlierLayout(look);
+    for (const [key, value] of Object.entries({ background: "#000000cc", shadow: "sm" })) gapsOf(elsewhere).set[8].main.content.pane[key] = value;
+    gapsOf(elsewhere).set[8].panel.background = "#101010";
+    assert.equal(renewGlass(elsewhere), true);
+    const { gap, background, shadow, focus } = find(elsewhere, "main").content.pane;
+    assert.deepEqual({ gap, background, shadow, focus }, { gap: find(expected(), "main").content.pane.gap, background: "#000000cc", shadow: "sm", focus: find(expected(), "main").content.pane.focus });
+    assert.equal(find(elsewhere, "panel").background, "#101010"); assert.equal(find(elsewhere, "panel").radius, 14); assert.equal(find(elsewhere, "sheet").gap, 4);
+    // Without the blur what is behind the window would be readable, so then it starts solid.
+    const sharp = { ...earlierLayout(look), window_blur: false };
+    assert.equal(renewGlass(sharp, "darwin"), true); assert.equal(sharp.window_blur, false); assert.equal(sharp.options.frosted.default, "off");
+    assert.equal(renewGlass(mine), true); assert.deepEqual(mine, wanted);
+    assert.equal(renewGlass(mine), false);
   }
-  assert.equal(darkenGlass(mine), true); assert.deepEqual(mine, wanted);
-  assert.equal(darkenGlass(mine), false);
 });
 
-test("with a picture of your own the gray look is yours and stays", t => {
-  const f = home(t, { ...grayLayout(), background: { image: "pictures/mine.jpg", fit: "cover" } }, GLASS_BAR), before = f.read(LAYOUT);
-  assert.match(f.run(), /^Already has the glass look: .*\n$/);
-  assert.equal(f.read(LAYOUT), before); assert.deepEqual(f.backups(), []);
-  for (const background of [undefined, "#101014"]) assert.equal(darkenGlass({ ...grayLayout(), background }), false);
-  assert.equal(darkenGlass(plainSheet()), false);
+test("a solid background color of your own stays, and the script says that it hides the window behind", t => {
+  const mine = earlierLayout(), wanted = expected(), hint = /\n  Your own background color hides what is behind the window\./;
+  for (const layout of [mine, wanted]) layout.colors.background = "#101010";
+  const f = home(t, mine, GLASS_BAR);
+  assert.match(f.run(), hint); assert.deepEqual(f.layout(), wanted);
+  assert.doesNotMatch(home(t, earlierLayout(), GLASS_BAR).run(), hint);
+});
+
+test("with a picture of your own an earlier look is yours and stays", t => {
+  for (const look of Object.keys(EARLIER)) {
+    const f = home(t, { ...earlierLayout(look), background: { image: "pictures/mine.jpg", fit: "cover" } }, GLASS_BAR), before = f.read(LAYOUT);
+    assert.match(f.run(), /^Already has the glass look: .*\n$/);
+    assert.equal(f.read(LAYOUT), before); assert.deepEqual(f.backups(), []);
+    for (const background of [undefined, "#101014"]) assert.equal(renewGlass({ ...earlierLayout(look), background }), false);
+  }
+  // Switching the blur off yourself is an edit as well, not a sign of the look before it.
+  assert.equal(renewGlass({ ...expected(), window_blur: false }), false);
+  assert.equal(renewGlass(plainSheet()), false);
 });
 
 test("switching the sidebar button from Hide back to Fold leaves the narrowest rail too", () => {
@@ -281,7 +355,7 @@ test("a custom switch with a similar name stays in Look", t => {
 });
 
 test("a tab bar moved out of the mods folder is rebuilt with your panel choices, and the layout stays as it is", t => {
-  const f = home(t, { ...expected(), background: { image: "pictures/mine.jpg" } }), before = f.read(LAYOUT);
+  const f = home(t, { ...expected(), terminal_padding: [6, 18] }), before = f.read(LAYOUT);
   f.write("mods/sheet-tabs/added-later.js", "export {};\n"); f.write("mods/sheet-tabs/preview.svg", "<svg/>");
   f.write("data/sheet-tabs/store.json", "Herdr's");
   assert.match(f.run(), /^Already has the glass look: .*\n  Made .*agent-workspace-tabs from this Herdr release's sheet-tabs\.\n$/);
@@ -295,9 +369,21 @@ test("a tab bar moved out of the mods folder is rebuilt with your panel choices,
   assert.equal(f.read(store), "mine"); assert.equal(f.read(BAR), GLASS_BAR); assert.deepEqual(f.backups(), []);
   // A layout that points at Herdr's bar again would lose its tabs' fade, so it is linked back.
   const linked = f.layout(); find(linked, "tabs").content.mod = "sheet-tabs"; f.save(linked);
+  const unlinked = f.read(LAYOUT);
   f.run();
-  // Nothing plain was replaced, so there is nothing to keep.
-  assert.equal(f.read(LAYOUT), before); assert.deepEqual(f.backups(), []);
+  assert.equal(f.read(LAYOUT), before); assert.deepEqual(f.backups(), [unlinked]);
+});
+
+test("the rows beside the tabs line up with a bar that has its groove", t => {
+  const f = home(t, expected()), before = f.read(LAYOUT), level = () => ["sidebar-top", BUTTON].map(id => find(f.layout(), id).content.props.level);
+  // Even where a layout only gains these marks, the previous one is kept.
+  f.write("mods/sheet-tabs/main.js", WHOLE_TABS); assert.doesNotMatch(f.run(), /groove/);
+  assert.match(f.read(BAR), /tab-track/); assert.deepEqual(level(), [true, true]); assert.deepEqual(f.backups(), [before]);
+  assert.match(f.run(), /^Already has the glass look: .*\n$/); assert.equal(f.backups().length, 1);
+  // A bar rebuilt from a Herdr release without some of the places has its tabs close to the panes again.
+  rmSync(f.at(TABS), { recursive: true }); f.write("mods/sheet-tabs/main.js", WHOLE_TABS.replace("? 64 : 0", "? 60 : 0"));
+  assert.match(f.run(), /\n  This tab bar cannot get its groove\. Check your installed version\.\n/);
+  assert.doesNotMatch(f.read(BAR), /tab-track/); assert.deepEqual(level(), [undefined, undefined]);
 });
 
 test("the tab bar gets motion only when it still loads with it", t => {
@@ -444,7 +530,14 @@ test("only workspace overlays in a glass layout take over their frame and native
 test("a compatible private menu preserves the active target and a custom terminal menu survives", t => {
   // Minimum drawing anchors of the shipped context menu. Keep the command opaque.
   const source = `export default class Menu {
+  init() {
+    this.at = 0;
+  }
   choose() { run("pane.split", { pane: props().target.pane }); }
+  key(e, list) {
+        if (e.key === "down") this.at = (this.at + 1) % list.length;
+        else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
+  }
   render() {
     return v_flex()
       .id("menu")
@@ -472,7 +565,7 @@ test("a compatible private menu preserves the active target and a custom termina
   assert.equal(f.layout().terminal_menu, "agent-workspace-menu");
   assert.deepEqual(f.backups(), [before]);
   assert.equal(f.read("mods/menu/main.js"), source);
-  assert.match(f.read(path), /menuRow\(t,/);
+  assert.match(f.read(path), /menuRow\(t,/); assert.match(f.read(path), /this\.at = -1;/);
   assert(f.read(path).includes('run("pane.split", { pane: props().target.pane })'));
   assert(f.read(BAR).includes('mod: "agent-workspace-menu", kind: "popup", frame: "none"'));
   assert(f.read(BAR).includes('target: { id: c.id }'));

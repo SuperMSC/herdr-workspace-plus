@@ -1,4 +1,4 @@
-import { hoverHint } from "./glass.js";
+import { hoverHint, field } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
@@ -67,7 +67,7 @@ export default class WorkspaceRoots {
         .child(button(`workspace-up-${index}`, "↑", cx => this.move(index, -1, cx), this.busy || index === 0))
         .child(button(`workspace-down-${index}`, "↓", cx => this.move(index, 1, cx), this.busy || index === this.roots.length - 1))
         .child(button(`workspace-remove-${index}`, "Remove", cx => { this.roots = this.roots.filter((_, at) => at !== index); cx.notify(); }, this.busy || this.roots.length < 2))))))
-      .child(h_flex().flex_none().gap(6).child(Input.new(this.input).h(30).px(8).flex_1().min_w(0).bg(t.background).border_1().border_color(t.input).rounded(5))
+      .child(h_flex().flex_none().gap(6).child(field(t, Input.new(this.input).h(30).px(9).flex_1().min_w(0), false, t.background))
         .child(button("workspace-add-path", this.busy ? "Checking…" : "Add", cx => this.add(this.input.value(), cx), this.busy)))
       .when(!this.context.on, el => el.child(button("workspace-pick-folder", "Choose folder…", cx => this.pick(cx), this.busy)))
       .when(Boolean(this.error), el => el.child(div().text_color(t.ansi1).child(this.error)))

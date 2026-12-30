@@ -7,9 +7,10 @@ import { FILTER_KEY } from "../mods/project-spaces/model.js";
 import * as perf from "../mods/sessions-plus/perf-model.js";
 
 function element() {
-  const value = { children: [], attributes: {}, events: {} };
+  const value = { nodes: [], attributes: {}, events: {} };
   const proxy = new Proxy(value, { get(target, name) {
-    if (name === "child") return child => { target.children.push(child); return proxy; };
+    if (name === "child") return child => { target.nodes.push(child); return proxy; };
+    if (name === "children") return children => { target.nodes.push(...children); return proxy; };
     if (name === "when") return (condition, callback) => condition ? callback(proxy) : proxy;
     if (name.startsWith("on_")) return (...args) => { target.events[name] = args.at(-1); return proxy; };
     if (name in target) return target[name];
@@ -18,9 +19,9 @@ function element() {
   return proxy;
 }
 
-const descendants = node => !node || typeof node !== "object" ? [] : [node, ...node.children.flatMap(descendants)];
+const descendants = node => !node || typeof node !== "object" ? [] : [node, ...node.nodes.flatMap(descendants)];
 const find = (tree, id) => descendants(tree).find(node => node.attributes.id === id);
-const text = node => typeof node === "string" ? node : (node?.children ?? []).map(text).join(" ");
+const text = node => typeof node === "string" ? node : (node?.nodes ?? []).map(text).join(" ");
 
 function fixture({ spaces = [], navigation = false, agents = [], bindings = [], platform = "macos", props = {}, unified = false, hidden = false, width = 268, extra = {} } = {}) {
   const state = { spaces, agents, bindings, platform, values: {}, tree: { id: "sidebar", hidden, size: { px: width }, children: unified ? [{ type: "block", content: { mod: "project-spaces", props: { unified: true } } }] : [] } }, calls = [], initialized = [], instances = [], resources = [];
@@ -70,6 +71,7 @@ test("footer arrows traverse visits and right-click lists other live panes by sp
   const recent = f.render();
   assert.equal(text(find(recent, "visit-entry-0")), "Repo / Main · left");
   assert.equal(find(recent, "visit-entry-2"), undefined);
+  assert.equal(find(recent, "visit-entries").attributes.h, 31 * find(recent, "visit-entries").nodes.length);
   find(recent, "visit-entry-0").events.on_click({}, cx);
   assert.deepEqual(f.calls, ["right", "notes", "left"].map(pane => ["pane.focus", { pane }]));
   assert.equal(f.footer.recentOpen, false);
@@ -191,7 +193,7 @@ test("agents and the launcher remain accessible without the unified sidebar", ()
 
 test("resource use sits before the command hint and shares the footer's props", () => {
   const f = fixture({ props: { node: "/opt/node" } }), tree = f.render();
-  const ids = tree.children.map(child => child.attributes.id);
+  const ids = tree.nodes.map(child => child.attributes.id);
   assert.deepEqual(ids.slice(-3), ["workspace-resources", "workspace-launcher-button", "workspace-commands"]);
   assert.match(text(find(tree, "workspace-resources")), /324 MB/);
   assert.equal(f.resources.length, 1); assert.equal(f.resources[0].props.node, "/opt/node");

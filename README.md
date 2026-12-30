@@ -8,13 +8,31 @@ Native Herdr mods for files, Git changes, saved agent sessions, project navigati
 
 ## Workspace popups
 
-The glass layout uses the same rounded cards for task, project and session details, workspace close confirmations and rename prompts. When a menu is open, the originating sidebar hides its details. Hide names suppresses live terminal previews.
+The glass layout uses the same rounded cards for task, project and session details, workspace close confirmations and rename prompts. Menus and hints of the sidebar and the right panel stay on their panel, except those of the collapsed rail, which has no room for them. When a menu is open, the originating sidebar hides its details. Hide names suppresses live terminal previews.
+
+In the glass layout the details of an agent show its icon and state, its last terminal lines and, below them, its model, context and prompt cache.
 
 Details of a sidebar or Sessions row are never wider than the row. They open after the pointer has rested on the row for a second, follow the panel as you drag it, wrap when it gets narrow, and stop growing at 364px. Hints on the left sidebar's right-hand buttons open into the sidebar. The collapsed rail only has icons, so its details still open past its edge.
 
 In the glass layout with **Sidebar button** set to **Fold to rail**, **Fold sidebar** goes straight to the narrowest rail, 44px, which you could already reach by dragging. Expanding returns to the width you folded from.
 
 Run `node update.mjs`, `node configure-toolbar.mjs` and `node configure-launcher.mjs` in order. Supported Herdr releases also get private worktree, machine setup, picker, keybind help and notification views. The launcher only remaps stock shortcuts in this layout. Custom shortcuts and custom notification views stay in place. Short hints on buttons, tabs, file paths and charts use compact cards. Multi-line hints keep the heading and details separate. Other themes use the built-in tooltip. System dialogs, Settings and prompts opened directly by Herdr retain their original appearance.
+
+## Unreleased
+
+For an existing installation, run `node update.mjs`, then `node configure-toolbar.mjs`. The second command keeps your previous layout in `layouts/.agent-workspace-backups/`.
+
+- **The window is one sheet of frosted glass.** A deep blue tint lies over a blurred trace of what is behind Herdr. The sidebar, the terminals and the right panel all lie directly on it, without cards or lines between them. In a split tab a thin outline marks the pane you are in. **Settings → Look → Frosted window** sets how much shows through. **Pane gaps** is gone from this layout, because there are no cards left to space. With a picture of your own, the picture, the colors, the cards and **Pane gaps** stay as they were, and only the tabs and the rows take their new shape.
+- **What is selected is raised from the glass.** Tabs lie in a groove, level with the window buttons, and the selected one stands out from it. So do the button of the open panel and the agent you are in.
+- **Program icons are one set.** Every agent and shell has a small lit tile in the color of its brand, wherever it is named: sidebar, tabs, pane headers, menus, Sessions and **Recently closed**. In the sidebar and the tabs a dot on its corner shows the state, and a split tab shows the program of its next pane behind the first. A tile or icon of your own from `programs.json` stays as it is.
+- **Details, menus, hints and text fields match.** They have the hue of the glass, a shade darker than it looks on the screen, with the same lit edge. The details of an agent show its icon, its state and its last terminal lines, with the model, the context and the prompt cache below. The lines end above the box for your next message, so its rules, hints and status line are left out. A hint that only repeats a label appears where the label may be cut.
+- **A menu marks one row.** Nothing is marked when it opens. Then the mark follows the pointer or the arrow keys, whichever moved last.
+- **Menus and hints stay on their side.** Those of the sidebar and of the right panel open away from the terminal and end where their panel does, instead of lying on top of it. A menu wider than its panel gets narrower.
+- **Changes is calmer and easier to read.** Changes and History, and Inline and Side by side, are switches with both choices in sight. Lines that changed together form one rounded block. An empty list says why in its middle.
+- **Long lists keep up.** Files, Changes and History draw only the rows in sight, and a session draws its details only while the pointer is on it. Herdr stops a panel that takes longer than 50 ms and shows **interrupted**, which happened with a few hundred changed files or on a busy Mac. A panel that was stopped now draws itself again within a second.
+- **↗** in History works again after a file was selected in Changes. It did nothing before.
+- Menus with more rows than fit keep their whole outline: the hidden tabs of a crowded tab bar, the **⋯** menu of Sessions in a low window and the recent panes list. The first two lost their lower edge.
+- Panes you are not in fade more, unless you chose how much.
 
 ## 0.29.0
 
@@ -272,7 +290,7 @@ Markdown **Contents** lists up to 200 top-level headings; heading links, **Back*
 
 ## Changes, History and review
 
-Use **Changes / History ▾** and the **…** actions for **Tree / Flat**, **Graph**, **PR / CI**, **Review notes** and larger diffs. Changes separates **Staged / Unstaged** and supports **Inline / Side by side**. Drag the horizontal divider to resize the file list and diff; Changes, History and expanded previews remember their heights. History loads 50 commits/page; select one for the whole commit diff, or **↗** for the larger view and its **Files** list. Ahead/behind reflects the last fetched refs. Preview limits are 1,000 changed files and 2,500 tracked diff lines (1,500 untracked).
+Switch between **Changes** and **History** above the list, and use the **…** actions for **Tree / Flat**, **Graph**, **PR / CI**, **Review notes** and larger diffs. Changes separates **Staged / Unstaged** and supports **Inline / Side by side**, with the two buttons above the diff. Drag the horizontal divider to resize the file list and diff; Changes, History and expanded previews remember their heights. History loads 50 commits/page; select one for the whole commit diff, or **↗** for the larger view and its **Files** list. Ahead/behind reflects the last fetched refs. Preview limits are 1,000 changed files and 2,500 tracked diff lines (1,500 untracked).
 
 Right-click a changed file for paths, system opening, Finder reveal, **Stage / Unstage** and references. Partially staged files can offer both actions. Stage/Unstage starts immediately with progress, closes on success and offers Retry on failure. **Commit Staged** uses all staged changes plus the entered message, with the repository's usual Git hooks. In a local macOS regular tracked **M** text file, select a `@@` header or hunk arrows, then **Stage hunk / Unstage hunk**. Hunk actions update the index while retaining working files; conflicts, changed source versions, index locks and incomplete/binary diffs require refresh or whole-file actions.
 
@@ -350,7 +368,7 @@ The memory/terminal badge before **commands** shows Herdr resident memory and te
 
 ## Glass look
 
-The blocks of the layout are translucent cards over a bundled picture. **Settings → Look → Pane gaps** sets their distance, 8 pt by default. Tabs and panel buttons have the 30 pt height and 13 pt corner radius of Herdr's Terminals tabs, and each macOS tab keeps its close button on the left, before the icon. Terminals have a 28 pt header and 2 pt of vertical padding.
+The window is one sheet of dark blue glass, with the sidebar, the terminals and the right panel directly on it. **Settings → Look → Frosted window** sets how much of what is behind Herdr shows through, always blurred: up to 8% with **Soft**, up to 16% with **Clear**, nothing with **Off**. Less of it shows behind the terminals than at the sides. It starts as **Soft** on macOS and Windows, and as **Off** on Linux, where not every desktop can blur a window. In a split tab a thin outline marks the pane you are in, and the others fade. Tabs and panel buttons are 31 pt high, and each macOS tab keeps its close button on the left, before the icon. Terminals have a 28 pt header and 2 pt of vertical padding.
 
 `node update.mjs` does not change an installed layout. To give it this look, run:
 
@@ -359,11 +377,13 @@ node update.mjs
 node configure-toolbar.mjs
 ```
 
-The layout keeps its name, blocks and shortcuts. The previous file goes to `layouts/.agent-workspace-backups/`; move it back to `layouts/Agent-Workspace.json` to return to it. On a layout that already has the look, the script brings the tab bar up to date and keeps your own changes. If the layout still has the gray picture of earlier versions, the script also changes that picture and the card colors you have not edited to the dark blue look. It does so each time it runs. To keep the gray one, or go back to it, copy `mods/files-plus/glass/graphite.jpg` to another folder in the Herdr home. Then set `background.image` to that copy in the layout that still has the gray colors: your layout before you run the script, or the backup you moved back afterwards. When it cannot apply the look, it changes nothing and prints why. For your own picture, put it in the Herdr home and set `background.image` in `layouts/Agent-Workspace.json`.
+The layout keeps its name, blocks and shortcuts. Whenever the script changes the layout, the previous file goes to `layouts/.agent-workspace-backups/`; move it back to `layouts/Agent-Workspace.json` to return to it. On a layout that already has the look, the script brings the tab bar up to date and keeps your own changes. If the layout still has an earlier look, with cards under the lists, the script also changes its picture and the colors you have not edited to the frosted window, and removes **Pane gaps**. It does so each time it runs. To keep the earlier look, or go back to it, copy its picture from `mods/files-plus/glass/` to another folder in the Herdr home: `obsidian-blue.jpg` for the dark blue look of 0.29.0, `graphite.jpg` for the gray one before it. Then set `background.image` to that copy in the layout that still has the earlier colors: your layout before you run the script, or the backup you moved back afterwards. In both cases run `node configure-toolbar.mjs` after that, so that the buttons beside the tabs line up with them. When it cannot apply the look, it changes nothing and prints why.
+
+For your own picture, put it in the Herdr home, set `background.image` in `layouts/Agent-Workspace.json` and run `node update.mjs --rebuild-layout`. The lists and the terminals then lie on translucent cards, so that they stay readable on any picture, **Pane gaps** sets the distance between them, 8 pt by default, and nothing shows through the window.
 
 **Motion**, on by default under **Settings → Look**, slides the highlight to the tab you switch to and lets the status dot of an agent that needs you breathe, in the tab bar and the sidebar. The dot breathes for a minute when the agent starts to need you, and again when you come back to Herdr after more than ten seconds. It does not go on forever because a running animation keeps Herdr redrawing. What is in front of you stays still: the selected tab, and the focused agent in the sidebar. If Herdr's tab bar has changed in a way the script can still style but not animate, it says so and the tabs stay still. If it cannot be styled either, a new layout keeps Herdr's own look, and a glass layout you already have stays as it is.
 
-The glass is drawn inside Herdr's window and does not show the desktop. It stays dark in the light appearance. Menus and dialogs are solid because Herdr cannot blur what is behind them. A terminal program that paints its own background shows as a solid block inside its card.
+The glass stays dark in the light appearance. Menus and dialogs are solid because Herdr cannot blur what is behind them. A terminal program that paints its own background shows as a solid block.
 
 The cards and their lit edge are inspired by [Herdr Glass](https://github.com/noah4520/herdr-glass) and [Echo](https://github.com/cdownsimon/herdr-echo), the motion by [Merdr](https://github.com/melik-droid/Merdr) and [Huntaway](https://github.com/Hon-Lu/herdr-threads).
 

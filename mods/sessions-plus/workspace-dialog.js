@@ -1,4 +1,4 @@
-import { hoverHint } from "./glass.js";
+import { hoverHint, field } from "./glass.js";
 // The workspace owns this prompt. Resolve concrete IDs again on submit, never the newly focused item.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
@@ -99,7 +99,7 @@ export default class WorkspaceDialog {
       .when(Boolean(closing), el => el.child(h_flex().min_w(0).gap(8).items_center().text_color(t.muted)
         .child(hoverHint(t, "target-name", div().min_w(0).truncate().child(target.name), target.name, div().min_w(0)))
         .when(Boolean(target.detail), row => row.child(div().flex_none().child("·  " + target.detail)))))
-      .when(Boolean(target && !closing), el => el.child(Input.new(this.input).h(34).px(10).rounded(8).bg(t.hover))
+      .when(Boolean(target && !closing), el => el.child(field(t, Input.new(this.input).h(34).px(10).flex_none(), false, t.hover))
         .child(div().text_size(TYPE.sm).text_color(t.muted).child("Leave blank to restore the automatic name.")))
       .child(div().flex_1())
       .child(h_flex().justify_end().gap(8).child(button("workspace-cancel", "Cancel", false, () => this.cancel()))

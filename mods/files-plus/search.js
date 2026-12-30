@@ -1,4 +1,4 @@
-import { hoverHint, openOverlay } from "./glass.js";
+import { hoverHint, openOverlay, field } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { fileIcon, closeButton } from "./icons.js";
 // Project search captures its folder when opened. Searching never writes; Replace (replace.js)
@@ -108,7 +108,7 @@ export default class Search {
     const coordinates = match => match?.line ? `:${match.line}${match.column ? ':' + match.column : ''}` : '';
     return v_flex().id('project-search').size_full().min_h(0).min_w(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(TYPE.md).p(12).gap(8)
       .child(h_flex().flex_none().gap(8).items_center().child(div().font_semibold().text_size(TYPE.lg).child(this.roots?.length > 1 ? 'Workspace search' : 'Project search')).child(hoverHint(t, "search-roots", div().flex_1().min_w(0).truncate().text_color(t.dim).child(this.roots?.length > 1 ? `${this.roots.length} folders` : hn.path(this.root) || 'No folder'), this.roots?.map(source => hn.path(source.root)).join(' · ') || hn.path(this.root) || '', div().flex_1().min_w(0))))
-      .child(h_flex().flex_none().gap(5).items_center().child(Input.new(this.query).h(32).flex_1().min_w(80).px(8).rounded(5).bg(t.surface).border_1().border_color(t.input))
+      .child(h_flex().flex_none().gap(5).items_center().child(field(t, Input.new(this.query).h(32).flex_1().min_w(80).px(10), false, t.surface))
         .child(this.chip('content', 'Content', this.mode === 'content', (_e, cx) => { this.mode = 'content'; this.schedule(cx); }, t))
         .child(this.chip('files', 'Files', this.mode === 'files', (_e, cx) => { this.mode = 'files'; this.schedule(cx); }, t, 'File name or initials · path:line:column · Enter previews the first result'))
         .child(hoverHint(t, 'search-refresh', div().id('search-refresh').w(24).h(24).p(0).flex_none().flex().items_center().justify_center().rounded(4)
@@ -124,7 +124,7 @@ export default class Search {
         .when(this.mode === 'content', el => el.child(this.chip('replace-toggle', 'Replace', replacing, (_e, cx) => this.toggleReplace(cx), t, replaceBlocked || 'Replace matches after a preview · regex replacements accept $1, $<name>, $& and $$')
           .when(Boolean(replaceBlocked), el => el.opacity(0.5).cursor_default())))
         .child(div().flex_1().text_right().text_color(t.dim).child(this.loading ? 'Searching…' : `${this.matches.length} matches · ${groups.length} files`)))
-      .child(h_flex().flex_none().gap(6).child(Input.new(this.include).h(28).flex_1().min_w(0).px(8).rounded(5).bg(t.surface)).child(Input.new(this.exclude).h(28).flex_1().min_w(0).px(8).rounded(5).bg(t.surface)))
+      .child(h_flex().flex_none().gap(6).child(field(t, Input.new(this.include).h(28).flex_1().min_w(0).px(9), false, t.surface)).child(field(t, Input.new(this.exclude).h(28).flex_1().min_w(0).px(9), false, t.surface)))
       .when(replacing, el => el.child(this.replace.controls(t)))
       .when(Boolean(this.error || this.warning), el => el.child(div().flex_none().text_color(t.blocked).child(hn.text(this.error || this.warning, (this.roots || []).flatMap(source => [[source.root, hn.path(source.root)], ...(source.name ? [[source.name, rootLabel(source.name)]] : [])])))))
       .child(h_flex().id('search-panes').flex_1().min_h(0).min_w(0).items_stretch().overflow_hidden().gap(10)

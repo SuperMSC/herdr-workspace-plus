@@ -1,4 +1,4 @@
-import { hoverHint, openOverlay } from "./glass.js";
+import { hoverHint, openOverlay, field } from "./glass.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, NumberInput } from "gpui-base";
 import { checking, closeOverlay, setShared, settings, shared, theme } from "herdr";
@@ -79,7 +79,7 @@ export default class StatsSettings {
       const key = `stats_${id}`, on = active[key], label = PROVIDERS[id];
       return edit(v_flex().flex_1().min_w(114).gap(5).p(10).rounded(9)
         .bg(on ? t.selected : t.glass_side ? t.hover : t.raised), key, label)
-        .child(h_flex().items_center().justify_between().mb(3).child(providerIcon(id, 23))
+        .child(h_flex().items_center().justify_between().mb(3).child(providerIcon(id, 24, 23))
           .child(div().size(16).rounded(8).border_1().border_color(on ? t.accent : t.muted).flex().items_center().justify_center()
             .when(on, el => el.bg(t.accent).text_color(t.accent_foreground).child(svg("mods/workspace-chrome/check.svg").size(12)))))
         .child(div().font_medium().truncate().child(label))
@@ -106,8 +106,8 @@ export default class StatsSettings {
           .child(h_flex().id("stats-interval").flex_none().items_center().gap(8).px(10).py(10)
             .child(v_flex().flex_1().min_w(0).gap(3).child(div().font_medium().child("Refresh interval"))
               .child(div().text_size(TYPE.sm).text_color(t.muted).child("Quota and account usage · 1–1,440 minutes")))
-            .child(NumberInput.new(this.interval).w(126).h(32).rounded(7).bg(t.surface)
-              .border_1().border_color(t.border).accessibility_label("Refresh interval in minutes").disabled(!ready)
+            .child(field(t, NumberInput.new(this.interval).w(126).h(32), false, t.surface)
+              .accessibility_label("Refresh interval in minutes").disabled(!ready)
               .decrement_button(stepButton("−", "Decrease interval")).increment_button(stepButton("+", "Increase interval"))
               .on_step((action, cx) => this.commitInterval(cx, action === "increment" ? 1 : -1)))
             .child(div().text_color(t.muted).text_size(TYPE.sm).child("min"))))

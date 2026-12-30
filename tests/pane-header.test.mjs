@@ -99,8 +99,7 @@ test("terminal headers center 14 pt program icons in a 20 pt tile and keep the w
     const tree = view.render(), tile = tree.childNodes[0], icon = tile.childNodes[0];
     assert.equal(tile.attrs.size, 20);
     assert.equal(icon.tag, tint ? "svg" : "image");
-    if (tint) assert.equal(icon.attrs.size, 14);
-    else assert.deepEqual([icon.attrs.w, icon.attrs.h], [14, 14]);
+    assert.equal(icon.attrs.size, 14);
     assert.equal(nodes(tree).find(node => node.attrs.spin).attrs.size, 12);
   }
 });
@@ -137,6 +136,20 @@ test("a glass theme leaves the pane's fill to its card and lights the card's top
   assert.deepEqual(draw(theme), { fill: "#1c2029", strips: [] });
   assert.deepEqual(draw({ ...theme, glass_side: "#2a313d80", glass_rim: "#ffffff47" }),
     { fill: "#00000000", strips: [[90, "#ffffff00", "#ffffff47"], [90, "#ffffff47", "#ffffff00"]] });
+  // Where the lists have no cards, the panes have only the thin edge their layout gives them.
+  assert.deepEqual(draw({ ...theme, glass_side: "#00000000", glass_rim: "#ffffff99" }), { fill: "#00000000", strips: [] });
+});
+
+test("on glass a pane shows its program's lit tile, and a tile of your own keeps its colors", () => {
+  const theme = { background: "#1a1f2900", foreground: "#eeeeee", muted: "#c3cad6", dim: "#a6aebd", glass_side: "#00000000", glass_rim: "#ffffff99" };
+  const draw = tile => {
+    const { view } = harness({ pane: "term-pane", extra: { theme: () => theme } });
+    Object.assign(view.me().program, { icon: "icons/shell.svg", tint: true, color: "#101010", tile });
+    const box = view.render().childNodes[0];
+    return [box.attrs.size, box.attrs.bg, nodes(box).find(node => node.tag === "svg").attrs.text_color];
+  };
+  assert.deepEqual(draw("#ffffff"), [16, "#ffffff", "#101010"]);
+  assert.deepEqual(draw("#16241a"), [16, "#181c23", "#7ee2a8"], "the shell's own tile is graphite here");
 });
 
 test("program ink picks dark text on light programs and leaves bad colors alone", () => {

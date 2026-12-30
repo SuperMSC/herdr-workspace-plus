@@ -1,4 +1,4 @@
-import { hoverHint, openOverlay, menuRow } from "./glass.js";
+import { hoverHint, openOverlay, menuRow, field } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
@@ -111,11 +111,11 @@ export default class Launcher {
         if (["up", "down"].includes(e.key)) { cx.stop_propagation(); this.index = Math.max(0, Math.min(rows.length - 1, this.index + (e.key === "down" ? 1 : -1))); this.scroll.scroll_to_item(this.index); cx.notify(); }
       })
       .child(div().font_semibold().text_size(TYPE.lg).child(this.stage === "main" ? "Quick launcher" : this.stage === "spaces" ? "Choose a space" : `Start an agent · ${hn.name(this.spaceName)}`))
-      .child(Input.new(this.input).w_full().when(Boolean(t.glass_side), el => el.h(36).rounded(8).px(10).bg(t.hover)))
+      .child(field(t, Input.new(this.input).w_full().h(36).px(10).flex_none()))
       .when(Boolean(this.error), el => el.child(div().text_color(t.blocked).child(this.error)))
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("launcher-results").flex_1().min_h(0).gap(3).track_scroll(this.scroll)
         .children(rows.map((real, i, _rows, row = shownLauncherRow(real, spaceList)) => menuRow(t,
-          v_flex().id(`launcher-row-${row.id}`).min_h(54).flex_none().p(8).gap(3), i === this.index)
+          v_flex().id(`launcher-row-${row.id}`).min_h(54).flex_none().p(8).gap(3), i === this.index, false, false, () => { this.index = i; })
           .when(Boolean(row.group && row.group !== rows[i - 1]?.group), el => el.child(div().text_size(TYPE.xs).text_color(t.dim).child(row.group)))
           .on_click((_e, cx) => this.activate(real, cx)).child(h_flex().gap(8).child(div().flex_1().truncate().child(row.title))
             .child(div().text_size(TYPE.xs).text_color(t.dim).when(Boolean(t.glass_side), el => el.text_color(i === this.index ? t.accent : t.muted)).child(row.kind === "interrupted" ? this.resuming ? "Resuming…" : "Resume" : row.kind)))

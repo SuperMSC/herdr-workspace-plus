@@ -118,7 +118,7 @@ test("the sidebar's lists line up with the panel, and your own padding stays", (
   const lists = (options, look = layout => layout) => find(look(cloneLayout(sheetMain(), { sessions: true, ...options })), "sidebar-lists").padding;
   const both = { projects: true, agents: true };
   for (const [options, padding] of [[{}, undefined], [{ projects: true }, undefined], [both, [1, 0]], [{ unifiedSidebar: true }, undefined]])
-    for (const look of [undefined, glassLayout]) assert.deepEqual(lists(options, look), padding);
+    for (const look of [undefined, glassLayout]) assert.deepEqual(lists(options, look), look && padding ? 0 : padding); // The glass panel has no edge to line up with.
   const layout = cloneLayout(sheetMain(), { sessions: true, ...both });
   for (const [padding, aligned] of [[[6, 0], [6, 0]], [0, [1, 0]], [undefined, [1, 0]]]) {
     if (padding === undefined) delete find(layout, "sidebar-lists").padding; else find(layout, "sidebar-lists").padding = padding;
@@ -237,24 +237,30 @@ test("--rebuild-layout gives an old layout the glass look, keeps its choices and
   assert.equal(again.layoutUpdated, false); assert.equal(again.backup, null); assert.deepEqual(again.notes, []);
   assert.equal(readdirSync(join(f.home, "layouts", ".agent-workspace-backups")).length, 1);
 
-  // Your own picture and theme stay; any other edit of a glass layout goes back to the pack's.
+  // Your own picture and theme stay; any other edit of a glass layout goes back to the pack's. Over a picture of your
+  // own the lists get cards, as in a layout that is glass from the start.
   const picture = { image: "pictures/mine.jpg", fit: "contain" };
   f.save({ ...rebuilt, background: picture, theme: "graphite", terminal_opacity: 1 });
   f.rebuild();
-  assert.deepEqual(f.read(), { ...rebuilt, background: picture, theme: "graphite" });
+  const own = f.read(), cards = glassLayout({ ...cloneLayout(sheetMain(), { sessions: true, unifiedSidebar: true }), background: picture });
+  assert.deepEqual(own.background, picture); assert.equal(own.theme, "graphite"); assert.equal(own.terminal_opacity, 0);
+  assert.deepEqual([own.colors, own.options, own.window_blur], [cards.colors, cards.options, undefined]);
+  assert.notDeepEqual(own.colors, rebuilt.colors);
   f.save({ ...rebuilt, link_handlers: ["my-viewer", "files-plus"] }); f.rebuild();
   assert.deepEqual(f.read().link_handlers, ["my-viewer", "files-plus"], "Herdr adds link mods only the first time");
   f.save({ ...rebuilt, background: "#101014" });
   f.rebuild();
-  assert.deepEqual(f.read(), { ...rebuilt, background: "#101014" });
+  assert.deepEqual(f.read(), { ...own, background: "#101014", theme: "ink" });
   // The gray look's bundled picture is the pack's, not yours.
   f.save({ ...rebuilt, background: { image: "mods/files-plus/glass/graphite.jpg", fit: "contain" } });
   f.rebuild();
-  assert.deepEqual(f.read(), { ...rebuilt, background: { ...rebuilt.background, fit: "contain" } });
+  const fitted = structuredClone(rebuilt);
+  for (const { background } of [fitted, ...Object.values(fitted.options.frosted.set).map(patch => patch.root)]) background.fit = "contain";
+  assert.deepEqual(f.read(), fitted);
   // So does the picture of an older layout, and the dark one of its two themes. A plain color would hide the look.
   f.save({ ...oldLayout(), background: picture, theme: { light: "paper", dark: "moss" } });
   f.rebuild();
-  assert.deepEqual(f.read(), { ...rebuilt, background: picture, theme: "moss" });
+  assert.deepEqual(f.read(), { ...own, theme: "moss" });
   f.save({ ...oldLayout(), background: "chrome" });
   f.rebuild();
   assert.deepEqual(f.read(), rebuilt);

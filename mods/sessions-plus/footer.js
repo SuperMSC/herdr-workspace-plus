@@ -348,19 +348,21 @@ export default class Footer {
     const trigger = h_flex().items_center()
       .child(arrow("Back", "‹", history.entries[history.index - 1]))
       .child(arrow("Forward", "›", history.entries[history.index + 1]));
-    const count = this.recentOpen ? new Set(history.entries.map(entry => entry.pane)).size : 0;
-    const menu = popoverSurface(t, v_flex().w(320).max_h(360).min_h(0).p(5))
-      .text_size(TYPE.md).text_color(t.foreground).overflow_y_scrollbar().when(12 + count * 31 > 360, el => el.pr(16));
+    const menu = popoverSurface(t, v_flex().w(320).p(5)).text_size(TYPE.md).text_color(t.foreground);
     if (this.recentOpen) {
-      const seen = new Set();
+      const seen = new Set(), rows = [];
       for (let i = history.entries.length - 1; i >= 0; i--) {
         const entry = history.entries[i];
         if (seen.has(entry.pane) || entry.pane === history.entries[history.index]?.pane) continue;
         seen.add(entry.pane);
-        menu.child(hoverHint(t, "visit-entry-" + i, menuRow(t, div().id("visit-entry-" + i).h(31).flex_none().px(8).flex().items_center().truncate(), false)
+        rows.push(hoverHint(t, "visit-entry-" + i, menuRow(t, div().id("visit-entry-" + i).h(31).flex_none().px(8).flex().items_center().truncate(), false)
           .on_click((_e, cx) => { this.navigate(entry); cx.notify(); }).child(title(entry)), title(entry), div().w_full().min_w(0)));
       }
-      if (!seen.size) menu.child(div().p(8).text_color(t.dim).child("No other recent panes"));
+      // The rows scroll inside the menu: its outline would scroll along with them.
+      // Half a row shows at the end of a longer list.
+      const height = rows.length * 31, most = 11.5 * 31;
+      menu.child(rows.length ? v_flex().id("visit-entries").h(Math.min(most, height)).min_h(0).overflow_y_scrollbar().when(height > most, el => el.pr(11)).children(rows)
+        : div().p(8).text_color(t.dim).child("No other recent panes"));
     }
     return Popover.new("workspace-recent").open(Boolean(this.recentOpen)).anchor("bottom_left")
       .on_open_change((open, cx) => { if (!open) this.recentOpen = false; cx.notify(); })

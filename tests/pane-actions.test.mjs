@@ -209,7 +209,8 @@ test("the pane menu hands its choice to the pane's header or opens Open with", (
   const items = paneMenuItems({ terminal: true, platform: "macos", machine: "vps", cwd: "/srv/app", panes: 2 });
   const menu = new PaneMenu();
   menu.init({ overlay: "o1", pane: "vps/p1", terminal: "vps/t1", cwd: "/srv/app", machine: "vps", space: "vps/s1", items }, { focus_handle: () => ({ focus() {} }) });
-  assert.equal(items[menu.at].id, "open-with"); // Disabled rows are skipped.
+  assert.equal(menu.at, -1);
+  menu.step(1); assert.equal(items[menu.at].id, "open-with"); // Disabled rows are skipped.
   menu.choose(items.findIndex(item => item.id === "attach"));
   assert.deepEqual(closed, []);
   menu.choose(menu.at);

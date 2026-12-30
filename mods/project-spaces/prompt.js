@@ -1,5 +1,6 @@
 // The name dialog for Project Spaces: rename a project, or make a new one for a space.
 
+import { field } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
@@ -62,7 +63,7 @@ export default class Prompt {
         .when(Boolean(t.glass_side), el => el.child(svg("mods/workspace-chrome/folder.svg").size(15).text_color(t.accent)))
         .child(div().flex_1().min_w(0).truncate().font_semibold().text_size(TYPE.lg).child(this.p.title ?? "Project"))
         .child(div().text_size(TYPE.xs).text_color(t.muted).child("Esc")))
-      .child(div().h(34).px(9).flex_none().rounded(7).bg(t.glass_side ? t.hover : t.background).child(Input.new(this.input).h_full().w_full()))
+      .child(field(t, div().h(34).px(10).flex_none(), false, t.background).child(Input.new(this.input).h_full().w_full()))
       .child(div().text_size(TYPE.sm).text_color(this.error ? t.ansi1 : t.dim).child(this.error || hint))
       .child(div().flex_1())
       .child(h_flex().gap(8).justify_end()

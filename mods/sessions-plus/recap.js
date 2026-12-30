@@ -1,7 +1,7 @@
-import { hoverHint } from "./glass.js";
+import { hoverHint, programIcon, field } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
-import { div, image, svg } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { markedAgents, UNREAD_KEY } from "./workspace-model.js";
 import { agents, terminals, spaces, shared, setShared, hc, theme, run, closeOverlay, checking, appHome, readTextFile, writeTextFile } from "herdr";
@@ -367,9 +367,7 @@ export default class Recap {
 
   renderCard(t, item, isSelected, hidden, cx) {
     const statusColor = t[item.status] || t.dim;
-    const icon = item.program?.icon
-      ? (item.program.tint ? svg(item.program.icon).size(16) : image(item.program.icon).size(16))
-      : null;
+    const icon = item.program?.icon ? programIcon(t, item.program, 18, 16) : null;
     const key = recapKey(item);
     const snippetEntry = this.snippets.get(key);
     const lines = visibleSnippet(snippetEntry?.lines, hidden);
@@ -418,7 +416,7 @@ export default class Recap {
       })
       .child(h_flex().gap(8).items_center().min_w(0)
         .when(item.error, el => el.child(div().text_size(TYPE.xs).text_color(t.ansi1 || t.blocked).child("Error")))
-        .when(Boolean(icon), el => el.child(icon.flex_none()))
+        .when(Boolean(icon), el => el.child(icon))
         .child(hoverHint(t, `recap-name-${item.address}`, div().id(`recap-name-${item.address}`).flex_1().min_w(0).truncate().font_medium().child(shownName), shownName, div().flex_1().min_w(0)))
         .child(hoverHint(t, `recap-location-${item.address}`, div().id(`recap-location-${item.address}`).max_w(220).truncate().text_size(TYPE.sm).text_color(t.muted).child(shownLocation), shownLocation))
         .when(Boolean(item.durationLabel), el => el.child(
@@ -431,8 +429,7 @@ export default class Recap {
       .when(Boolean(item.canReply && input && !hidden), el => el.child(
         h_flex().id(`recap-reply-${item.address}`).gap(6).items_center().min_w(0)
           .on_click((_e, innerCx) => { innerCx?.stop_propagation?.(); this.selectedAddress = item.address; })
-          .child(div().id(`recap-input-box-${item.address}`).flex_1().min_w(0).h(28).px(7).rounded(5)
-            .border_1().border_color(t.input || t.border).bg(t.background)
+          .child(field(t, div().id(`recap-input-box-${item.address}`).flex_1().min_w(0).h(28).px(9), false, t.background)
             .child(Input.new(input).w_full().h_full()))
           .child(div().id(`recap-send-${item.address}`).h(28).px(9).flex_none().flex().items_center().justify_center().rounded(5)
             .bg(t.surface)

@@ -2,7 +2,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme, run, updates, layout, spaces, settings, openOverlay } from "herdr";
 import StatsSettings from "./stats-settings.js";
-import { hoverHint } from "./glass.js";
+import { hoverHint, withinPanel, onSide } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { hn } from "./names.js";
 
@@ -16,20 +16,23 @@ function find(node, id) {
 export default class SidebarFooter {
   init(p) { this.p = p; }
   render() {
-    const t = theme(), collapsed = (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+    const t = onSide(theme(), "left"), width = find(layout(), "sidebar")?.size?.px, collapsed = (width ?? Infinity) < 160;
     const machine = spaces().find(space => space.active)?.machine;
     const label = machine ? hn.machine(machine) : "This computer";
     const openMachines = () => {
-      if (!t.glass_side || !t.glass_rim) return openOverlay({ mod: "sheet-side", kind: "popup", width: 220, height: 320, props: { menu: "machines" } });
-      const menuHeight = Math.min(680, globalThis.window.viewport_size().height / (settings().zoom || 1) * .85);
-      openOverlay({ mod: "sessions-plus", kind: "popup", frame: "none", width: 220, height: menuHeight, props: { role: "machine-menu", menuHeight } });
+      // The button is the first in the footer, 8 from the sidebar's edge.
+      const zoom = settings().zoom || 1, box = this.press?.bounds;
+      const press = box && { position: this.press.position, bounds: { x: box.x - 8 * zoom, y: box.y, width: width * zoom, height: box.height } };
+      if (!t.glass_side || !t.glass_rim) return openOverlay(withinPanel(press, { mod: "sheet-side", kind: "popup", width: 220, height: 320, props: { menu: "machines" } }, 8));
+      const menuHeight = Math.min(680, globalThis.window.viewport_size().height / zoom * .85);
+      openOverlay(withinPanel(press, { mod: "sessions-plus", kind: "popup", frame: "none", width: 220, height: menuHeight, props: { role: "machine-menu", menuHeight } }, 8));
     };
     const { app, mode } = updates();
     const pending = app.ready || (app.available && !(mode === "auto" && app.downloading));
     const icon = (name, size) => svg(`mods/workspace-chrome/${name}.svg`).size(size).flex_none();
     const button = (name, title, action, body) => hoverHint(t, "sheet-" + name, body(h_flex().id("sheet-" + name).h(26).items_center().justify_center()
       .rounded(7).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
-      .accessibility_label(title).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action)), title, null, name === "machines" ? "top_center" : "top_right");
+      .accessibility_label(title).on_mouse_down("left", (press, cx) => { cx.stop_propagation(); this.press = press; }).on_click(action)), title);
     return h_flex().size_full().pt(this.p.topInset ?? 0).items_center().bg(t.chrome).when(collapsed, el => el.justify_center())
       .when(!collapsed, el => el.px(8).justify_between())
       .child(button("machines", label, openMachines, el => el

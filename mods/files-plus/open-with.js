@@ -83,8 +83,7 @@ export default class OpenWith {
         .child(div().text_size(TYPE.lg).font_semibold().child("Open with"))
         .child(hoverHint(t, "open-folder", div().truncate().text_size(TYPE.sm).text_color(t.dim).child(`${this.p.on ? hn.machine(this.p.on) + ":" : ""}${hn.on() ? hn.path(this.p.folder ?? "") : shortPath(this.p.folder) ?? ""}`), hn.path(this.p.folder ?? ""), div().min_w(0))))
       .child(v_flex().id("open-with-list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).pr(16).gap(2).children(rows.map((row, i) => menuRow(t,
-        h_flex().id(`open-with-${row.id}`).flex_none().h(40).px(8).gap(8).items_center(), i === this.at)
-        .on_mouse_move((_event, cx) => { if (this.at !== i) { this.at = i; cx.notify(); } })
+        h_flex().id(`open-with-${row.id}`).flex_none().h(40).px(8).gap(8).items_center(), i === this.at, false, false, () => { this.at = i; })
         .on_click((_event, cx) => this.choose(i, cx))
         .child(v_flex().flex_1().min_w(0)
           .child(div().truncate().child(row.name))

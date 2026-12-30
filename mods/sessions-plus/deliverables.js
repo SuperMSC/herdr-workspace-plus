@@ -1,4 +1,4 @@
-import { hoverHint, openOverlay } from "./glass.js";
+import { hoverHint, openOverlay, field } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
@@ -115,10 +115,10 @@ export default class Deliverables {
     let body;
     if (this.form) body = v_flex().flex_1().min_h(0).gap(9)
       .child(h_flex().gap(7).child(button("delivery-kind-file", "File", cx => { this.form.kind = "file"; this.keepForm(cx); }, this.busy, this.form.kind === "file")).child(button("delivery-kind-url", "URL", cx => { this.form.kind = "url"; this.keepForm(cx); }, this.busy, this.form.kind === "url")))
-      .child(Input.new(this.inputs.title).h(32).px(7).border_1().border_color(t.input).rounded(5))
+      .child(field(t, Input.new(this.inputs.title).h(32).px(9)))
       .child(div().text_size(TYPE.xs).text_color(t.dim).child(this.form.kind === "file" ? "File path on the captured machine" : "HTTP or HTTPS URL"))
-      .child(Input.new(this.inputs.location).h(32).px(7).border_1().border_color(t.input).rounded(5))
-      .child(div().h(110).border_1().border_color(t.input).rounded(5).child(Textarea.new(this.inputs.note).size_full()))
+      .child(field(t, Input.new(this.inputs.location).h(32).px(9)))
+      .child(field(t, div().h(110)).child(Textarea.new(this.inputs.note).size_full()))
       .child(div().text_size(TYPE.xs).text_color(t.muted).child("This records a delivery for review. Files are opened only when you click Open; URLs open in your browser."))
       .when(this.conflict, el => el.child(div().text_color(t.blocked).child("The saved item changed. Your form is kept. Save a separate item to preserve both versions, or return and refresh the list.")))
       .child(div().flex_1()).child(h_flex().justify_end().gap(7).child(button("delivery-form-back", "Back · keep form", cx => this.back(cx), this.busy))
@@ -129,7 +129,7 @@ export default class Deliverables {
       body = v_flex().flex_1().min_h(0).gap(8)
         .child(h_flex().gap(5).items_center().children([["unread", `Unread ${data.counts.unread}`], ["all", `Active ${data.counts.all}`], ["archived", `Archived ${data.counts.archived}`]].map(([filter, label]) => button(`delivery-filter-${filter}`, label, cx => { this.filter = filter; this.page = 0; this.load(cx); }, this.busy, this.filter === filter)))
           .child(div().flex_1()).child(button("delivery-add", "Add file / URL", cx => this.openForm(null, cx), this.busy || !this.scope)))
-        .child(h_flex().gap(6).items_center().child(Input.new(this.query).h(30).px(7).flex_1().min_w(0).border_1().border_color(t.input).rounded(5))
+        .child(h_flex().gap(6).items_center().child(field(t, Input.new(this.query).h(30).px(9).flex_1().min_w(0)))
           .child(refreshButton(t, "delivery-refresh", "Refresh deliverables", cx => this.load(cx), { loading: this.loading, disabled: this.busy })))
         .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("delivery-items").flex_1().min_h(0).gap(7).children(data.items.map(item => v_flex().id(`delivery-${item.id}`).gap(5).p(9).rounded(6).bg(t.raised)
           .child(h_flex().gap(6).items_center().child(div().flex_1().min_w(0).truncate().font_semibold().child(`${item.read ? "✓" : "●"} ${item.title}`))

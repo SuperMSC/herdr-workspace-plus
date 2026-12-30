@@ -1,4 +1,4 @@
-import { hoverHint, hasCompanion, workspaceDialog, menuSurface, menuRow, openOverlay } from "./glass.js";
+import { hoverHint, hasCompanion, workspaceDialog, menuSurface, menuRow, stepRow, tick, openOverlay, withinPanel, onSide } from "./glass.js";
 // Popup menus for Project Spaces: a space's menu, a project group's menu, and the view menu.
 // Each is the same mod opened as an overlay with props.role; changes go through shared state.
 
@@ -45,15 +45,15 @@ function iconItem(key, name) {
   return { label: "Project icon…", icon: "folder", act: () => openOverlay({ mod: MOD, kind: "dialog", width: PICKER_WIDTH, height: PICKER_HEIGHT, props: { role: "icon-picker", key, name } }) };
 }
 
-/** Open a menu role at the pointer, sized to its rows. */
-export function openMenu(role, props, tooltipScope = null) {
+/** Open a menu role at the pointer, sized to its rows. `press` keeps it on the sidebar: see `withinPanel`. */
+export function openMenu(role, props, tooltipScope = null, press = null, inset = 0) {
   const tooltipToken = tooltipScope ? beginMenuTooltip(tooltipScope) : null;
   try {
     const viewport = globalThis.window?.viewport_size?.()?.height;
     const limit = viewport ? viewport / (settings().zoom || 1) * 0.85 : Infinity;
     const height = Math.min(limit, role === "view-menu" && props.unified ? 720 : 680, 10 + itemsHeight(menuItems(role, props)));
-    const overlay = openOverlay({ mod: MOD, kind: "popup", width: 236, height,
-      props: { role, ...props, menuHeight: height, ...(tooltipToken ? { tooltipScope, tooltipToken } : {}) } });
+    const overlay = openOverlay(withinPanel(press, { mod: MOD, kind: "popup", width: 236, height,
+      props: { role, ...props, menuHeight: height, ...(tooltipToken ? { tooltipScope, tooltipToken } : {}) } }, inset));
     if (typeof overlay !== "string" || !overlay) throw new Error("The workspace menu could not be opened.");
     return overlay;
   } catch (error) {
@@ -173,7 +173,7 @@ export class Menu {
     try {
       this.scroll = ScrollHandle.new(); this.handle = cx.focus_handle();
       this.handle.focus();
-      this.at = this.items().findIndex(it => it.act && !it.disabled);
+      this.at = -1;
     } catch (error) {
       this.releaseTooltip();
       throw error;
@@ -208,8 +208,7 @@ export class Menu {
   step(list, by) {
     const usable = list.map((it, i) => (it.act && !it.disabled ? i : -1)).filter(i => i !== -1);
     if (!usable.length) return;
-    const now = usable.indexOf(this.at);
-    this.at = usable[(now + by + usable.length) % usable.length];
+    this.at = usable[stepRow(usable.indexOf(this.at), by, usable.length)];
     if (itemsHeight(list) + 10 > this.p.menuHeight) this.scroll.scroll_to_item(this.at);
   }
 
@@ -229,7 +228,7 @@ export class Menu {
   }
 
   content() {
-    const t = theme();
+    const t = onSide(theme(), "left");
     const list = this.items();
     const body = menuSurface(t, v_flex().id("project-spaces-menu").track_focus(this.handle).w_full().min_h(0).p(5)).text_size(TYPE.md)
       .on_key_down((e, cx) => {
@@ -246,12 +245,11 @@ export class Menu {
       if (it.section) return div().h(24).flex_none().pl(31).pt(6).text_size(TYPE.sm).text_color(t.glass_side ? t.muted : t.dim).font_medium().child(it.section);
       if (it.swatches) return this.swatches(it.key, t);
       const tint = it.disabled ? t.dim : it.danger ? t.ansi1 : t.foreground;
-      return menuRow(t, h_flex().id(`pm-${i}`).h(31).flex_none().px(8).gap(9).items_center(), i === this.at, it.disabled, it.danger)
+      return menuRow(t, h_flex().id(`pm-${i}`).h(31).flex_none().px(8).gap(9).items_center(), i === this.at, it.disabled, it.danger, it.act ? () => { this.at = i; } : null)
         .text_color(tint)
-        .on_mouse_move((_e, cx) => { if (it.act && !it.disabled && this.at !== i) { this.at = i; cx.notify(); } })
         .on_click((_e, cx) => this.choose(i, cx, it))
         .child(it.checked !== undefined
-          ? div().size(14).flex_none().child(it.checked ? svg(icon("check")).size(14).text_color(t.accent) : div())
+          ? h_flex().size(14).flex_none().items_center().justify_center().child(tick(t, it.checked))
           : svg(icon(it.icon ?? "terminal")).size(14).flex_none().text_color(it.danger ? t.ansi1 : t.glass_side && i === this.at ? t.accent : t.muted))
         .child(div().flex_1().min_w(0).truncate().child(it.label))
         .when(Boolean(it.hint), el => el.child(div().flex_none().max_w(110).truncate().text_size(TYPE.sm).text_color(t.dim).child(it.hint)));

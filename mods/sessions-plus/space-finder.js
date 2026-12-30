@@ -1,7 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { theme, run, closeOverlay, panes, spaces, shared } from "herdr";
-import { hoverHint, menuRow } from "./glass.js";
+import { hoverHint, menuRow, field } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { hn } from "./names.js";
 import { TAB_PINS, pinnedTabs } from "./tab-actions-model.js";
@@ -65,7 +65,7 @@ export default class SpaceFinder {
       .child(h_flex().items_center().gap(9).child(svg("mods/workspace-chrome/search.svg").size(15).text_color(t.accent))
         .child(div().flex_1().text_size(TYPE.lg).font_semibold().child("Space finder"))
         .child(div().text_size(TYPE.sm).text_color(t.muted).child(rows.length + " of " + counts.all + " tabs")))
-      .child(Input.new(this.input).h(36).px(10).rounded(8).bg(t.hover).w_full())
+      .child(field(t, Input.new(this.input).h(36).px(10).w_full().flex_none(), false, t.hover))
       .child(h_flex().flex_wrap().gap(4).flex_none().children(TAB_FILTERS.map(([id, label, key]) =>
         hoverHint(t, "finder-" + key, menuRow(t, h_flex().id("find-" + id).h(28).px(9).gap(6).items_center(), this.filter === id)
           .on_click((_e, cx) => this.choose(id, cx))
@@ -74,7 +74,7 @@ export default class SpaceFinder {
       .child(v_flex().id("found-tabs").flex_1().min_h(0).overflow_y_scroll().track_scroll(this.scroll)
         .children(rows.map((row, i) => {
           const title = hn.label(row.title), name = hn.name(row.name), machine = row.machine && hn.machine(row.machine);
-          return menuRow(t, h_flex().id("found-" + row.id).h(44).flex_none().items_center().px(9).gap(10), i === index)
+          return menuRow(t, h_flex().id("found-" + row.id).h(44).flex_none().items_center().px(9).gap(10), i === index, false, false, () => { this.selected = row; })
             .on_click((_e, cx) => this.go(row, cx))
             .child(hoverHint(t, "finder-name-" + row.id, div().w("26%").min_w(0).truncate().text_color(t.muted)
               .child(row.first ? [machine, name].filter(Boolean).join(" / ") : ""), name, div().w("26%").min_w(0)))

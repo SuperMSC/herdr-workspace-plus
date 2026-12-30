@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { cloneLayout } from "./install.mjs";
 import { hasTabs, withGlass } from "./configure-toolbar.mjs";
 import { useProjectSpaces, useAgentsPlus, useUnifiedSidebar, hasUnifiedSidebar, alignLists } from "./workspace-layout.mjs";
-import { darkenGlass, isGlass } from "./workspace-look.mjs";
+import { isGlass } from "./workspace-look.mjs";
 import { DISPLAY_NAME, installedLayoutName } from "./layout-name.mjs";
 
 const packageRoot = dirname(fileURLToPath(import.meta.url));
@@ -128,12 +128,10 @@ export function update({
     if (current.terminal_menu !== undefined) cloned.terminal_menu = current.terminal_menu;
     if (current.toast !== undefined) cloned.toast = current.toast;
     const themed = current.theme !== undefined && !Object.hasOwn(cloned, "theme") ? { ...cloned, theme: current.theme } : cloned;
-    const next = sessions ? withGlass(home, themed, notes) : null;
-    if (next) {
-      if (current.background && (isGlass(current) || current.background.image)) next.background = structuredClone(current.background);
-      darkenGlass(next); // The picture may still be the gray look's own.
-      return next;
-    }
+    // The look goes by the picture, so it has to be known from the start.
+    const kept = current.background && (isGlass(current) || current.background.image) ? structuredClone(current.background) : undefined;
+    const next = sessions ? withGlass(home, themed, notes, kept) : null;
+    if (next) return next;
     // A glass layout that still has its tab bar works; keep it rather than lose the look.
     if (sessions && isGlass(current) && hasTabs(home)) { notes.push("Your glass layout was kept instead."); return null; }
     // The glass look always sets a dark theme, which Herdr's own look does not need.
@@ -198,8 +196,12 @@ export function update({
       const existing = entry(plan.target);
       if (existing && (!existing.isDirectory() || existing.isSymbolicLink())) throw new Error(`Mod target changed: ${plan.target}`);
       replacing = true;
-      rmSync(plan.target, { recursive: true, force: true });
-      renameSync(join(staging, plan.name), plan.target);
+      // A running Herdr writes its type files into a mod whose files change, which can stop a removal halfway, and it reads
+      // the layout's picture from there. So the old folder is moved out whole, and is gone with the staging folder.
+      const old = join(staging, plan.name + ".old");
+      if (existing) renameSync(plan.target, old);
+      try { renameSync(join(staging, plan.name), plan.target); }
+      catch (error) { if (existing) renameSync(old, plan.target); throw error; }
     }
     // Exclusive creation avoids overwriting a layout created during the update.
     if (layoutUpdated) {
@@ -215,7 +217,7 @@ export function update({
     throw error;
   } finally {
     if (layoutStaging) rmSync(layoutStaging, { recursive: true, force: true });
-    rmSync(staging, { recursive: true, force: true });
+    rmSync(staging, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
 

@@ -291,6 +291,19 @@ test("a replacement failure reports partial progress, cleans staging, and can be
   assert.deepEqual(readdirSync(join(f.home, "mods")).sort(), ["files-plus", "sessions-plus", "unrelated"]);
 });
 
+test("a running Herdr that writes into a mod cannot stop its replacement halfway", t => {
+  const f = fixture(t), originalRemove = fs.rmSync, target = join(realpathSync(f.home), "mods", "files-plus");
+  // Herdr puts its type files into a mod whose files change, so a folder that is emptied in place may not be empty at the end.
+  fs.rmSync = (path, ...args) => {
+    if (path === target) throw Object.assign(new Error("Directory not empty"), { code: "ENOTEMPTY" });
+    return originalRemove(path, ...args);
+  };
+  syncBuiltinESMExports();
+  try { update(f); } finally { fs.rmSync = originalRemove; syncBuiltinESMExports(); }
+  assert.deepEqual(tree(target), tree(f.source));
+  assert.deepEqual(readdirSync(join(f.home, "mods")).sort(), ["files-plus", "sessions-plus", "unrelated"]);
+});
+
 test("CLI supports --home and a named layout from a different working directory", t => {
   const f = fixture(t, { installed: false });
   write(join(f.home, "layouts", "personal.json"), readFileSync(join(f.home, "layouts", "main.json")));

@@ -107,7 +107,7 @@ export default class Quota {
       const timestamp = ["ok", "stale"].includes(data?.state) && data?.updatedAt ? new Date(data.updatedAt) : null;
       const updated = timestamp ? `${String(timestamp.getHours()).padStart(2, "0")}:${String(timestamp.getMinutes()).padStart(2, "0")}` : "";
       return v_flex().id(`quota-card-${provider}`).min_w(0).p(10).gap(9).rounded(8).border_1().border_color(t.border)
-        .child(h_flex().min_w(0).items_center().gap(8).child(providerIcon(provider, 21).flex_none())
+        .child(h_flex().min_w(0).items_center().gap(8).child(providerIcon(provider, 18, 21).flex_none())
           .child(div().flex_1().min_w(0).truncate().font_semibold().child(PROVIDERS[provider]))
           .child(h_flex().id(`quota-updated-${provider}`).flex_none().items_center().gap(4)
             .child(div().whitespace_nowrap().text_size(TYPE.xs).text_color(stale ? t.ansi3 : t.dim).child(loading ? "Updating…" : timestamp ? `${stale ? "Stale · " : "Updated "}${updated}` : ""))
@@ -137,7 +137,7 @@ export default class Quota {
       .when(!managed && this.showAgents, el => el.child(v_flex().px(8).pb(5).gap(4).flex_none()
         .child(div().text_size(TYPE.xs).text_color(t.dim).child("Show account quota for"))
         .child(h_flex().gap(4).children(Object.keys(PROVIDERS).map(provider => button(`quota-show-${provider}`,
-          h_flex().items_center().gap(4).child(div().child(visible.includes(provider) ? "✓" : "○")).child(providerIcon(provider, 14)).child(div().min_w(0).truncate().child(provider === "claude" ? "Claude" : PROVIDERS[provider])),
+          h_flex().items_center().gap(4).child(div().child(visible.includes(provider) ? "✓" : "○")).child(providerIcon(provider, 16, 14)).child(div().min_w(0).truncate().child(provider === "claude" ? "Claude" : PROVIDERS[provider])),
           visible.includes(provider), (_e, cx) => this.toggleProvider(provider, cx)).flex_1().min_w(0))))))
       .child(v_flex().id("quota-cards").when(this.p.statusbar, el => el.flex_initial()).when(!this.p.statusbar, el => el.flex_1()).min_h(0).overflow_y_scrollbar().p(8).gap(9).pr(16).children(available.map(card))
         .when(!available.length, el => el.child(div().p(10).text_color(t.muted).child(!visible.length ? "All agents are hidden. Open Agents to show account quota." : loading ? "Reading account quota…" : "No account quota to show."))))

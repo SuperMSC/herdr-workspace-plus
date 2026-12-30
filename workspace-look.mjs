@@ -1,40 +1,117 @@
-// The glass look: Herdr's sheet as translucent cards over a bundled picture, and a private tab bar that fits them.
+// The glass look: one window of dark blue glass that the lists and the terminals lie on without cards of their own, and a
+// private tab bar that fits. Over a picture of your own both keep translucent cards instead.
 // The tab bar keeps Herdr's sizing, scrolling, drag handling and per-space panel memory.
 import { spawnSync } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 import { alignLists, SHEET_FOOTER_HEIGHT } from "./workspace-layout.mjs";
 
-export const PICTURE = "mods/files-plus/glass/obsidian-blue.jpg";
+const files = "mods/files-plus/glass/", PICTURE = files + "deep-blue.jpg";
+// The same picture painted see-through, so that the blurred window behind shows a little (8% at the sides, 3% under the
+// terminals) or more (16% and 6.5%). Herdr keeps a picture by its path, so one that changes needs a new name.
+const FROST = { soft: files + "deep-blue-soft.webp", clear: files + "deep-blue-clear.webp" };
+/** Every picture the present look may show. */
+export const PICTURES = [PICTURE, ...Object.values(FROST)];
+
 const colors = {
   // Nothing may paint between the picture and the cards.
   chrome: "#00000000", canvas: "#00000000",
-  // Dialogs, menus and inverse text still need solid colors; only the cards are glass.
-  // Each is one step lighter: dialogs, rows on a card, small hints.
-  background: "#0e131b", surface: "#141a24", popover: "#1a212d",
-  raised: "#ffffff1a", hover: "#ffffff12", selected: "#ffffff1f", border: "#ffffff21", input: "#ffffff33",
-  muted: "#bcc3d0", dim: "#959dac",
-  // Read by the mods' glass.js: the sidebar card's fill and the light on a card's edge.
-  glass_side: "#0d111866", glass_rim: "#ffffff99",
+  raised: "#ffffff1a", hover: "#ffffff12", selected: "#ffffff1f",
 };
-// Text sits on nearly black cards; the sidebar and the panel let a little more of the picture through.
-const PANE = "#07090ca8", FOCUS = "#a9cbff66", PANEL = "#0a0e1485";
+const line = color => ({ width: 1, color });
+// Herdr ignores the opaque corners cut over a picture, so the cards round themselves.
+const card = { radius: 14, corners: null, border: line("border"), shadow: "lg" };
+// What each look adds: theme colors, every pane and the right panel. Dialogs, menus and hints are solid: each of
+// background, surface and popover is one step lighter, except on the frosted window. glass_side fills the sidebar's card and
+// glass_rim is the light on an edge; the mods' glass.js reads both, and a glass_side that cannot be seen means the lists
+// have no cards.
+// Over the pack's own picture the solid ones take its hue, because a gray one would look like another material on it, and
+// without cards to outline the lines are as faint as Herdr draws them.
+const FROSTED = {
+  // Herdr paints the window in this color first, so only an alpha of zero lets the glass show what is behind it.
+  // It ignores the alpha where it fades the other panes and writes on a light ground. Menus and dialogs have this color
+  // too, and nothing shows through them. So they are a shade darker than the terminals look on a screen, which is about
+  // #121c2a with light windows behind the glass. Herdr's own Settings window is a sheet of popover with cards of surface on
+  // it, over a dimmed window: a popover as light as the terminals is a gray slab there.
+  colors: {
+    background: "#0c142000", surface: "#101926", popover: "#0a111c", border: "#ffffff18", input: "#ffffff24",
+    muted: "#c3cad6", dim: "#a6aebd", glass_side: "#00000000", glass_rim: "#ffffff99",
+  },
+  // The picture is deep and even where the terminals are, so they need no card. Only a split tab outlines the pane you are in.
+  pane: { corners: null, background: "#00000000", border: line("#00000000"), focus: line("#c4d6ff2b"), focus_lone: false },
+  panel: { corners: null, background: "#00000000" },
+  preview: files + "deep-blue.svg", veil: 0.4,
+};
+// The look before the frosted window. Text sits on nearly black cards; the lists let a little more of the picture through.
+const CARDS = {
+  picture: files + "obsidian-blue.jpg",
+  colors: {
+    background: "#0e131b", surface: "#141a24", popover: "#1a212d", border: "#ffffff21", input: "#ffffff33",
+    muted: "#bcc3d0", dim: "#959dac", glass_side: "#0d111866", glass_rim: "#ffffff99",
+  },
+  pane: { ...card, background: "#07090ca8", focus: line("#a9cbff66") },
+  panel: { ...card, background: "#0a0e1485" },
+  preview: files + "preview.svg", veil: 0.15,
+};
 // The gray look, which came first. Its picture still ships, because update.mjs leaves an installed layout as it is.
 const GRAY = {
-  picture: "mods/files-plus/glass/graphite.jpg", pane: "#1c2029c4", focus: "#ffffff57", panel: "#222834a6",
-  colors: { background: "#1c2029", surface: "#1c2029", popover: "#2a2e37", glass_side: "#2a313d80", glass_rim: "#ffffff47" },
+  ...CARDS, picture: files + "graphite.jpg",
+  colors: { ...CARDS.colors, background: "#1c2029", surface: "#1c2029", popover: "#2a2e37", glass_side: "#2a313d80", glass_rim: "#ffffff47" },
+  pane: { ...card, background: "#1c2029c4", focus: line("#ffffff57") },
+  panel: { ...card, background: "#222834a6" },
 };
-// Herdr ignores the opaque corners cut over a picture, so the cards round themselves.
-const card = { radius: 14, corners: null, border: { width: 1, color: "border" }, shadow: "lg" };
 
 const find = (node, id) => node.id === id ? node : node.children?.map(child => find(child, id)).find(Boolean);
+
+// Cards can stand further apart. Without them there is nothing to choose, so one choice of Pane gaps moves into the layout
+// itself, where null clears a field.
+function joinPanes(layout) {
+  const { set = {}, default: first } = layout.options.pane_gaps, patch = structuredClone(set["4"] ?? Object.values(set)[0] ?? {});
+  // What you changed in another choice only comes along, that of the default one first. The pack's own values are the same in all.
+  const look = FROSTED.pane, clear = FROSTED.panel.background, mine = patch.main?.content?.pane;
+  for (const other of [set[first], ...Object.values(set)]) {
+    const pane = other?.main?.content?.pane;
+    for (const key of Object.keys({ ...CARDS.pane, ...look })) if (mine && pane?.[key] !== undefined &&
+        isDeepStrictEqual(mine[key], look[key]) && !isDeepStrictEqual(pane[key], look[key])) mine[key] = pane[key];
+    if (patch.panel?.background === clear && other?.panel?.background && other.panel.background !== clear) patch.panel = other.panel;
+  }
+  const write = (owner, fields) => {
+    for (const [key, value] of Object.entries(fields)) {
+      if (["content", "pane", "header"].includes(key) && owner[key]) write(owner[key], value);
+      else if (value === null) delete owner[key];
+      else owner[key] = structuredClone(value);
+    }
+  };
+  const lists = find(layout, "sidebar-lists"), panel = find(layout, "panel"), level = lists?.padding !== undefined && isDeepStrictEqual(lists.padding, panel?.padding);
+  for (const [id, fields] of Object.entries(patch)) { const node = find(layout, id); if (node) write(node, fields); }
+  // The panel loses its edge and with it the pixel above its header. Lists that had the same pixel stay level with it.
+  if (level) lists.padding = structuredClone(panel.padding ?? 0);
+  delete layout.options.pane_gaps;
+}
 
 /** Whether a layout has the glass look. The mods' glass.js goes by the same color. */
 export const isGlass = layout => Boolean(layout.colors?.glass_side);
 
-/** A sheet layout in the glass look, or null when it differs from the sheet this pack knows. */
-export function glassLayout(original) {
+/** Let the window show what is behind it, with a choice of how much in Settings > Look. */
+function frost(layout, platform) {
+  // Only macOS and Windows blur every window. Without the blur, text behind the window would show through this one.
+  layout.window_blur ??= true;
+  layout.options.frosted = {
+    kind: "choice", label: "Frosted window", description: "Show a blurred trace of what is behind the window.",
+    default: layout.window_blur && ["darwin", "win32"].includes(platform) ? "soft" : "off",
+    choices: [{ value: "off", label: "Off" }, { value: "soft", label: "Soft" }, { value: "clear", label: "Clear" }],
+    set: Object.fromEntries(Object.entries(FROST).map(([value, image]) => [value, { [layout.id]: { background: { ...layout.background, image } } }])),
+  };
+}
+
+/**
+ * A sheet layout in the glass look, or null when it differs from the sheet this pack knows. `kept` is the background to
+ * use instead of the layout's own. One that is not the pack's gets the look with cards, which stays readable on any picture.
+ */
+export function glassLayout(original, { kept = original.background?.image ? original.background : null, platform = process.platform } = {}) {
   const layout = structuredClone(original), gaps = layout.options?.pane_gaps, known = gaps?.set?.["4"];
+  const own = kept && ![...PICTURES, CARDS.picture, GRAY.picture].includes(kept.image), look = own ? CARDS : FROSTED;
   const header = find(layout, "main")?.content?.pane?.header;
-  if (header?.content?.mod !== "files-plus" || known?.sheet?.gap !== 4 || !known.main?.content?.pane?.corners || !known.panel?.corners) return null;
+  if (!layout.id || header?.content?.mod !== "files-plus" || known?.sheet?.gap !== 4 || !known.main?.content?.pane?.corners || !known.panel?.corners) return null;
   // "Off" joins the panes into one opaque sheet, which has no cards to make glass. Herdr rejects an option with one choice.
   gaps.choices = gaps.choices.filter(choice => gaps.set[choice.value]);
   if (gaps.choices.length < 2) return null;
@@ -47,18 +124,19 @@ export function glassLayout(original) {
         patch[id] = { ...patch[id], size: { px: patch.sheet.gap } };
     }
     const content = (patch.main ??= {}).content ??= {};
-    content.pane = { ...content.pane, ...card, background: PANE, focus: { width: 1, color: FOCUS } };
-    patch.panel = { ...patch.panel, ...card, background: PANEL };
+    content.pane = { ...content.pane, ...structuredClone(look.pane) };
+    patch.panel = { ...patch.panel, ...structuredClone(look.panel) };
   }
-  layout.preview = "mods/files-plus/glass/preview.svg";
-  if (!layout.background?.image) layout.background = { image: PICTURE, fit: "cover" };
-  // The cards are dark in both appearances, so the terminal and syntax colors must be dark ones in both.
+  layout.preview = look.preview;
+  layout.background = own ? structuredClone(kept) : { fit: "cover", ...kept, image: PICTURE };
+  // The glass is dark in both appearances, so the terminal and syntax colors must be dark ones in both.
   const theme = layout.theme?.dark ?? layout.theme;
   layout.theme = typeof theme === "string" && theme !== "paper" ? theme : "graphite";
-  layout.colors = { ...layout.colors, ...colors };
-  // The pane's card shows through its terminal instead of being painted a second time.
+  layout.colors = { ...layout.colors, ...colors, ...look.colors };
+  // What is under a pane shows through its terminal instead of being painted a second time.
   layout.terminal_opacity = 0;
   layout.options.motion = { kind: "switch", label: "Motion", description: "Slide the selected tab, and pulse agents that need you.", default: true };
+  if (!own) { joinPanes(layout); fade(layout); frost(layout, platform); }
 
   if ([32, 36].includes(header.height)) header.height = 28;
   // Keep custom grid padding. The stock sheet used 18pt and the first compact version used 4pt.
@@ -77,21 +155,38 @@ export function glassLayout(original) {
   return alignLists(layout).layout;
 }
 
+// Fade the panes you are not in as much as this look does, unless you chose how much. Herdr keeps the number in 32 bits.
+function fade(layout) {
+  const pane = find(layout, "main")?.content?.pane;
+  if (Math.abs(pane?.veil - CARDS.veil) < 1e-6) pane.veil = FROSTED.veil;
+}
+
 /**
- * Change a glass layout from the gray look to the present one, and say whether it did. Only values the pack wrote
- * change. A picture of your own means the look is yours, so then nothing does.
+ * Bring a glass layout that still has an earlier look of the pack to the present one, and say whether it did. Only values
+ * the pack wrote change. A picture of your own means the look is yours, so then nothing does.
  */
-export function darkenGlass(layout) {
-  if (!isGlass(layout) || layout.background?.image !== GRAY.picture) return false;
-  const swap = (owner, key, from, to) => { if (owner?.[key] === from) owner[key] = to; };
+export function renewGlass(layout, platform = process.platform) {
+  const image = layout.background?.image;
+  const old = [GRAY, CARDS].find(look => look.picture === image);
+  if (!isGlass(layout) || !layout.id || !layout.options || !old) return false;
+  const swap = (owner, from, to) => {
+    for (const key of Object.keys({ ...from, ...to })) if (owner && isDeepStrictEqual(owner[key], from[key])) {
+      if (Object.hasOwn(to, key)) owner[key] = structuredClone(to[key]); else delete owner[key];
+    }
+  };
   layout.background.image = PICTURE;
-  for (const [name, color] of Object.entries(GRAY.colors)) swap(layout.colors, name, color, colors[name]);
-  for (const patch of Object.values(layout.options?.pane_gaps?.set ?? {})) {
-    const pane = patch.main?.content?.pane;
-    swap(pane, "background", GRAY.pane, PANE);
-    swap(pane?.focus, "color", GRAY.focus, FOCUS);
-    swap(patch.panel, "background", GRAY.panel, PANEL);
+  // The panes were framed in the theme's border color. One of your own goes on framing them.
+  const pane = layout.colors.border === old.colors.border ? FROSTED.pane : { ...FROSTED.pane, border: old.pane.border };
+  swap(layout.colors, old.colors, FROSTED.colors);
+  for (const patch of Object.values(layout.options.pane_gaps?.set ?? {})) {
+    swap(patch.main?.content?.pane, old.pane, pane);
+    // A color of your own keeps the panel's whole card, which would be a bare square without its edge.
+    if (patch.panel?.background === old.panel.background) swap(patch.panel, old.panel, FROSTED.panel);
   }
+  if (layout.options.pane_gaps) joinPanes(layout);
+  if (layout.preview === old.preview) layout.preview = FROSTED.preview;
+  fade(layout);
+  frost(layout, platform);
   return true;
 }
 
@@ -101,6 +196,18 @@ export function useSidebarTop(layout) {
   if (top?.content?.mod !== "sheet-side" || JSON.stringify(top.content.props) !== '{"part":"top"}') return false;
   top.content = { mod: "sessions-plus", props: { role: "sidebar-top" } };
   return true;
+}
+
+/**
+ * Line up this pack's own blocks on both sides of the tabs with them. Once their bar has its track, the tabs stand level
+ * with the window buttons instead of close to the panes.
+ */
+export function levelRow(layout, level) {
+  (function visit(node) {
+    const { mod, props } = node.content ?? {};
+    if (mod === "sessions-plus" && ["sidebar-top", "toolbar"].includes(props?.role)) { if (level) props.level = true; else delete props.level; }
+    node.children?.forEach(visit);
+  })(layout);
 }
 
 const marker = "// Agent Workspace: rounded tabs v3.";

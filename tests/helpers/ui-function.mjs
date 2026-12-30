@@ -29,16 +29,30 @@ const namesOff = namesFixture(false);
 const glassSource = readFileSync(new URL("../../mods/files-plus/glass.js", import.meta.url), "utf8")
   .replace(/^import .*;\n/gm, "").replaceAll("export ", "");
 /** glass.js drawn with a fixture's own GPUI elements. */
-export function glassFixture(div, PathBuilder, Background, v_flex = div, settings = () => ({ zoom: 1 })) {
+export function glassFixture(div, PathBuilder, Background, v_flex = div, settings = () => ({ zoom: 1 }), { h_flex = div, svg = div, image = div, checking = () => true } = {}) {
   const HoverCard = { new(id) {
     const node = div().id(id);
     node.trigger = child => node.child(child);
     node.content = child => { node.hoverContent = child; return node; };
     return node;
   } };
-  return new Function("div", "PathBuilder", "Background", "v_flex", "HoverCard", "TYPE", "settings",
-    glassSource + "\nreturn { cardFill, rim, edges, panelEdges, glassDialog, menuSurface, popoverSurface, menuRow, hoverDetails, hoverHint, measureRow, rowDetails, ROW_DETAILS_DELAY };")(
-    div, PathBuilder, Background, v_flex, HoverCard, TYPE, settings);
+  return new Function("div", "PathBuilder", "Background", "v_flex", "HoverCard", "TYPE", "settings", "h_flex", "svg", "image", "checking",
+    glassSource + "\nreturn { cardFill, hasCards, headerRule, onGlass, rim, edges, panelEdges, raised, pill, keycap, iconTile, iconPair, programIcon, glassDialog, menuSurface, popoverSurface, menuRow, stepRow, tick, fits, field, segments, emptyState, withinPanel, onSide, withRetry, hoverDetails, hoverHint, measureRow, rowDetails, ROW_DETAILS_DELAY };")(
+    div, PathBuilder, Background, v_flex, HoverCard, TYPE, settings, h_flex, svg, image, checking);
+}
+
+/** row-list.js without the native list: every row is drawn, with the handlers the list answers for it. */
+export function rowListFixture(div) {
+  return (id, rows, { menu = null } = {}) => {
+    const list = div().id(id);
+    if (menu) list.on_mouse_down("right", (press, cx) => menu(press, cx));
+    return list.children(rows.map(row => {
+      const drawn = row.draw();
+      if (row.click) drawn.on_click((_event, cx) => row.click(cx));
+      if (row.menu) drawn.on_mouse_down("right", (press, cx) => row.menu(press, cx));
+      return drawn;
+    }));
+  };
 }
 
 // UI fixtures strip module imports; provide the same scale to their evaluated source.
@@ -47,13 +61,18 @@ export function uiFunction(...parameters) {
   const defaults = { workspaceDialog: () => false, DEFAULT_STATS_MINUTES, MAX_STATS_MINUTES, statsMinutes, quotaRefresh, TYPE, dialogScroll, ...glassFixture(), ScrollHandle: { new: () => ({ scroll_to_item() {} }) }, layoutOptions: () => ({}), checking: () => false, markedAgents, UNREAD_KEY, reconcileUnread, VisitHistory, INBOX_SETTLED, settledAgent,
     // The footer's own helpers; tests of the Dock badge and staying awake pass the real Desk.
     Desk: class { tick() {} close() {} }, DOCK_BADGE_KEY, KEEP_AWAKE_KEY, ...switcher, fileIconPath, cacheNote, contextUse, COMPACT_KEY, updateCompactPoints, iconTabs() {},
-    hn: namesOff.hn, namesHidden: namesOff.namesHidden, namesToggle: namesOff.namesToggle, HIDE_NAMES_KEY: namesOff.HIDE_NAMES_KEY };
-  // The hover surface needs the test's own elements just like the row it wraps.
-  const surfaces = ["hoverHint", "hoverDetails", "measureRow", "rowDetails"].filter(name => !parameters.includes(name) && (parameters.at(-1).includes(name + "(") || parameters.at(-1).includes("refreshButton(")));
+    settings: () => ({}), hn: namesOff.hn, namesHidden: namesOff.namesHidden, namesToggle: namesOff.namesToggle, HIDE_NAMES_KEY: namesOff.HIDE_NAMES_KEY };
+  // These draw elements of their own, which must be the test's just like the row around them.
+  const surfaces = ["hoverHint", "hoverDetails", "measureRow", "rowDetails", "raised", "pill", "keycap", "iconTile", "iconPair", "programIcon", "tick", "segments", "emptyState"].filter(name => !parameters.includes(name) && (parameters.at(-1).includes(name + "(") || parameters.at(-1).includes("refreshButton(")));
   if (parameters.includes("div") && surfaces.length) {
     for (const name of surfaces) delete defaults[name];
     defaults.glassFixture = glassFixture;
-    parameters[parameters.length - 1] = "const { " + surfaces.join(", ") + " } = glassFixture(div, undefined, undefined, typeof v_flex === 'function' ? v_flex : div);\n" + parameters.at(-1);
+    parameters[parameters.length - 1] = "const { " + surfaces.join(", ") + " } = glassFixture(div, undefined, undefined, typeof v_flex === 'function' ? v_flex : div, undefined, " +
+      "{ h_flex: typeof h_flex === 'function' ? h_flex : div, svg: typeof svg === 'function' ? svg : div, image: typeof image === 'function' ? image : div });\n" + parameters.at(-1);
+  }
+  if (parameters.at(-1).includes("rowList(") && parameters.includes("div") && !parameters.includes("rowList")) {
+    defaults.rowListFixture = rowListFixture;
+    parameters[parameters.length - 1] = "const rowList = rowListFixture(div);\n" + parameters.at(-1);
   }
   for (const name of parameters.slice(0, -1)) delete defaults[name];
   // text-safe.js helpers (and the aliases some mods import them under), unless the source declares its own.

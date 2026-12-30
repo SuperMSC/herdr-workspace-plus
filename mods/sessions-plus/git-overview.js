@@ -1,4 +1,4 @@
-import { hoverHint, hoverDetails } from "./glass.js";
+import { hoverHint, hoverDetails, field } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
@@ -70,7 +70,7 @@ export default class GitOverview {
         .child(button("overview-add", "Add folder", cx => this.add(cx), this.loading || this.roots.length >= 12))
         .child(refreshButton(t, "overview-refresh", "Refresh Git overview", cx => this.refresh(cx), { loading: this.loading })))
       .child(h_flex().flex_none().flex_wrap().gap(4).children(this.roots.map(path => hoverHint(t, "overview-root-" + path, button(`overview-root-${path}`, `${hn.path(path)}  ×`, cx => this.remove(path, cx), this.loading), "Remove this scan folder"))))
-      .child(Input.new(this.input).w_full())
+      .child(field(t, Input.new(this.input).w_full().h(32).px(10).flex_none()))
       .child(h_flex().gap(8).items_center().child(this.worktrees
         ? button("overview-unused", this.orphans ? "Unused linked" : "All worktrees", cx => { this.orphans = !this.orphans; cx.notify(); })
         : button("overview-filter", this.attention ? "Needs attention" : "All repositories", cx => { this.attention = !this.attention; cx.notify(); }))

@@ -5,7 +5,7 @@ import { h_flex, v_flex, Input, InputState, v_virtual_list, VirtualListScrollHan
 import { settings } from "herdr";
 import { iconButton } from "./icons.js";
 import { findInText, highlightedLine } from "./file-find-model.js";
-import { hoverHint, cardFill } from "./glass.js";
+import { hoverHint, cardFill, field } from "./glass.js";
 
 export default class FileFind {
   constructor(cx) {
@@ -58,7 +58,7 @@ export default class FileFind {
     const count = this.result.matches.length, query = this.input.value();
     return v_flex().id("file-find-bar").flex_none().px(8).py(6).gap(4).bg(t.surface).border_b(1).border_color(t.border)
       .child(h_flex().gap(4).items_center()
-        .child(Input.new(this.input).h(30).flex_1().min_w(40).px(8).rounded(4).border_1().border_color(t.input).bg(t.background))
+        .child(field(t, Input.new(this.input).h(28).flex_1().min_w(40).px(9), false, t.background))
         .child(this.control("case", "Aa", "Match case", this.caseSensitive, false, (_e, cx) => { this.caseSensitive = !this.caseSensitive; this.update(false); cx.notify(); }, t))
         .child(div().id("file-find-count").min_w(55).flex_none().text_center().text_size(TYPE.sm).text_color(query && !count ? t.blocked : t.muted).child(query ? count ? `${this.active + 1}/${count}${this.result.limited ? "+" : ""}` : "No matches" : ""))
         .child(this.control("previous", "↑", "Previous match · Shift+Enter", false, !count, (_e, cx) => this.move(-1, cx), t))
@@ -77,7 +77,7 @@ export default class FileFind {
       .child(v_virtual_list("file-find-lines", result.lines.length, rowHeight, index => String(index), range =>
         result.lines.slice(range.start, range.end).map((line, index) => {
           const row = range.start + index;
-          return h_flex().h(rowHeight).px(8).gap(10).items_center().bg(row === selected?.row ? t.surface : cardFill(t))
+          return h_flex().h(rowHeight).px(8).gap(10).items_center().bg(row === selected?.row ? t.hover : cardFill(t))
             .child(div().w(48).flex_none().text_right().text_size(Math.max(10, fontSize - 1)).text_color(t.dim).child(String(row + 1)))
             .child(h_flex().min_w(0).overflow_hidden().font_family(settings().font_family || "JetBrains Mono").text_size(fontSize)
               .children(highlightedLine(line, result.byLine.get(row), active, columns).map(part => div().flex_none().whitespace_nowrap()

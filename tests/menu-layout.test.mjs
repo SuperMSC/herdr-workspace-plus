@@ -49,13 +49,14 @@ for (const kind of ["browser", "changes"]) {
     assert.equal(f.tree.attrs.h, f.spec.height);
     assert(f.spec.height < f.maximum);
     assert.equal(f.spec.height, 56 + f.menu.items.length * 31 + f.menu.items.filter(item => item.separator).length * 9);
-    // Herdr's own menu metrics: padding 5, 31px rows rounded 7 with a hover colour, separators mx 7 / my 4.
+    // Herdr's own menu metrics: padding 5, 31px rows rounded 7, separators mx 7 / my 4. The row under the pointer is the selected one.
     assert.equal(f.tree.attrs.p, 5);
     assert.equal(f.tree.childNodes[0].attrs.h, 24);
     assert.equal(f.tree.childNodes.at(-1).attrs.h, 22);
     const rows = nodes(f.tree).filter(node => String(node.attrs.id ?? "").startsWith("files-plus-") && node.attrs.h === 31);
     assert.equal(rows.length, f.menu.items.length);
-    assert(rows.every(row => row.attrs.rounded === 7 && row.attrs.px === 8 && row.attrs.hover), "rows match Herdr's menu");
+    assert(rows.every(row => row.attrs.rounded === 7 && row.attrs.px === 8 && row.attrs.on_mouse_move && !row.attrs.hover), "rows match Herdr's menu");
+    assert(rows.every(row => row.attrs.bg === undefined), "a menu opens with nothing selected");
     const separators = nodes(f.tree).filter(node => node.attrs.h === 1);
     assert(separators.length > 0 && separators.every(line => line.attrs.mx === 7 && line.attrs.my === 4));
   });
@@ -134,9 +135,9 @@ test("the add menu aligns commands, the agent list and plain hints with and with
     render(choices) {
       const t = theme();
       return v_flex().min_h(0).w_full().h(Math.min(491, 167 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 31)).bg(t.popover).p(5).text_size(12.8)
-        .child(this.row("terminal", svg().size(14), "Terminal", null, "⌘T"))
+        .child(this.row("terminal", svg("icons/shell.svg").size(14), "Terminal", null, "⌘T"))
         .child(div().px(9).pt(8).pb(4).child("Start an agent"))
-        .child(v_flex().overflow_y_scrollbar().children(choices.map(id => this.row(id, svg().size(14), id, null, "1")))
+        .child(v_flex().overflow_y_scrollbar().children(choices.map(a => this.row(a.id, a.tint ? svg(a.icon).size(14).text_color(t.foreground) : image(a.icon).size(14), a.id, null, "1", a.installed)))
           .when(!choices.length, el => el.child(div().px(9).py(6))))
         .child(div().h(1).mx(4).my(5))
         .child(this.row("space", div().w(14).child("+"), "Space", null, "⌘N"))
@@ -146,16 +147,16 @@ test("the add menu aligns commands, the agent list and plain hints with and with
   }`;
   const code = styledMenu("new-menu", source);
   assert.ok(code);
-  const deps = { View: class {}, h_flex: element, v_flex: element, div: element, svg: element,
+  const deps = { View: class {}, h_flex: element, v_flex: element, div: element, svg: element, image: element,
     theme: () => ({ glass_side: "#12345680", glass_rim: "#ffffff23", background: "#1c2029" }) };
   const Menu = uiFunction(...Object.keys(deps), code.replace(/^import .*;\n/gm, "").replace("export default class", "return class"))(...Object.values(deps));
   for (const [count, gutter] of [[4, 0], [10, 0], [11, 16]]) {
-    const tree = new Menu().render(Array.from({ length: count }, (_, i) => "agent-" + i));
+    const tree = new Menu().render(Array.from({ length: count }, (_, i) => ({ id: "agent-" + i, icon: "icons/claude.svg", installed: i % 2 === 0 })));
     const [terminal, title, list, , space, create, open] = tree.childNodes;
     assert.equal(list.attrs.pr ?? 0, gutter);
     for (const row of [terminal, space, create, open]) assert.equal(row.attrs.mr ?? 0, gutter);
     for (const row of [terminal, space, create, open, ...list.childNodes]) {
-      assert.equal(row.attrs.px + row.childNodes[0].attrs.size + row.attrs.gap, title.attrs.pl);
+      assert.equal(row.attrs.px + row.childNodes[0].attrs.w + row.attrs.gap, title.attrs.pl);
       assert.equal(row.childNodes[2].attrs.flex_none, true);
       assert.equal(row.childNodes[2].attrs.bg, undefined);
     }

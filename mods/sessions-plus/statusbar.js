@@ -166,7 +166,7 @@ export default class StatusBar {
     const full = item => `${item.compact}${item.extra ? ` +${item.extra}` : ""}`;
     const brief = item => `${item.brief}${item.extra ? ` +${item.extra}` : ""}`;
     // Reserve the icon, padding and gaps for each provider before choosing labels.
-    const needed = label => summaries.reduce((sum, item) => sum + label(item).length * 7 + 31 + (item.warning ? 19 : 0), Math.max(0, summaries.length - 1) * 6);
+    const needed = label => summaries.reduce((sum, item) => sum + label(item).length * 7 + 32 + (item.warning ? 19 : 0), Math.max(0, summaries.length - 1) * 6);
     const warnings = summaries.filter(item => item.warning);
     const label = needed(full) <= quotaWidth ? full : brief;
     const minimal = needed(label) > quotaWidth && warnings.length > 0 && needed(() => "") <= quotaWidth;
@@ -181,7 +181,7 @@ export default class StatusBar {
       .children((collapsed ? [] : summaries).map(item => {
         const entry = h_flex().id(`quota-status-${item.provider}`).h(24).line_height("16px").px(5).gap(6).flex_none().items_center().rounded(5)
           .hover(el => el.bg(t.hover))
-          .child(providerIcon(item.provider, 15))
+          .child(providerIcon(item.provider, 16, 15))
           .when(!minimal, el => el.child(this.labelParts(item, label === full, t, orange)))
           .when(Boolean(item.warning), el => el.child(hoverHint(t, `quota-status-warning-${item.provider}`, div().id(`quota-status-warning-${item.provider}`).size(13).flex_none().text_color(t.ansi3).accessibility_label(`${PROVIDERS[item.provider]}: ${item.warning}`).child(svg("mods/sessions-plus/warning.svg").size(13)), item.warning)));
         return this.open ? entry : hoverDetails(t, "quota-" + item.provider, entry, item.tooltip, "bottom_right");

@@ -1,4 +1,4 @@
-import { hoverHint, menuSurface, menuRow, openOverlay } from "./glass.js";
+import { hoverHint, menuSurface, menuRow, stepRow, tick, openOverlay } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
@@ -34,7 +34,7 @@ export default class Menu {
     this.target = p.target;
     this.options = { preferences: p.preferences === true, showHidden: shared(SHOW_HIDDEN_KEY) === true };
     this.items = menuItems(this.target, this.options);
-    this.at = 0;
+    this.at = -1;
     this.busy = false;
     this.error = "";
     this.scroll = ScrollHandle.new(); this.handle = cx.focus_handle();
@@ -106,8 +106,7 @@ export default class Menu {
       .track_focus(this.handle)
       .on_key_down((event, cx) => {
         if (this.busy || !this.items.length) return;
-        if (event.key === "down") this.at = (this.at + 1) % this.items.length;
-        else if (event.key === "up") this.at = (this.at + this.items.length - 1) % this.items.length;
+        if (event.key === "down" || event.key === "up") this.at = stepRow(this.at, event.key === "down" ? 1 : -1, this.items.length);
         else if (event.key === "enter") this.choose(this.at, cx);
         else if (event.key === "escape") closeOverlay(this.p.overlay);
         else return;
@@ -117,13 +116,12 @@ export default class Menu {
       .child(hoverHint(t, "files-plus-menu-title", div().id("files-plus-menu-title").h(24).flex_none().px(8).pt(4).truncate().text_size(TYPE.sm).text_color(t.glass_side ? t.muted : t.dim).font_medium().child(title), title, div().min_w(0)))
       .child(v_flex().id("files-plus-menu-items").flex_1().min_h(0).overflow_y_scroll().track_scroll(this.scroll).children(this.items.map((item, i) => v_flex().flex_none()
         .when(item.separator, el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
-        .child(menuRow(t, h_flex().id(`files-plus-${item.id}`).h(31).px(8).items_center(), i === this.at, false, item.danger)
+        .child(menuRow(t, h_flex().id(`files-plus-${item.id}`).h(31).px(8).items_center(), i === this.at, false, item.danger, () => { if (!this.busy) this.at = i; })
           .text_color(item.danger ? t.ansi1 : t.foreground)
           .when(Boolean(t.glass_side), el => el.gap(9).child(svg("mods/" + icons[item.id] + ".svg").size(14).flex_none()
             .text_color(item.danger ? t.ansi1 : i === this.at ? t.accent : t.muted)))
-          .on_mouse_move((_event, cx) => { if (!this.busy && this.at !== i) { this.at = i; cx.notify(); } })
           .on_click((_event, cx) => this.choose(i, cx)).child(div().flex_1().min_w(0).truncate().child(item.label))
-          .when(item.checked === true, el => el.child(div().flex_none().child("✓")))))))
+          .when(item.checked === true, el => el.child(tick(t, true)))))))
       .child(div().h(22).flex_none().overflow_y_scroll().px(8).pt(3).text_size(TYPE.xs)
           .text_color(this.error ? t.ansi1 : t.dim).child(this.error || (this.busy ? "Working…" : hint)));
   }

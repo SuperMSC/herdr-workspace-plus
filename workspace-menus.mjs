@@ -4,6 +4,9 @@ import { spawnSync } from "node:child_process";
 
 const helpers = 'import { menuSurface, menuRow } from "./workspace-glass.js";\n';
 const hints = 'import { hoverHint } from "./workspace-glass.js";\n';
+const icons = 'import { programIcon } from "./workspace-glass.js";\n';
+const steps = 'import { stepRow } from "./workspace-glass.js";\n';
+const roomy = 'import { fits } from "./workspace-glass.js";\n';
 
 function patch(source, changes) {
   for (const [before, after] of changes) {
@@ -16,7 +19,12 @@ function patch(source, changes) {
 export function styledMenu(name, source) {
   // The private copy can use shipped assets, but not sibling scripts.
   if (/from\s*["']\./.test(source)) return null;
-  if (name === "menu") return patch(helpers + hints + source, [
+  if (name === "menu") return patch(helpers + hints + steps + roomy + source, [
+    // Like the pack's own menus: no row is marked at first, then the one under the pointer or reached by the arrow keys.
+    ['this.at = 0;', 'this.at = -1;'],
+    [`if (e.key === "down") this.at = (this.at + 1) % list.length;
+        else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;`,
+      'if (e.key === "down" || e.key === "up") this.at = stepRow(this.at, e.key === "down" ? 1 : -1, list.length);'],
     ['return v_flex()\n      .id("menu")', 'return menuSurface(t, v_flex()\n      .id("menu")'],
     ['.p(5)\n      .bg(t.popover)\n      .text_size(12.8)', '.p(5), props()?.tab === "pane")\n      .text_size(12.5)'],
     ['.child(h_flex()\n            .id(`mi-${i}`)', '.child(menuRow(t, h_flex()\n            .id(`mi-${i}`)'],
@@ -26,15 +34,14 @@ export function styledMenu(name, source) {
             .text_color(t.foreground)
             .when(i === this.at, (el) => el.bg(t.selected))
             .hover((s) => s.bg(t.hover))`, `.items_center()
-            .justify_between(), i === this.at, false, it[1].endsWith(".close"))
-            .text_color(it[1].endsWith(".close") ? t.ansi1 : t.foreground)
-            .on_mouse_move((_event, cx) => { if (this.at !== i) { this.at = i; cx.notify(); } })`],
+            .justify_between(), i === this.at, false, it[1].endsWith(".close"), () => { this.at = i; })
+            .text_color(it[1].endsWith(".close") ? t.ansi1 : t.foreground)`],
     ['.text_color(t.muted))\n            .child(div().flex_1().child(it[0]))',
-      '.text_color(it[1].endsWith(".close") ? t.ansi1 : i === this.at ? t.accent : t.muted))\n            .child(hoverHint(t, "menu-" + i, div().truncate().child(it[0]), it[0], div().flex_1().min_w(0)))'],
+      '.text_color(it[1].endsWith(".close") ? t.ansi1 : i === this.at ? t.accent : t.muted))\n            .child(fits(it[0], 12.5, 128) ? div().flex_1().min_w(0).truncate().child(it[0]) : hoverHint(t, "menu-" + i, div().truncate().child(it[0]), it[0], div().flex_1().min_w(0)))'],
     ['.child(div().text_size(11).text_color(t.dim).child(shortcut(it[1], it[2])))',
       '.child(div().flex_none().text_size(11).text_color(t.muted).child(shortcut(it[1], it[2])))'],
   ]);
-  if (name === "new-menu") return patch(helpers + source, [
+  if (name === "new-menu") return patch(helpers + icons + source, [
     ['return h_flex().id(id).h(31).px(9).gap(10).rounded(7).items_center().flex_none()', 'return menuRow(t, h_flex().id(id).h(31).px(8).gap(9).items_center().flex_none(), false, !enabled)'],
     ['.when(enabled, el => el.hover(s => s.bg(t.selected)))', ''],
     // The fixed and scrolling rows must reserve the same space for a visible scrollbar.
@@ -45,10 +52,14 @@ export function styledMenu(name, source) {
     ...["terminal", "space", "worktree", "worktree-open"].map(id => ['this.row("' + id + '"', 'fixed("' + id + '"']),
     ['.overflow_y_scrollbar()', '.overflow_y_scrollbar().when(natural > 491, el => el.pr(16))'],
     ['.child(icon).child(div().flex_1().child(name)).child(div().text_size(11).text_color(t.dim).child(hint))',
-      '.child(icon.flex_none()).child(div().flex_1().min_w(0).truncate().child(name)).child(div().flex_none().text_size(11).text_color(enabled ? t.muted : t.dim).child(hint))'],
+      '.child(h_flex().w(18).flex_none().justify_center().child(icon)).child(div().flex_1().min_w(0).truncate().child(name)).child(div().flex_none().text_size(11).text_color(enabled ? t.muted : t.dim).child(hint))'],
     ['div().w(14).child("+")', 'svg("mods/workspace-chrome/plus.svg").size(14)'],
-    ['.px(9).pt(8).pb(4)', '.pl(31).pt(8).pb(4)'],
-    ['.px(9).py(6)', '.pl(31).py(6)'],
+    // The programs get their tiles, paler for one that is not installed.
+    ['svg("icons/shell.svg").size(14)', 'programIcon(t, { icon: "icons/shell.svg", tint: true }, 18, 14)'],
+    ['a.tint ? svg(a.icon).size(14).text_color(t.foreground) : image(a.icon).size(14)',
+      'programIcon(t, a, 18, 14, t.foreground).when(!a.installed, el => el.opacity(0.45))'],
+    ['.px(9).pt(8).pb(4)', '.pl(35).pt(8).pb(4)'],
+    ['.px(9).py(6)', '.pl(35).py(6)'],
     ['.h(1).mx(4).my(5)', '.h(1).mx(8).my(5)'],
     ['export default class NewMenu extends View {', 'import { checking as workspaceChecking } from "herdr";\nexport default class NewMenu extends View {'],
     ['this.handle.focus();', 'this.handle.focus();\n    if (workspaceChecking()) return;'],
@@ -182,6 +193,8 @@ export function styledCompanion(name, source) {
   if (name === "toast") {
     code = hints + code.replace('div().flex_1().min_w(0).truncate().tooltip(command).text_size(12).text_color(t.muted).child(command)',
       'hoverHint(t, "login-command", div().truncate().text_size(12).text_color(t.muted).child(command), command, div().flex_1().min_w(0))');
+    const picture = 'p.icon ? image(p.icon).w(18).h(18).flex_none()';
+    if (code.includes(picture)) code = icons + code.replace(picture, 'String(p.icon).startsWith("icons/") ? programIcon(t, { icon: p.icon }) : ' + picture);
   } else code = code.replace("cx.timer.after(600,", "if (!workspaceChecking()) cx.timer.after(600,");
   const changes = [];
   if (["worktree", "machine-add", "picker"].includes(name)) {
@@ -244,6 +257,101 @@ export function tabHints(code) {
       '.child(svg("mods/workspace-chrome/pin.svg").size(13).text_color(t.accent)), "Pinned · Right-click to unpin")))'],
   );
   return changes.length ? patch(code, changes) ?? code : code;
+}
+
+// Programs look the same in the list of hidden tabs, and in a tab too narrow for a name, as they do everywhere else.
+export function tabIcons(code) {
+  if (code.includes(icons)) return code;
+  return patch(code, [
+    [hints, hints + icons],
+    ['div().size(14).flex_none().when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))',
+      'div().size(18).flex_none().when(Boolean(program?.icon), el => el.child(programIcon(t, program, 18, 14, t.muted)))'],
+    ['.child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))', '.child(programIcon(t, program, 16, 14, ink))'],
+  ]) ?? code;
+}
+
+// The list of hidden tabs marks one row, as every other menu does.
+export function tabRows(code) {
+  if (code.includes(steps)) return code;
+  return patch(code, [
+    [hints, hints + steps],
+    ['{ ids: props().hidden, at: 0,', '{ ids: props().hidden, at: -1,'],
+    ['this.menu.at = (this.menu.at + (e.key === "down" ? 1 : tabs.length - 1)) % tabs.length;',
+      'this.menu.at = stepRow(this.menu.at, e.key === "down" ? 1 : -1, tabs.length);'],
+    ['.items_center().flex_none(), i === this.menu.at).text_color(t.foreground)',
+      '.items_center().flex_none(), i === this.menu.at, false, false, () => { this.menu.at = i; }).text_color(t.foreground)'],
+  ]) ?? code;
+}
+
+// A tab's hint only repeats its name. Show it where the name may be cut: at 170, or sooner in a window with little room.
+export function tabNames(code) {
+  if (code.includes(roomy)) return code;
+  return patch(code, [
+    [hints, hints + roomy],
+    ['.truncate().child(name), name, div().min_w(0).max_w(170))',
+      '.truncate().child(name), fits(name, 12.5, c.active && tabWidth < 240 ? 0 : 170) ? null : name, div().min_w(0).max_w(170))'],
+  ]) ?? code;
+}
+
+// More than nine hidden tabs scroll. Herdr scrolls the menu itself, and the outline drawn in it would end with the list
+// instead of at the menu's lower edge. The rows get a scrolling element of their own; they stay its only children, because
+// the scroll handle counts them.
+export function tabScroll(code) {
+  const scroll = '.overflow_y_scrollbar().mode("hover").track_scroll(this.menu.scroll)';
+  return patch(code, [
+    ['.when(tabs.length > 9, el => el.h(300)' + scroll + ')', '.when(tabs.length > 9, el => el.h(300))'],
+    ['      .children(tabs.map((tab, i) => {', '      .child(v_flex().id("hidden-tab-rows").when(tabs.length > 9, el => el.flex_1().min_h(0)' + scroll + '.pr(11)).children(tabs.map((tab, i) => {'],
+    ['      }));\n  }\n\n  render(cx) {', '      })));\n  }\n\n  render(cx) {'],
+    ['menuSurface(t, this.renderMenu(t)).when(this.menu.ids.length > 9, el => el.pr(16))', 'menuSurface(t, this.renderMenu(t))'],
+  ]) ?? code;
+}
+
+const track = "// Agent Workspace: tab track v1.\n";
+export const hasTrack = code => code.includes(track);
+
+// The last step for a finished bar: the tabs lie in a groove, the selected one is raised from it and programs get lit tiles.
+// The row moves up to the window buttons, so a slot now has 7 below its tab: 8 above it and 31 for the tab make the 46 of the row.
+export function raisedTabs(code) {
+  if (hasTrack(code)) return code;
+  return patch(code, [
+    ['const TAB_HEIGHT = 34;\n', 'const TAB_HEIGHT = 38;\n' + track],
+    [hints, hints + 'import { raised, iconPair } from "./workspace-glass.js";\n'],
+    [`  const bg = program.tile || t.raised;
+  const dot = status === "working" || status === "blocked" || status === "done";
+  return h_flex().relative().size(21).flex_none().rounded(6).bg(bg).items_center().justify_center()
+    .child(program.tint ? svg(program.icon).size(14).text_color(program.color || inkOn(bg)) : image(program.icon).size(14))
+    .when(dot, el => el.child(div().absolute().top(-2).right(-2).size(8).rounded(4).border_1()
+      .border_color(active ? t.raised : t.chrome).bg(t[status]).when(asking, breathe)));
+`, '  return iconPair(t, program, behind, { status, move: dot => dot.when(asking, breathe) });\n'],
+    ['function programTile(t, program, status, active, asking) {', 'function programTile(t, program, status, asking, behind) {'],
+    ['programTile(t, program, c.status, c.active, asking.has(c.id))', 'programTile(t, program, c.status, asking.has(c.id), allPanes.find(p => p.tab === c.id && p !== lead && p.program?.icon)?.program)'],
+    [`.h(30).px(squeeze ? 4 : 9).gap(squeeze ? 4 : 7)
+        .rounded(13).border_1().border_color(c.active && !slide ? t.foreground.slice(0, 7) + "38" : "#00000000")`,
+      `.h(31).pl(squeeze ? 4 : 8).pr(squeeze ? 4 : 13).gap(squeeze ? 4 : 7)
+        .rounded(15.5)`],
+    ['.when(c.active, el => el.when(!slide, el => el.bg(t.foreground.slice(0, 7) + "21")).font_medium()', '.when(c.active, el => el.when(!slide, el => raised(t, el, 31, 15.5, true)).font_medium()'],
+    [`el.child(div().id("tab-selection-" + slide.id).absolute().top(0).left(slide.left).w(slide.width).h(30)
+          .rounded(13).border_1().border_color(t.foreground.slice(0, 7) + "38").bg(t.foreground.slice(0, 7) + "21")
+`, `el.child(raised(t, div().id("tab-selection-" + slide.id).absolute().top(0).left(slide.left).w(slide.width).h(31), 31, 15.5, true)
+`],
+    // The groove starts where the panes below it do.
+    ['const left = Math.max(compact ? 4 : 11, lightsPadding);', 'const left = Math.max(2, lightsPadding);'],
+    [`.child(div().relative().flex_initial().min_w(0).h_full()
+        .child(h_flex().id("tab-scroll")`, `.child(div().relative().flex_initial().min_w(0).h_full()
+        .when(shown.length > 0, el => el.child(div().id("tab-track").absolute().top(6).left(0).right(0).h(35).rounded(17.5)
+          .bg(t.foreground.slice(0, 7) + "0f").border_1().border_color(t.foreground.slice(0, 7) + "0a")))
+        .child(h_flex().id("tab-scroll")`],
+    ['const more = (side, hidden) => div().h(TAB_HEIGHT)', 'const more = (side, hidden) => div().h(TAB_HEIGHT).pb(7)'],
+    ['h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()\n        .child(hoverHint(t, "restore-sidebar"', 'h_flex().h(TAB_HEIGHT).pb(7).self_end().flex_none().items_center()\n        .child(hoverHint(t, "restore-sidebar"'],
+    ['div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center()\n        .child(button("tab-new"', 'div().h(TAB_HEIGHT).pb(7).pl(5).self_end().flex_none().flex().items_center()\n        .child(button("tab-new"'],
+    ['h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()\n        .when(panelIcons', 'h_flex().h(TAB_HEIGHT).pb(7).gap(2).self_end().flex_none().items_center()\n        .when(panelIcons'],
+    [`.h(30).mb(4).px(8).gap(6).flex_none().items_center().rounded(13)
+        .border_1().border_color(on ? t.foreground.slice(0, 7) + "38" : "#00000000")`, '.h(31).px(10).gap(6).flex_none().items_center().rounded(15.5)'],
+    ['.text_size(12.5).when(on, el => el.bg(t.foreground.slice(0, 7) + "21").font_medium())', '.text_size(12.5).when(on, el => raised(t, el, 31, 15.5, true).font_medium())'],
+    // The wider buttons need more room before they show their labels.
+    ['(enabled.includes("files") ? 64 : 0) + (enabled.includes("changes") ? 86 : 0)', '(enabled.includes("files") ? 69 : 0) + (enabled.includes("changes") ? 93 : 0)'],
+    ['.filter(panel => panel === "files" || panel === "changes").length * 32', '.filter(panel => panel === "files" || panel === "changes").length * 36'],
+  ]);
 }
 
 // Wire only the known entry points in our private copies. Never change global commands.

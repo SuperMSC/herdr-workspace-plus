@@ -43,7 +43,7 @@ test('unified UI shares search/view controls and reads common density and caches
 });
 test('expanded rows keep their hover card inside the sidebar, while the rail shows it in full',()=>{
  const f=harness({colors:{glass_side:'#2a313d80',glass_rim:'#ffffff47'}}),card=(patch,id)=>nodes(f.render(patch)).find(node=>node.attrs.id==='workspace-hover-'+id);
- f.render();const id=f.view.result.rows.find(row=>row.address==='t1').id,entity=()=>nodes(f.render()).find(node=>node.attrs.id==='unified-entity-'+id);
+ f.render();const {id}=f.view.result.rows.find(row=>row.address==='t1');f.view.hoverRow({id},true,f.cx);const entity=()=>nodes(f.render()).find(node=>node.attrs.id==='unified-entity-'+id);
  for(const width of [320,150,240]){entity().events.on_size_change({width,height:38},f.cx);assert.equal(card({},'entity-'+id).hoverContent.attrs.max_w,width);}
  assert.equal(card({collapsed:true},'rail-'+id).hoverContent.attrs.max_w,364);
  for(const id of ['unified-settings','unified-toggle-all'])assert.equal(card({},'hint-'+id).attrs.anchor,'top_right');
@@ -467,7 +467,7 @@ test("hover keeps the title stable while the pin takes the slot of a glyph and l
 
 
 test("view and filter popovers keep keyboard selection, Escape and independent close events",()=>{
- const f=harness();f.open('unified-view-menu');let tree=f.render(),view=nodes(tree).find(n=>n.attrs.id==='unified-view-menu'),menu=nodes(tree).find(n=>n.attrs.id==='unified-view-menu-items');menu.events.on_key_down({key:'down'},f.cx);menu=nodes(f.render()).find(n=>n.attrs.id==='unified-view-menu-items');menu.events.on_key_down({key:'enter'},f.cx);assert.equal(f.owner.state().mode,'status');assert.equal(f.view.toolbarMenu,null);
+ const f=harness();f.open('unified-view-menu');let tree=f.render(),view=nodes(tree).find(n=>n.attrs.id==='unified-view-menu'),menu=nodes(tree).find(n=>n.attrs.id==='unified-view-menu-items');for(let i=0;i<2;i++){menu.events.on_key_down({key:'down'},f.cx);menu=nodes(f.render()).find(n=>n.attrs.id==='unified-view-menu-items');}menu.events.on_key_down({key:'enter'},f.cx);assert.equal(f.owner.state().mode,'status');assert.equal(f.view.toolbarMenu,null);
  f.open('unified-view-menu');tree=f.render();view=nodes(tree).find(n=>n.attrs.id==='unified-view-menu');f.open('unified-filter-menu');view.events.on_open_change(false,f.cx);assert.equal(f.view.toolbarMenu,'unified-filter-menu');menu=nodes(f.render()).find(n=>n.attrs.id==='unified-filter-menu-items');menu.events.on_key_down({key:'escape'},f.cx);assert.equal(f.view.toolbarMenu,null);assert.equal(f.owner.projectFilter,'all');assert.equal(f.calls.length,0);
 });
 
@@ -524,6 +524,18 @@ test("Recently closed starts folded, limits rendering without trimming stored hi
  assert(!nodes(f.render({query:"Task"})).some(n=>n.attrs.id==="unified-recent"));
 });
 
+test("a closed session shows its program, a name worth reading and how long ago it ended",()=>{
+ const f=harness({colors:{glass_side:"#2a313d80",glass_rim:"#ffffff47",foreground:"#eeeeee",background:"#101010"}}),hour=3600000,now=100*hour;f.advance(now-f.now());
+ f.storage.set("sessions-plus.recent-closed.v1",[{key:"a",provider:"claude",closedAt:now-3*hour,title:"Fix the build",cwd:"/demo/repo"},{key:"b",provider:"codex",closedAt:now-20000,id:"0123456789"},{key:"c",provider:"else",closedAt:now-50*hour}]);
+ f.storage.set("sessions-plus.names",{a:"My name"});
+ f.click("unified-recent");
+ const row=i=>nodes(f.render()).find(n=>n.attrs.id==="recent-session-"+i),text=i=>nodes(row(i)).flatMap(n=>n.childNodes).filter(c=>typeof c==="string");
+ assert.deepEqual([0,1,2].map(text),[["My name","3h"],["Codex 01234567","<1m"],["Session","2d"]]);
+ assert.equal(row(0).attrs.accessibility_label,"Resume My name, Claude Code, closed 3h ago");
+ const card=nodes(f.render()).find(n=>n.attrs.id==="workspace-hover-"+f.view.tooltipKey("recent-a"));
+ assert(card,"its details open in the sidebar");
+});
+
 test("active terminal changes reveal its ancestors only once, obeying manual folds and Follow preference",()=>{
  const f=harness();f.render();f.view.foldAll("collapse",f.cx);f.render();
  assert(!f.view.result.rows.some(r=>r.address==="t2"));
@@ -558,10 +570,67 @@ test("hover preview discards late results and avoids reads when disabled",async(
  assert.equal(nodes(plain.render()).find(n=>n.attrs.id==="unified-entity-"+row.id).attrs.tooltip,row.title+"\nWorking\n\nsample");
 });
 
+const FROSTED={glass_side:'#00000000',glass_rim:'#ffffff99',foreground:'#eeeeee',background:'#1a1f2900'};
+test("on glass the hover card of an agent repeats its icon and state, with its last lines on a screen and its facts below",()=>{
+ const icon="icons/codex.svg",f=harness({colors:FROSTED});
+ f.agent.program=f.terminal.program={...program,icon};f.terminal.foreground={pid:100};
+ f.storage.set("sessions-plus.live.v1",{"t1@10":{pid:100,used:560000,window:1000000,limit:900000,model:"claude-opus-5-6",at:f.now(),asOf:f.now()}});f.render();
+ const row=f.view.result.rows.find(r=>r.address==="t1"),hover=id=>nodes(f.render()).find(n=>n.attrs.id==="workspace-hover-entity-"+id).hoverContent;
+ const texts=node=>nodes(node).flatMap(n=>n.childNodes).filter(v=>typeof v==="string"),card=()=>hover(row.id);
+ // Only the row under the pointer draws its card, because thirty of them would take too long.
+ assert.deepEqual(texts(card()),[]);f.cx.spawn=()=>{};f.view.hoverRow(row,true,f.cx);
+ // Until the screen has been read, the card says where the agent runs.
+ assert.deepEqual(texts(card()).slice(0,2),[row.title,"Working"]);assert(nodes(card()).some(n=>n.attrs.file==="mods/sessions-plus/icons/codex.svg"),"Codex without the white square in its own file");
+ assert.deepEqual(texts(card()).slice(2),["app · Workspace · Task · local · Codex\nt1","Opus 5.6","560K of 1M"]);
+ f.view.preview={id:row.id,address:"t1",created:10,text:"✔ first\nsecond line"};
+ assert.deepEqual(texts(card()),[row.title,"Working","✔ first","second line","Opus 5.6","560K of 1M"]);
+ // A line ends at the card's edge instead of wrapping, so the card always has room for all of them.
+ // So does a fact, because other providers' model names can be long.
+ for(const line of ["✔ first","second line","Opus 5.6"])assert(Object.hasOwn(nodes(card()).find(n=>n.childNodes[0]===line).attrs,"truncate"));
+ // Where it compacts is worth a word once that is near.
+ f.storage.get("sessions-plus.live.v1")["t1@10"].used=850000;assert.deepEqual(texts(card()).slice(-2),["850K of 1M","compacts near 900K"]);
+ // The card stays open under the pointer. Leaving the row for it changes nothing, and the next row empties it.
+ const shown=texts(card());assert(shown.includes("second line"));f.view.hoverRow(row,false,f.cx);assert.deepEqual(texts(card()),shown);
+ const shell=f.view.result.rows.find(r=>r.address==="t3");f.view.hoverRow(shell,true,f.cx);assert.deepEqual(texts(card()),[]);assert.equal(f.view.preview,null);
+ // A shell has no state. Its card shows the same icon with where it is.
+ f.snapshots.terminals[2].program={...f.snapshots.terminals[2].program,icon:"icons/shell.svg"};
+ assert.deepEqual(texts(hover(shell.id)),["Shell","app · Workspace · Shell · local · zsh\nt3"]);
+});
+
+test("on glass the row you are in is raised, details sit in a pill and the icon carries the state",()=>{
+ const icon="icons/codex.svg",draw=colors=>{const f=harness({colors});f.agent.program=f.terminal.program={...program,icon};f.view.sampleWorking=()=>{};f.render();
+  f.snapshots.focus.terminal="t1";f.agent.focused=true;f.agent.seq=2;f.view.operations.set(f.view.result.rows.find(r=>r.address==="t1").id,{operation:"Running tests",at:f.now(),created:10});
+  const tree=f.render(),row=f.view.result.rows.find(r=>r.address==="t1");assert(row.focused);
+  const get=id=>nodes(tree).find(n=>n.attrs.id===id+row.id);return{row,entity:get("unified-entity-"),meta:get("unified-meta-"),icon:get("unified-icon-")};};
+ const glass=draw(FROSTED),plain=draw({});
+ const bar=({entity})=>entity.childNodes.some(n=>n.attrs?.w===3),lit=({entity})=>entity.childNodes.some(n=>String(n.attrs?.border_color).startsWith("#ffffff"));
+ assert.deepEqual([lit(glass),bar(glass)],[true,false]);assert.deepEqual([lit(plain),bar(plain)],[false,true]);
+ // The pill of the details is shorter than the row, and the row has room for both lines.
+ assert(glass.meta.attrs.rounded>0);assert.equal(plain.meta.attrs.rounded,undefined);assert(glass.entity.attrs.h>glass.meta.attrs.h+22);
+ const dots=({icon})=>nodes(icon).filter(n=>n.attrs.bg==="#147");assert.equal(dots(glass).length,1);assert.equal(dots(plain).length,0);
+ // The first guide only repeats what the pills already show.
+ const guides=({entity})=>entity.childNodes.filter(n=>String(n.attrs?.id).startsWith("unified-guide-")).length;assert.equal(guides(glass),Math.max(0,guides(plain)-1));
+});
+
 test("screen summaries and Git exceptions are bounded and scoped to the current commit",()=>{
  const s=projectModel.screenSummary("• Running npm test\nsecret=abcd\n❯ input");
  assert.equal(s.operation,"Running tests");assert(!s.text.includes("abcd"));assert(!s.text.includes("input"));
  assert.equal(projectModel.screenSummary("ordinary output").operation,"");
+ // Claude Code draws your next message between two rules and writes the session's name into the upper one. The hints and
+ // the status line below it are not what the agent wrote.
+ const rule="─".repeat(130),box=["● Done.",rule+" My session ──","❯ next","  second line",rule,"  Opus 5.6 · 87%","  ? for shortcuts"].join("\n");
+ assert.equal(projectModel.screenSummary(box).text,"● Done.");
+ // The status line may have a rule of its own, a shell command starts with another sign, and an older box may still be on screen.
+ assert.equal(projectModel.screenSummary([box,rule].join("\n")).text,"● Done.");
+ assert.equal(projectModel.screenSummary(["● Done.",rule,"! ls",rule,"! for bash mode"].join("\n")).text,"● Done.");
+ assert.equal(projectModel.screenSummary([box.split("\n").slice(0,5).join("\n"),"● More.",rule,"❯ ",rule].join("\n")).text,"● Done.\n● More.");
+ // Nothing else that is drawn with lines is cut: a question, a heading, a progress bar or a table keep their text.
+ assert.equal(projectModel.screenSummary(["Pick one",rule,"  Which?","  1. Yes",rule].join("\n")).text,"Pick one\nWhich?\n1. Yes");
+ for(const line of ["── Section ──","━━━━━━━━━━━━ 45%","│ a │ b │","a --- b"])assert.equal(projectModel.screenSummary("start\n"+line).text,"start\n"+line);
+ assert.equal(projectModel.screenSummary("─ Worked for 1m 32s "+rule).text,"─ Worked for 1m 32s");
+ assert.equal(projectModel.screenSummary("──────── Summary ────────").text,"Summary");
+ // Lines without any text would only be gaps in the card.
+ assert.equal(projectModel.screenSummary(["one","╌╌╌╌╌","╭──────╮","├──┼──┤","━━━━","two"].join("\n")).text,"one\ntwo");
  const git={branch:"main",oid:"one"},ci={branch:"main",oid:"one",at:1000,failed:2,number:3};
  assert.equal(projectModel.gitAlerts(git,ci,1010).text,"CI");
  assert.equal(projectModel.gitAlerts({...git,oid:"two"},ci,1010),null);

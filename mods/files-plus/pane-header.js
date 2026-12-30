@@ -2,7 +2,7 @@
 // file preview shows its own file here (icon, name, folder, pin, actions), so the preview
 // needs no toolbar row of its own.
 import { TYPE } from "./type-scale.js";
-import { div, svg, image } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { notify, panes, spaces, props, run, theme, home, shared, setShared, settings, window, layout } from "herdr";
 import { fileIcon, iconButton } from "./icons.js";
@@ -13,14 +13,9 @@ import { DIRTY_KEY } from "./editor-model.js";
 import { PANE_ACTION_KEY, claimable, paneMachine, paneMenuItems, paneMenuHeight } from "./pane-actions-model.js";
 import { clipboardImageKind, runPaneAction } from "./pane-actions.js";
 import { hn } from "./names.js";
-import { hoverHint, cardFill, rim, openOverlay, workspaceDialog } from "./glass.js";
+import { hoverHint, fits, cardFill, hasCards, onGlass, programIcon, rim, openOverlay, workspaceDialog } from "./glass.js";
 
 export const HEADER_ROLE = "pane-header";
-
-function icon(p, size, color) {
-  if (!p?.icon) return null;
-  return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
-}
 
 function folder(cwd, root = "") {
   if (!cwd) return "";
@@ -161,7 +156,7 @@ export default class PaneHeader {
     // Herdr paints a program's own background behind the header.
     return h_flex().id(`pane-head-${p.pane}`).size_full().pl(left).pr(14).gap(8).items_center()
       .when(!p.program_background, el => el.bg(cardFill(t)))
-      .when(Boolean(t.glass_rim), el => el.relative().child(rim(t))).text_size(TYPE.md)
+      .when(Boolean(t.glass_rim) && hasCards(t), el => el.relative().child(rim(t))).text_size(TYPE.md)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.openMenu(p, cx); })
       .on_click(() => run("pane.focus", { pane: p.pane }));
@@ -175,7 +170,7 @@ export default class PaneHeader {
     const pinned = row ? libraryFor(shared(LIBRARY_KEY), row.root, row.on ?? null).pinned.includes(path) : false;
     return this.frame(t, p)
       .child(path ? fileIcon(path) : div().w(16).flex_none())
-      .child(hoverHint(t, "file-name", div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name), path ? hn.path(path, { inside: true }) : name))
+      .child(hoverHint(t, "file-name", div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name), path && hn.path(path, { inside: true }) !== name ? hn.path(path, { inside: true }) : fits(name, TYPE.md, 260) ? null : name))
       .when(Boolean(row && shared(DIRTY_KEY)?.[row.previewId]), el => el.child(hoverHint(t, "dirty-file", div().size(7).flex_none().rounded(4).bg(t.working), "Unsaved changes")))
       .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(where))
       .when(Boolean(row), el => el
@@ -200,12 +195,13 @@ export default class PaneHeader {
     }
     const realName = ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
     const name = hn.label(realName, p.program?.name);
-    const pic = icon(p.program, 14, p.program?.color || t.foreground), st = p.status;
+    const glass = onGlass(t), pic = p.program?.icon ? programIcon(t, p.program, 16, 14, p.program.color || t.foreground) : null, st = p.status;
     // A lone pane under a tab of the same name only repeats the tab; its folder is the new part.
     const tabName = spaces().flatMap(space => space.tabs ?? []).find(tab => tab.id === p.tab)?.name ?? "";
     const echoesTab = panes().filter(item => item.tab === p.tab).length === 1 && tabName.trim().toLocaleLowerCase() === String(realName).trim().toLocaleLowerCase();
     return this.frame(t, p)
-      .when(Boolean(pic), el => el.child(h_flex().size(20).flex_none().rounded(6)
+      .when(Boolean(pic) && glass, el => el.child(pic))
+      .when(Boolean(pic) && !glass, el => el.child(h_flex().size(20).flex_none().rounded(6)
         .bg(p.program.tile || t.raised).items_center().justify_center().child(pic)))
       .when(!echoesTab, el => el.child(div().flex_none().truncate().max_w(260).font_semibold().text_color(t.foreground).child(name)))
       .child(div().flex_1().truncate().text_color(t.dim).child(p.branch ? `${folder(p.cwd)} · ${hn.branch(p.branch)}` : folder(p.cwd)))

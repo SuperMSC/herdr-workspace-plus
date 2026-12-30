@@ -1,7 +1,7 @@
-import { div, svg, image } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
 import { appHome, exec, theme, run, closeOverlay, notify, panes, spaces, terminals, focused, terminalRows, shared, window } from "herdr";
-import { hoverHint, menuRow } from "./glass.js";
+import { hoverHint, menuRow, programIcon, field } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { hn } from "./names.js";
 import { clip } from "./text-safe.js";
@@ -124,9 +124,9 @@ export default class TerminalSearch {
   heading(t, row) {
     const { target, group } = row, { program, place } = target, title = hn.label(target.title, program?.name);
     const where = place ? [hn.name(place.space), hn.label(place.tab)].filter(Boolean).join(" / ") : "No tab";
-    const icon = program?.icon ? program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14) : svg("mods/workspace-chrome/terminal.svg").size(14).text_color(t.muted);
+    const icon = program?.icon ? programIcon(t, program, 18, 14, t.muted) : svg("mods/workspace-chrome/terminal.svg").size(14).text_color(t.muted);
     return h_flex().id("search-terminal-" + target.address).h(30).pt(4).px(9).gap(8).flex_none().items_center().text_size(TYPE.sm).text_color(t.muted)
-      .child(div().flex_none().child(icon))
+      .child(div().w(18).flex_none().flex().justify_center().child(icon))
       .child(hoverHint(t, "search-title-" + target.address, div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(title), title, div().flex_1().min_w(0)))
       .child(div().max_w("40%").min_w(0).truncate().child(where))
       .when(Boolean(group), el => el.child(div().flex_none().text_size(TYPE.xs).text_color(t.dim)
@@ -134,7 +134,7 @@ export default class TerminalSearch {
   }
   line(t, row, selected) {
     const { hit } = row;
-    return menuRow(t, h_flex().id("search-hit-" + row.id).h(28).flex_none().items_center().min_w(0).pl(31).pr(9), selected)
+    return menuRow(t, h_flex().id("search-hit-" + row.id).h(28).flex_none().items_center().min_w(0).pl(35).pr(9), selected, false, false, () => { this.selected = row.id; })
       .on_click((_e, cx) => { this.selected = row.id; this.go(row, cx); })
       .when(!hit, el => el.child(div().flex_1().min_w(0).truncate().text_color(t.muted).child("Found in the saved session, no longer on screen")))
       .when(Boolean(hit), el => el.child(div().flex_none().text_color(t.muted).child(hit.before))
@@ -158,7 +158,7 @@ export default class TerminalSearch {
       .child(h_flex().items_center().gap(9).child(svg("mods/workspace-chrome/search.svg").size(15).text_color(t.accent))
         .child(div().flex_1().text_size(TYPE.lg).font_semibold().child("Search terminals"))
         .child(div().text_size(TYPE.sm).text_color(t.muted).child(this.opening ? "Opening…" : busy ? "Searching…" : reading ? "Reading saved sessions…" : rows.length ? `${lines} ${lines === 1 ? "line" : "lines"} · ${groups} ${groups === 1 ? "terminal" : "terminals"}` : "")))
-      .child(Input.new(this.input).h(36).px(10).rounded(8).bg(t.hover).w_full())
+      .child(field(t, Input.new(this.input).h(36).px(10).w_full().flex_none(), false, t.hover))
       .child(v_flex().id("terminal-search-results").flex_1().min_h(0).overflow_y_scroll().track_scroll(this.scroll)
         .children(rows.flatMap(row => [...(row.first ? [this.heading(t, row)] : []), this.line(t, row, row === current)]))
         .when(!rows.length && Boolean(empty), el => el.child(div().p(14).text_color(t.muted).child(empty))))

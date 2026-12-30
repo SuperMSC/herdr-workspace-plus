@@ -1,6 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { layout, run, shared, setShared, theme } from "herdr";
+import { raised } from "./glass.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -16,6 +17,7 @@ export default class Toolbar {
     this.panel = p.panel || "panel";
     this.stack = p.stack || "panel-body";
     this.child = p.child || "files-plus-sessions";
+    this.level = p.level === true;
     this.enable();
   }
 
@@ -34,11 +36,13 @@ export default class Toolbar {
     // Theme colors are 6-digit hex; anything else falls back to the theme's own selection color.
     const tint = alpha => /^#[\da-f]{6}/i.test(t.foreground) ? t.foreground.slice(0, 7) + alpha : null;
     // One shape with Files and Changes beside it, in Herdr's own tab bar or in the private one of the glass look.
-    // They sit in the bottom 35 or 34 px of the 46 px tab row.
-    const herdr = find(root, "tabs")?.content?.mod === "sheet-tabs";
+    // They sit in the bottom 35 or 34 px of the 46 px tab row, or level with the window buttons where the tabs do:
+    // configure-toolbar.mjs sets that flag once the private bar has its track.
+    const herdr = find(root, "tabs")?.content?.mod === "sheet-tabs", level = !herdr && this.level;
     const button = h_flex().id("panel-sessions").gap(6).flex_none().items_center()
         .when(herdr, el => el.h(28).px(9).rounded(7).when(on, b => b.bg(t.selected)))
-        .when(!herdr, el => el.h(30).mb(4).px(8).rounded(13).border_1().border_color(on ? tint("38") || t.border : "#00000000")
+        .when(level, el => el.h(31).px(10).rounded(15.5).when(on, b => raised(t, b, 31, 15.5, true).font_medium()))
+        .when(!herdr && !level, el => el.h(30).mb(4).px(8).rounded(13).border_1().border_color(on ? tint("38") || t.border : "#00000000")
           .when(on, b => b.bg(tint("21") || t.selected).font_medium()))
         // type-scale-allow: native tab parity
         .text_size(12.5).text_color(on ? t.foreground : t.muted)
@@ -52,6 +56,6 @@ export default class Toolbar {
         .child(svg("mods/sessions-plus/sessions.svg").size(14))
         .child(div().child("Sessions"));
     return h_flex().size_full().items_end().pr(12).bg(t.chrome)
-      .child(h_flex().id("panel-sessions-slot").h(herdr ? 35 : 34).flex_none().items_center().child(button));
+      .child(h_flex().id("panel-sessions-slot").h(herdr ? 35 : level ? 38 : 34).when(level, el => el.pb(7)).flex_none().items_center().child(button));
   }
 }

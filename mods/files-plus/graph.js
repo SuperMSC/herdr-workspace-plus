@@ -1,4 +1,4 @@
-import { hoverHint, openOverlay } from "./glass.js";
+import { hoverHint, openOverlay, field } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
@@ -66,7 +66,7 @@ export default class GitGraph {
           loading: this.loading, hint: "Read only · refs are from the last fetch"
         })))
       .child(hoverHint(t, "graph-root", div().flex_none().truncate().text_size(TYPE.xs).text_color(t.dim).child(`${this.context.on ? hn.machine(this.context.on) : "This computer"} · ${hn.path(this.data?.root || this.context.cwd) || "No folder"}`), hn.path(this.data?.root || this.context.cwd || ""), div().min_w(0)))
-      .when(this.branchMenu, el => el.child(dialogScroll(v_flex().flex_none().max_h(220), v_flex().id("graph-branch-picker").max_h(220).flex_none().gap(3).child(Input.new(this.branchInput).h(30).px(7).bg(t.background).border_1().border_color(t.border)).children(choices.map(ref => button(`graph-branch-${ref.name}`, ref.name === "all" || ref.name === "HEAD" ? ref.label : hn.branch(ref.label), cx => this.chooseBranch(ref.name, cx)))))))
+      .when(this.branchMenu, el => el.child(dialogScroll(v_flex().flex_none().max_h(220), v_flex().id("graph-branch-picker").max_h(220).flex_none().gap(3).child(field(t, Input.new(this.branchInput).h(30).flex_none().px(9), false, t.background)).children(choices.map(ref => button(`graph-branch-${ref.name}`, ref.name === "all" || ref.name === "HEAD" ? ref.label : hn.branch(ref.label), cx => this.chooseBranch(ref.name, cx)))))))
       .when(Boolean(this.error), el => el.child(div().flex_none().text_color(t.blocked).child(`${this.stale ? "Stale graph · " : ""}${this.error}`)))
       .child(div().id("graph-list-wrap").flex_1().min_h(0).min_w(0).overflow_hidden().child(v_virtual_list("graph-commits", rows.length, 32, index => `${revision}:${rows[index].hash}`, range => rows.slice(range.start, range.end).map(row => this.row(row, t))).track_scroll(this.scroll).size_full().on_item_click((key, cx) => { const prefix = `${revision}:`; if (typeof key === "string" && key.startsWith(prefix)) this.pick(key.slice(prefix.length), cx, revision); })))
       .when(!rows.length && !this.loading && !this.error, el => el.child(div().p(12).text_color(t.dim).child("This checkout has no commits in the selected view.")))

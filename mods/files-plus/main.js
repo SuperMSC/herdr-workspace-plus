@@ -1,4 +1,4 @@
-import { glassDialog } from "./glass.js";
+import { glassDialog, withRetry } from "./glass.js";
 import { privacyGuard } from "./privacy.js";
 // Files Plus: an independent browser with context menus and local macOS file actions.
 import { View } from "gpui-kit";
@@ -32,7 +32,8 @@ export default class FilesPlus extends View {
     this.role.init(pr, cx);
   }
 
-  render(cx) {
+  render(cx) { return withRetry(this, cx, () => this.draw(cx)); }
+  draw(cx) {
     const mask = privacyGuard("Files & Changes", this.p); if (mask) return mask;
     return glassDialog(this.p, this.role.render(cx));
   }

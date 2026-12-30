@@ -1,4 +1,4 @@
-import { hoverHint, openOverlay } from "./glass.js";
+import { hoverHint, openOverlay, field } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
@@ -97,13 +97,13 @@ export default class UsageStats {
     const partial = this.data?.limited || this.data?.warnings?.some(warning => /some log folders|a log changed while/.test(warning));
     const multiple = totals.account?.rate === null ? null : planMultiple({ cost: totals.cost, monthlyPrice, range,
       partial: !totals.account && partial, unpricedTokens: totals.account ? 0 : totals.unpricedTokens });
-    const field = div().id(`usage-plan-price-${provider}`).w(84).h(23).px(5).flex_none().flex().items_center().rounded(4).border_1()
-      .border_color(editor?.error ? t.ansi3 : t.input || t.border).accessibility_label(label);
-    if (editor) field.child(Input.new(editor.input).w_full());
-    else field.cursor_pointer().hover(el => el.bg(t.hover)).on_click((_event, cx) => this.editPrice(provider, cx)).child(monthlyPrice === null ? "Optional" : String(monthlyPrice));
+    const box = field(t, div().id(`usage-plan-price-${provider}`).w(84).h(23).px(7).flex_none().flex().items_center(), Boolean(editor)).accessibility_label(label);
+    if (editor?.error) box.border_color(t.ansi3);
+    if (editor) box.child(Input.new(editor.input).w_full());
+    else box.cursor_pointer().hover(el => el.bg(t.hover)).on_click((_event, cx) => this.editPrice(provider, cx)).child(monthlyPrice === null ? "Optional" : String(monthlyPrice));
     return v_flex().gap(3).flex_none().text_size(TYPE.xs).text_color(t.muted)
       .child(h_flex().min_w(0).gap(6).items_center()
-        .child(hoverHint(t, "price-" + provider, div().flex_1().min_w(0).truncate().child(label), label, div().flex_1().min_w(0))).child(field))
+        .child(hoverHint(t, "price-" + provider, div().flex_1().min_w(0).truncate().child(label), label, div().flex_1().min_w(0))).child(box))
       .when(Boolean(editor?.error), el => el.child(div().text_color(t.ansi3).child(editor.error)))
       .when(multiple !== null, el => el.child(hoverHint(t, `usage-plan-multiple-${provider}`, div().id(`usage-plan-multiple-${provider}`).text_color(t.muted)
         .child(planLabel(multiple)), `$${multiple.cost.toFixed(2)} at API list prices vs $${multiple.plan.toFixed(2)} of plan for this range.\n` +
@@ -190,7 +190,7 @@ export default class UsageStats {
       });
     }
     return v_flex().id(`usage-card-${provider}`).when(this.compact, el => el.flex_none()).when(!this.compact, el => el.flex_1()).min_w(0).p(10).gap(6).rounded(8).border_1().border_color(t.border)
-      .child(h_flex().min_w(0).items_center().gap(8).child(providerIcon(provider, 21).flex_none())
+      .child(h_flex().min_w(0).items_center().gap(8).child(providerIcon(provider, 18, 21).flex_none())
         .child(div().flex_1().min_w(0).truncate().font_semibold().child(name))
         .child(hoverHint(t, `usage-cost-${provider}`, div().id(`usage-cost-${provider}`).flex_none().text_size(TYPE.lg).font_semibold().child(amount), this.costTooltip(totals))))
       .when(Boolean(totals.account), el => el.children(this.accountRows(t, provider, totals)))
@@ -278,7 +278,7 @@ export default class UsageStats {
         .child(this.table(t, "Models", [
           h_flex().gap(8).text_size(TYPE.xs).text_color(t.dim).child(div().flex_1().child("Model")).child(right(70, "Requests", t.dim)).child(right(70, "Input", t.dim)).child(right(70, "Output", t.dim)).child(right(80, "Cache read", t.dim)).child(right(80, "Cache write", t.dim)).child(right(80, "Total", t.dim)).child(right(80, "Cost", t.dim)),
           ...models.map(model => h_flex().id(`usage-model-${model.provider}-${model.model}`).gap(8).items_center().py(3)
-            .child(h_flex().flex_1().min_w(0).gap(6).items_center().child(providerIcon(model.provider, 14).flex_none()).child(div().min_w(0).truncate().child(model.model)))
+            .child(h_flex().flex_1().min_w(0).gap(6).items_center().child(providerIcon(model.provider, 16, 14).flex_none()).child(div().min_w(0).truncate().child(model.model)))
             .child(right(70, formatCount(model.requests))).child(right(70, formatTokens(model.tokens.input))).child(right(70, formatTokens(model.tokens.output))).child(right(80, formatTokens(model.tokens.cacheRead))).child(right(80, formatTokens(model.tokens.cacheWrite))).child(right(80, formatTokens(model.tokens.total)))
             .child(right(80, model.priced ? formatUsd(model.cost) : "Unpriced", model.priced ? t.foreground : t.ansi3))),
           ...(models.length ? [] : [div().text_color(t.dim).child("No model usage in this period.")]),
@@ -296,7 +296,7 @@ export default class UsageStats {
             const openable = session.store?.startsWith("/") && UUID.test(session.id ?? "");
             return hoverHint(t, `usage-session-${session.provider}-${session.id}`, h_flex().id(`usage-session-${session.provider}-${session.id}`).gap(8).items_center().p(6).rounded(6)
               .when(openable, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.openSession(session)))
-              .child(providerIcon(session.provider, 15).flex_none())
+              .child(providerIcon(session.provider, 18, 15).flex_none())
               .child(v_flex().flex_1().min_w(0).child(div().truncate().child(hn.title(session.title)))
                 .child(div().truncate().text_size(TYPE.xs).text_color(t.dim).child(`${hn.name(folderName(session.cwd))}${session.origin && session.origin !== "main" ? ` · ${session.origin}` : ""} · ${formatCount(session.requests)} requests`)))
               .child(right(70, formatTokens(session.tokens))).child(right(80, formatUsd(session.cost), t.foreground)), `${hn.title(session.title)}\n${hn.path(session.cwd)}\n${session.provider} ${session.id}${openable ? "\nClick to open its work timeline" : ""}`);

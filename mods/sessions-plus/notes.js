@@ -1,4 +1,4 @@
-import { hoverHint, openOverlay } from "./glass.js";
+import { hoverHint, openOverlay, field } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
@@ -210,7 +210,7 @@ export default class Notes {
     const terms = this.queryText.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
     const unsaved = recoveries.filter(draft => terms.every(term => [draft.title, draft.body, draft.scope.label, draft.scope.folder].some(value => value.toLocaleLowerCase().includes(term))));
     const list = v_flex().id("notes-list").flex_1().min_h(0).gap(7)
-      .child(Input.new(this.query).w_full().h(32).flex_none())
+      .child(field(t, Input.new(this.query).w_full().h(32).px(10).flex_none()))
       .child(h_flex().flex_none().gap(7).items_center().child(button("notes-show-archived", this.showArchived ? "Hide archived" : "Show archived", cx => { this.showArchived = !this.showArchived; cx.notify(); })).child(div().text_size(TYPE.xs).text_color(t.muted).child(`${this.store.notes.length}/${NOTES_LIMITS.notes} saved contexts`)))
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("notes-results").flex_1().min_h(0).gap(5)
         .children(notes.map(note => div().id("notes-entry-" + note.key).p(9).rounded(6).bg(t.raised).cursor_pointer().hover(row => row.bg(t.hover)).on_click((_event, cx) => this.choose(note.scope, cx))
@@ -220,7 +220,7 @@ export default class Notes {
         .children(unsaved.map(draft => button(`notes-unsaved-${draft.owner}-${draft.scope.key}`, `Recovery draft · ${draft.title}`, cx => this.choose(draft.scope, cx))))
         .when(!notes.length && !unsaved.length, el => el.child(div().p(12).text_color(t.muted).child("No saved notes match this search.")))));
     const editor = v_flex().id("notes-editor").flex_1().min_h(0).gap(8)
-      .child(Input.new(this.title).w_full().h(32).flex_none().disabled(this.loading))
+      .child(field(t, Input.new(this.title).w_full().h(32).px(10).flex_none()).disabled(this.loading))
       .when(Boolean(this.note?.archived), el => el.child(div().text_size(TYPE.sm).text_color(t.muted).child("Archived note · still saved and searchable")))
       .children(currentRecoveries.map(draft => h_flex().gap(6).items_center().flex_none()
         .child(div().flex_1().text_size(TYPE.xs).text_color(t.blocked).child("An unsaved draft is available from a closed or another view."))

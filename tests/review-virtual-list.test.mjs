@@ -84,3 +84,13 @@ test("Alt-click picks Before for inline context and stale frame keys cannot redi
   f.view.reviewSelection = null; f.view.diffRequest++;
   f.click(3); assert.equal(f.view.reviewSelection, null); assert.equal(f.overlays.length, 0);
 });
+
+test("lines that changed together make one block, round where it ends and flat between red and green", async () => {
+  const f = await harness(), round = node => ["rounded_t", "rounded_b"].filter(name => node.raw.attributes[name]);
+  // "@@", " keep", "-old", "+new", "+extra"
+  assert.deepEqual(f.renderRows().map(round), [[], [], ["rounded_t"], [], ["rounded_b"]]);
+  const split = await harness("split"), halves = split.renderRows().map(row => [row.raw.children[0], row.raw.children[2]]
+    .map(cell => cell?.raw?.attributes.id || !cell?.raw ? cell : cell.raw.children[0]).map(cell => cell?.raw ? round(cell) : null));
+  // Beside "+extra" there is nothing: the filling below "-old" is a block of its own.
+  assert.deepEqual(halves.slice(2), [[["rounded_t", "rounded_b"], ["rounded_t"]], [["rounded_t", "rounded_b"], ["rounded_b"]]]);
+});

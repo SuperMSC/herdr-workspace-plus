@@ -40,7 +40,7 @@ test("status filters use only reported statuses; search expands temporarily and 
   const match = model.filterProjectGroups(groups, { query: "fix" })[0]; assert.equal(match.folded, false); assert.equal(match.fullCount, 2); assert.equal(match.sourceRows.length, 2); assert.equal(match.rows.length, 1);
   assert.equal(model.filterProjectGroups(groups, { query: "project" })[0].rows.length, 2); assert.equal(model.filterProjectGroups(groups, { query: "project fix" })[0].rows[0].w.id, "fix"); assert.equal(model.filterProjectGroups(groups, { query: "/srv/app" })[0].rows[0].w.id, "remote"); assert.equal(JSON.stringify(groups), before);
 });
-function element() { const node = { attrs: {}, events: {}, childNodes: [] }; const proxy = new Proxy(node, { get(target, key) { if (key === "child") return value => { target.childNodes.push(value); return proxy; }; if (key === "children") return values => { target.childNodes.push(...values); return proxy; }; if (key === "when") return (condition, fn) => condition ? fn(proxy) : proxy; if (key in target) return target[key]; if (String(key).startsWith("on_")) return (...args) => { target.events[key] = args.at(-1); return proxy; }; return value => { target.attrs[key] = value; return proxy; }; } }); return proxy; }
+function element() { const node = { attrs: {}, events: {}, childNodes: [] }; const proxy = new Proxy(node, { get(target, key) { if (key === "child") return value => { target.childNodes.push(value); return proxy; }; if (key === "children") return values => { target.childNodes.push(...values); return proxy; }; if (key === "when") return (condition, fn) => condition ? fn(proxy) : proxy; if (key in target) return target[key]; if (String(key).startsWith("on_")) return (...args) => { target.events[key] = args.at(-1); if (args.length > 1) target.events[key + " " + args[0]] = args.at(-1); return proxy; }; return value => { target.attrs[key] = value; return proxy; }; } }); return proxy; }
 const nodes = node => !node || typeof node !== "object" ? [] : [node, ...node.childNodes.flatMap(nodes)];
 const find = (node, id) => nodes(node).find(row => row.attrs.id === id);
 const strings = node => !node || typeof node !== "object" ? typeof node === "string" ? [node] : [] : node.childNodes.flatMap(strings);
@@ -63,6 +63,14 @@ test("production Detailed paths do not duplicate the project root or name and Co
   for (const event of ["on_mouse_down", "on_mouse_move", "on_mouse_up"]) assert.equal(typeof find(tree, "space-main").events[event], "function");
   const before = JSON.stringify(f.shared.get(model.STATE_KEY)); f.shared.set(model.DENSITY_KEY, "compact"); tree = f.render(); assert.equal(find(tree, "group-0").attrs.h, 30); assert.equal(find(tree, "space-fix").attrs.h, 28); assert.equal(find(tree, "space-fix").attrs.tooltip, "/Users/me/project-fix"); assert.equal(JSON.stringify(f.shared.get(model.STATE_KEY)), before); assert.equal(f.commands.length, 0);
   const rail = fixture({ rail: true }); const railTree = rail.render(); assert.equal(find(railTree, "space-remote").attrs.h, 26); assert.equal(find(railTree, "space-remote").attrs.tooltip, "@server\n/srv/app");
+});
+
+test("a press on the toolbar places its menu and leaves the spaces below it their own press", () => {
+  const f = fixture(), press = { position: { x: 200, y: 12 }, bounds: { x: 0, y: 0, width: 268, height: 31 } };
+  let placed; f.view.viewMenu = at => { placed = at; };
+  find(f.render(), "space-toolbar").events.on_mouse_down(press, f.cx); find(f.render(), "space-view").events.on_click({}, f.cx); assert.equal(placed, press);
+  const space = find(f.render(), "space-docs"); space.events["on_mouse_down left"]({}, f.cx); assert.deepEqual(f.view.drag, { kind: "space", id: "docs" });
+  space.events["on_mouse_up left"]({}, f.cx); assert(f.commands.some(([name, args]) => name === "space.select" && args.id === "docs"));
 });
 
 test("production search filters only the drawing and drag-to-group still uses full membership", () => {

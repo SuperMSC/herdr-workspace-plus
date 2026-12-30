@@ -379,7 +379,7 @@ export default class Preview {
           const content = selected && point
             ? h_flex().gap(0).whitespace_nowrap().text_size(this.fontSize)
               .child(div().child(point.before))
-              .child(div().id('matched-column').bg(t.accent).text_color(t.background).child(point.focus))
+              .child(div().id('matched-column').bg(t.accent).text_color(t.background.slice(0, 7)).child(point.focus))
               .child(div().child(point.after))
             : div().min_w(0).text_size(this.fontSize).child(row.text || ' ');
           return h_flex().min_h(Math.ceil(this.fontSize * 1.8)).flex_none().px(8).gap(10)
@@ -397,7 +397,7 @@ export default class Preview {
     }
     if (kind === 'csv' || kind === 'tsv') return body
       .when(Boolean(this.table.error || this.table.truncated), el => el.child(div().p(8).text_size(TYPE.sm).text_color(t.blocked).child(this.table.error || 'Table limited to 500 rows and 40 columns')))
-      .child(v_flex().id('table-file-preview').flex_1().min_h(0).overflow_scroll().children(this.table.rows.map((row, i) => h_flex().id(`table-row-${i}`).min_h(28).flex_none().bg(i === 0 ? t.surface : cardFill(t)).border_b(1).border_color(t.border).child(div().w(40).flex_none().p(6).text_color(t.dim).text_size(TYPE.xs).child(String(i + 1))).children(row.map(cell => div().w(160).flex_none().p(6).border_r(1).border_color(t.border).text_size(this.fontSize).child(clip(cell, 3000)))))));
+      .child(v_flex().id('table-file-preview').flex_1().min_h(0).overflow_scroll().children(this.table.rows.map((row, i) => h_flex().id(`table-row-${i}`).min_h(28).flex_none().bg(i === 0 ? t.raised : cardFill(t)).border_b(1).border_color(t.border).child(div().w(40).flex_none().p(6).text_color(t.dim).text_size(TYPE.xs).child(String(i + 1))).children(row.map(cell => div().w(160).flex_none().p(6).border_r(1).border_color(t.border).text_size(this.fontSize).child(clip(cell, 3000)))))));
     return body.child(div().p(10).text_color(t.dim).child('No preview available'));
   }
 }

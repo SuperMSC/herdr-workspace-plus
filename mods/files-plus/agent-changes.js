@@ -5,7 +5,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, VirtualListScrollHandle } from "gpui-base";
 import { appHome, checking, closeOverlay, exec, focused, settings, shared, terminals, theme, window } from "herdr";
 import { TYPE } from "./type-scale.js";
-import { diffRows, inlineDisplay, splitDisplay, splitRows, diffCounts } from "./git-model.js";
+import { diffRows, diffLayout, diffCounts } from "./git-model.js";
 import { diffView, splitHeader } from "./git-diff.js";
 import { privacyEnabled } from "./privacy.js";
 import { changesInScope, hasRecentOverlap, reviewSessions } from "./agent-changes-model.js";
@@ -122,12 +122,21 @@ export default class AgentChanges {
   }
 
   setDiff(lines) {
-    const rows = diffRows(lines);
-    this.count = diffCounts(rows);
-    this.rows = inlineDisplay(rows);
-    this.split = splitDisplay(splitRows(rows));
-    this.diffWidth = Math.max(300, ...this.rows.map(row => row.text.length * 7 + 125));
+    this.rawRows = diffRows(lines);
+    this.count = diffCounts(this.rawRows);
+    Object.assign(this, diffLayout(this.rawRows, this.diffMode));
     this.diffScroll.scroll_to_item(0);
+  }
+
+  // In a task of its own, which may take longer than a click.
+  showDiffAs(mode, cx) {
+    cx.spawn(async cx => {
+      if (this.disposed || this.diffMode === mode) return;
+      this.diffMode = mode;
+      Object.assign(this, diffLayout(this.rawRows, mode));
+      this.diffScroll.scroll_to_item(0);
+      cx.notify();
+    });
   }
 
   pick(row, cx) {
@@ -210,7 +219,7 @@ export default class AgentChanges {
         .child(v_flex().flex_1().min_h(0).min_w(0).gap(5)
           .child(h_flex().flex_none().gap(6).items_center()
             .child(hoverHint(t, "agent-changes-selection", div().flex_1().min_w(0).truncate().child(this.selected || "Working tree"), this.selected || "", div().flex_1().min_w(0)))
-            .child(button("split", split ? "Inline" : "Side by side", false, false, cx => { this.diffMode = split ? "inline" : "split"; this.diffScroll.scroll_to_item(0); cx.notify(); })))
+            .child(button("split", split ? "Inline" : "Side by side", false, false, cx => this.showDiffAs(split ? "inline" : "split", cx))))
           .when(Boolean(row?.writers.length), el => el.child(dialogScroll(v_flex().flex_none().max_h(88), v_flex().id("agent-writer-times").max_h(88).flex_none()
             .children(row.writers.map(writer => {
               const agent = agents[writer.index];

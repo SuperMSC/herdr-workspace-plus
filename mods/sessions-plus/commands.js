@@ -1,4 +1,4 @@
-import { hoverHint } from "./glass.js";
+import { hoverHint, field } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { refreshButton } from "./refresh-button.js";
 import { TYPE } from "./type-scale.js";
@@ -198,11 +198,11 @@ export default class Commands {
       .child(div().flex_1().min_h(0).border_1().border_color(t.border).rounded(5).child(Editor.new(this.outputEditor).size_full()));
     else if (this.form) body = v_flex().flex_1().min_h(0).gap(8)
       .child(div().font_semibold().child(this.form.id ? "Edit command" : "New command"))
-      .child(Input.new(this.title).h(32).border_1().border_color(t.border).rounded(5))
+      .child(field(t, Input.new(this.title).h(32).px(9)))
       .child(div().text_size(TYPE.xs).text_color(t.muted).child("Working folder"))
-      .child(Input.new(this.cwd).h(32).border_1().border_color(t.border).rounded(5))
+      .child(field(t, Input.new(this.cwd).h(32).px(9)))
       .child(div().text_size(TYPE.xs).text_color(t.muted).child("Literal argv · JSON array · shell syntax requires an explicit shell executable"))
-      .child(div().flex_1().min_h(100).border_1().border_color(t.border).rounded(5).child(Textarea.new(this.argv).size_full()))
+      .child(field(t, div().flex_1().min_h(100)).child(Textarea.new(this.argv).size_full()))
       .child(h_flex().gap(8).justify_end().child(hoverHint(t, "commands-back", button("commands-form-back", "Back · keep draft", cx => this.back(cx)), "Form drafts are kept locally.")).child(button("commands-form-save", "Save command", cx => this.save(cx), false, true)));
     else body = v_flex().flex_1().min_h(0).gap(8)
       .child(h_flex().flex_none().gap(8).items_center().child(button("commands-new", "New command", cx => this.openForm(null, cx), !this.context)).child(div().flex_1())
