@@ -44,7 +44,7 @@ import { createTrashClient } from "./trash-client.js";
 import { providerIcon } from "./icons.js";
 import { projectContext } from "./project-context.js";
 import { reconcileZen, zenFooter } from "./zen-model.js";
-import { hoverHint, hoverDetails, rowDetails, cardFill, headerRule, panelEdges, glassDialog, popoverSurface, openOverlay, menuRow, stepRow, tick, field, emptyState, withinPanel, onSide, withRetry } from "./glass.js";
+import { hoverHint, hoverDetails, rowDetails, cardFill, headerRule, panelEdges, glassDialog, popoverSurface, openOverlay, menuRow, stepRow, tick, field, emptyState, onSide, withRetry } from "./glass.js";
 
 const FILTER_WIDTH = 180, FILTER_PADDING = 8;
 
@@ -386,15 +386,15 @@ export default class SessionsPlus extends View {
     openOverlay({ mod: "sessions-plus", kind: "dialog", width: Math.min(940, viewport.width / zoom * .93), height: Math.min(role === "presets" ? 780 : 730, viewport.height / zoom * .9), props: { role, context: { root: current.cwd, on: current.on }, target, node: this.p?.node, stores: this.p?.stores } });
   }
 
-  actionsRow(row, press = null) {
+  actionsRow(row) {
     const on = row.remote && row.address?.includes("/") ? row.address.slice(0, row.address.lastIndexOf("/")) : null;
     const promptTarget = row.live ? promptTargets(agents(), terminals(), panes()).find(target => target.address === row.address && target.created === row.updated) : null;
     const forkToken = canFork(row) ? `${Date.now()}-${Math.random()}` : null;
     this.forkTarget = forkToken ? { token: forkToken, row: { ...row } } : null;
     const viewport = globalThis.window?.viewport_size?.()?.height ?? Infinity, zoom = Number(settings().zoom) || 1;
     const items = 8 + (forkToken ? 1 : 0), note = row.live || row.remote || window()?.platform !== "macos";
-    openOverlay(withinPanel(press, { mod: "sessions-plus", kind: "popup", width: 230, height: Math.min(viewport / zoom * .85, actionsHeight(items, note)),
-      props: { role: "actions", target: { ...row }, project: { root: row.cwd, on }, promptTarget: promptTarget || null, forkToken, node: this.p.node, stores: this.p.stores } }));
+    openOverlay({ mod: "sessions-plus", kind: "popup", width: 230, height: Math.min(viewport / zoom * .85, actionsHeight(items, note)),
+      props: { role: "actions", target: { ...row }, project: { root: row.cwd, on }, promptTarget: promptTarget || null, forkToken, node: this.p.node, stores: this.p.stores } });
   }
 
   restoreRow(row) {
@@ -468,7 +468,7 @@ export default class SessionsPlus extends View {
   }
 
   toolbarPopover(id, title, glyph, content, active = false) {
-    const t = onSide(theme(), "right"), open = this.panelMenu === id;
+    const t = theme(), open = this.panelMenu === id;
     const trigger = hoverHint(t, id, div().id(id).size(24).p(0).rounded(4).flex_none().flex().items_center().justify_center()
       .text_color(open || active ? t.accent : t.muted).cursor_pointer().hover(el => el.bg(t.hover).text_color(t.foreground)).accessibility_label(title).child(svg(glyph).size(14).flex_none()), title);
     return div().flex_none().child(Popover.new(id + "-popover").open(open).anchor("top_right")
@@ -480,7 +480,7 @@ export default class SessionsPlus extends View {
   }
 
   toolsMenu() {
-    const t = theme(), menuContext = { ...(this.toolContext || location()) }, items = [
+    const t = onSide(theme(), "right"), menuContext = { ...(this.toolContext || location()) }, items = [
       { id: "sessions-notes", title: "Project and session notes", icon: "notes", action: () => this.openNotes() },
       { id: "sessions-commands", title: "Project commands", icon: "commands", action: () => this.openCommands() },
       { id: "sessions-prompts", title: "Pending prompts", icon: "prompt-queue", action: () => this.openPrompts() },
@@ -576,7 +576,7 @@ export default class SessionsPlus extends View {
         .when(!detailed, el => el.h(30)).bg(row.focused ? t.selected : "#00000000")
         .hover(el => el.bg(t.hover)).cursor_pointer().on_click((_e, cx) => this.open(row, cx))
         .on_hover((on, cx) => { if (on && this.near !== row.key) { this.near = row.key; cx.notify(); } })
-        .on_mouse_down("right", (press, cx) => { cx.stop_propagation(); this.actionsRow(row, press); })
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.actionsRow(row); })
         .child(h_flex().h(20).gap(6).items_center().min_w(0)
           .child(providerIcon(row.provider, 16, 15))
           .child(div().id("session-title-" + row.key).flex_1().min_w(0).truncate().text_size(TYPE.md).child(title))
@@ -587,7 +587,7 @@ export default class SessionsPlus extends View {
           .child(div().id("session-action-slot-" + row.key).w(24).h(24).flex_none()
             .child(hoverDetails(t, "hint-session-name-" + row.key, div().id("session-name-" + row.key).size(24).p(0).flex().items_center().justify_center().rounded(4).text_color(t.muted).cursor_pointer().hover(el => el.bg(t.hover)).accessibility_label("Session actions")
               .on_click((_event, cx) => { cx.stop_propagation(); this.actionsRow(row); })
-              .child(svg("mods/sessions-plus/more.svg").size(14)), "Session actions", t.hints, null, null, 500, near, true))))
+              .child(svg("mods/sessions-plus/more.svg").size(14)), "Session actions", "top_center", null, null, 500, near, true))))
         .when(detailed, el => el.child(div().id("session-detail-" + row.key).pl(glass ? 22 : 21).pr(30).min_w(0).truncate().text_size(TYPE.xs).text_color(t.muted).child(subtitle)))
         .when(detailed && this.all && Boolean(row.cwd), el => el.child(div().pl(glass ? 22 : 21).pr(30).min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(cwd)));
       return rowDetails(t, "session-" + row.key, entry, full, "session", null, near);
@@ -646,7 +646,7 @@ export default class SessionsPlus extends View {
   }
 
   renderTrash() {
-    const t = onSide(theme(), "right");
+    const t = theme();
     const button = (id, label, callback) => div().id(id).px(7).py(5).rounded(5).cursor_pointer().text_color(t.muted).hover(el => el.bg(t.hover)).on_click(callback).child(label);
     return v_flex().id("sessions-trash-view").size_full().min_h(0).bg(t.surface).text_color(t.foreground).text_size(TYPE.md)
       .child(h_flex().px(8).py(5).gap(5).items_center().flex_none()

@@ -1,4 +1,4 @@
-import { hoverHint, hoverDetails, measureRow, rowDetails, menuSurface, menuRow, openOverlay, programIcon, withinPanel, onSide, withRetry } from "./glass.js";
+import { hoverHint, hoverDetails, measureRow, rowDetails, menuSurface, menuRow, openOverlay, programIcon, withRetry } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { privacyGuard } from "./privacy.js";
 import { hn } from "./names.js";
@@ -247,7 +247,7 @@ export default class Agents extends View {
   render(cx) { return withRetry(this, cx, () => this.draw(cx)); }
   draw(cx) {
     const mask = privacyGuard("Agents", props() ?? {}); if (mask) return mask;
-    const t = onSide(theme(), "left");
+    const t = theme();
     if (props()?.sortMenu) return this.sortMenu(t);
     const collapsed = narrow();
     const sort = sortOf(shared(SORT_KEY)), pins = pinModeOf(shared(PIN_KEY)).id;
@@ -395,10 +395,10 @@ export default class Agents extends View {
           cx.notify();
         })
         .on_click(() => run("pane.focus", { pane: a.pane }))
-        .on_mouse_down("right", (press, cx) => {
+        .on_mouse_down("right", (_e, cx) => {
           cx.stop_propagation();
-          openOverlay(withinPanel(press, { mod: "sessions-plus", kind: "popup", width: 196, height: 74,
-            props: { role: "agent-menu", address: a.address, created: byAddress.get(a.address)?.created_ms } }));
+          openOverlay({ mod: "sessions-plus", kind: "popup", width: 196, height: 74,
+            props: { role: "agent-menu", address: a.address, created: byAddress.get(a.address)?.created_ms } });
         })
         .when(Boolean(pic), el => el.child(div().id(`agent-fold-${a.address}`)
           .when(subs.length > 0, el => el.on_click((_e, cx) => {
@@ -462,7 +462,6 @@ export default class Agents extends View {
         el.child(
           h_flex()
             .id("ag-toolbar")
-            .on_mouse_down("left", press => { this.press = press; })
             .w_full()
             .px(16)
             .h(41)
@@ -478,7 +477,7 @@ export default class Agents extends View {
                 .text_size(TYPE.sm)
                 .text_color(t.dim)
                 .hover((s) => s.text_color(t.foreground))
-                .on_click(() => openOverlay(withinPanel(this.press, { mod: "agents-plus", kind: "popup", width: 200, height: 232, props: { sortMenu: true } }, 8)))
+                .on_click(() => openOverlay({ mod: "agents-plus", kind: "popup", width: 200, height: 232, props: { sortMenu: true } }))
                 .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)), `Sort agents: ${sort.label} · Pinned: ${pinModeOf(shared(PIN_KEY)).label}`, null, "top_right"),
             ),
         ),

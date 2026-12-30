@@ -8,7 +8,7 @@ Native Herdr mods for files, Git changes, saved agent sessions, project navigati
 
 ## Workspace popups
 
-The glass layout uses the same rounded cards for task, project and session details, workspace close confirmations and rename prompts. Menus and hints of the sidebar and the right panel stay on their panel, except those of the collapsed rail, which has no room for them. When a menu is open, the originating sidebar hides its details. Hide names suppresses live terminal previews.
+The glass layout uses the same rounded cards for task, project and session details, workspace close confirmations and rename prompts. When a menu is open, the originating sidebar hides its details. Hide names suppresses live terminal previews.
 
 In the glass layout the details of an agent show its icon and state, its last terminal lines and, below them, its model, context and prompt cache.
 
@@ -17,6 +17,14 @@ Details of a sidebar or Sessions row are never wider than the row. They open aft
 In the glass layout with **Sidebar button** set to **Fold to rail**, **Fold sidebar** goes straight to the narrowest rail, 44px, which you could already reach by dragging. Expanding returns to the width you folded from.
 
 Run `node update.mjs`, `node configure-toolbar.mjs` and `node configure-launcher.mjs` in order. Supported Herdr releases also get private worktree, machine setup, picker, keybind help and notification views. The launcher only remaps stock shortcuts in this layout. Custom shortcuts and custom notification views stay in place. Short hints on buttons, tabs, file paths and charts use compact cards. Multi-line hints keep the heading and details separate. Other themes use the built-in tooltip. System dialogs, Settings and prompts opened directly by Herdr retain their original appearance.
+
+## Unreleased
+
+For an existing installation, run `node update.mjs` and then `node configure-toolbar.mjs`.
+
+- **Menus, details and hints take on the glass under them.** They all had one nearly black color. Now each has the color of the glass where it opens: bluer towards the corners, grayer in the middle. Menus and details also change from one side to the other as the glass does, and the terminal lines in the details of an agent lie on a darker piece of it. This includes the menus of the terminals and the tab bar. Herdr cannot blur what lies behind a card, so nothing shows through them. Dialogs, notifications and layouts with a picture of your own stay as they were.
+- **Menus may reach over the terminals again.** Those of the sidebar and the right panel open right at the pointer and in their full width. They no longer move back or get narrower to stay on their panel. Hints of controls open below them.
+- The menu of a terminal has no dark notches in its upper corners any more.
 
 ## 0.30.0
 

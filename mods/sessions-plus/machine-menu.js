@@ -49,7 +49,7 @@ export default class MachineMenu {
   }
   render() {
     const t = theme(), rows = this.choices(), at = Math.min(this.index, rows.length - 1);
-    return menuSurface(t, v_flex().id("workspace-machines").w_full().min_h(0).p(5).track_focus(this.focus))
+    return menuSurface(t, v_flex().id("workspace-machines").w_full().min_h(0).p(5).track_focus(this.focus), false, { width: 220, height: Math.min(this.p.menuHeight, rows.length * 31 + 10) })
       .text_size(TYPE.md).text_color(t.foreground)
       .on_key_down((e, cx) => {
         if (e.key === "escape") closeOverlay(this.p.overlay);

@@ -2,7 +2,7 @@
 // Gives the installed layout the glass look, or brings the tab bar of a glass layout up to date.
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { companionOverlays, connectDialogs, hasTrack, styledCompanion, connectMenu, overflowMenu, raisedTabs, styledMenu, pinBar, tabActions, tabHints, tabIcons, tabNames, tabRows, tabScroll } from "./workspace-menus.mjs";
+import { companionOverlays, connectDialogs, hasTrack, styledCompanion, connectMenu, overflowMenu, raisedTabs, styledMenu, pinBar, tabActions, tabGlass, tabHints, tabIcons, tabNames, tabRows, tabScroll } from "./workspace-menus.mjs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -178,7 +178,7 @@ export function withGlass(home, layout, notes = [], kept = undefined) {
     else {
       if (exists && before === null) writeFileSync(file, helper, { flag: "wx" });
       else if (before && before !== helper) replaceFile(file, before, helper);
-      bar.code = tabScroll(tabNames(tabRows(tabIcons(tabHints(connectDialogs("tabs", canPin ? pinBar(overflow) ?? overflow : overflow, companions))))));
+      bar.code = tabGlass(tabScroll(tabNames(tabRows(tabIcons(tabHints(connectDialogs("tabs", canPin ? pinBar(overflow) ?? overflow : overflow, companions)))))));
       const raised = raisedTabs(bar.code);
       if (raised) bar.code = raised; else notes.push("This tab bar cannot get its groove. Check your installed version.");
       if (canPin && !bar.code.includes("const pins = pinnedTabs(")) notes.push("This tab bar cannot show pins. Check your installed version.");

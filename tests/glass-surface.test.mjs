@@ -21,12 +21,12 @@ const FROSTED = { background: "#1a1f2900", popover: "#28303c", foreground: "#eee
   glass_side: "#00000000", glass_rim: "#ffffff99" };
 const CARDS = { ...FROSTED, background: "#0e131b", glass_side: "#0d111866" };
 
-function surfaces(t, painted = true) {
+function surfaces(t, painted = true, { layout, layoutOptions, props, settings, size = { width: 2000, height: 1125 }, pointer = { x: 0, y: 0 }, opened } = {}) {
   const paths = [], builder = () => { const path = { ops: [] }; return new Proxy(path, { get: (own, key, self) => key in own ? own[key] : key === "build" ? () => own : (...args) => { own.ops.push([key, ...args]); return self; } }); };
   const previous = globalThis.window;
   t.after(() => { globalThis.window = previous; });
-  globalThis.window = painted ? { paint_path: (path, fill) => { paths.push({ path, fill }); return element(); } } : undefined;
-  const glass = glassFixture(element, { fill: builder, stroke: builder }, { linear_gradient: (angle, from, to) => [angle, from, to] }, element, undefined, { svg: file, image: file });
+  globalThis.window = painted ? { paint_path: (path, fill) => { paths.push({ path, fill }); return element(); }, viewport_size: () => size, mouse_position: () => pointer } : undefined;
+  const glass = glassFixture(element, { fill: builder, stroke: builder }, { linear_gradient: (angle, from, to) => [angle, from, to] }, element, settings, { svg: file, image: file, layout, layoutOptions, props, theme: () => FROSTED, openOverlay: opened });
   return { ...glass, paths };
 }
 
@@ -44,6 +44,78 @@ test("menus, dialogs and hover cards stay solid over a window that lets everythi
   assert.equal(last(hoverDetails(FROSTED, "x", element(), "One line").hoverContent, "bg"), "#28303c");
   // A dialog draws nothing of its own unless the pack opened it without Herdr's frame.
   const plain = body(); assert.equal(glassDialog({}, plain), plain);
+});
+
+// The window of the tests below lies on the pack's picture.
+const screen = (image = "mods/files-plus/glass/deep-blue.jpg") => () => ({ background: { image } });
+const rgb = color => [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)), light = color => rgb(color).reduce((a, b) => a + b);
+const filled = paths => paths.find(({ fill }) => fill[1].length === 7);
+
+test("a menu has the color of the glass where it opens, and changes across like the glass", t => {
+  const menu = (x, y, options = {}) => { const { menuSurface, paths } = surfaces(t, true, { layout: screen(options.image), layoutOptions: () => ({ frosted: options.frosted ?? "soft" }), props: () => ({ overlay: "o1", workspaceAt: { x, y, width: 200, height: 300 } }) });
+    return { fill: last(menuSurface(options.theme ?? FROSTED, element()), "bg"), sheet: filled(paths)?.fill }; };
+  const corner = menu(20, 60), low = menu(20, 600), right = menu(1700, 500), middle = menu(900, 500);
+  assert.match(corner.fill, /^#[\da-f]{6}$/);
+  // The picture is bluest in the corner. It is even and grayer half way down, on both sides and over the terminals.
+  assert(light(corner.fill) > light(low.fill) + 30); assert(rgb(corner.fill)[2] - rgb(corner.fill)[0] > rgb(low.fill)[2] - rgb(low.fill)[0] + 10);
+  for (const other of [right, middle]) { assert(other.sheet); assert(Math.abs(light(low.fill) - light(other.fill)) < 25); }
+  // In the corner it gets lighter to the left and up, so the sheet runs that way and the fill is its middle.
+  const [angle, from, to] = corner.sheet; assert(angle > 270 && angle < 360, String(angle)); assert(light(from) < light(corner.fill) && light(corner.fill) < light(to));
+  // Without the frost nothing gray shows through the picture, nor through the menu.
+  assert(light(menu(900, 500, { frosted: "off" }).fill) < light(middle.fill) - 20);
+  // Over cards and over a picture of your own the solid color stays.
+  assert.deepEqual(menu(20, 60, { theme: CARDS }), { fill: "#0e131b", sheet: undefined }); assert.deepEqual(menu(20, 60, { image: "/pictures/mine.jpg" }), { fill: "#1a1f29", sheet: undefined });
+});
+
+test("a menu that was opened by others goes by its size and the pointer it opened at", t => {
+  let pointer = { x: 20, y: 60 }, overlay = "o1", zoom = 1;
+  const draw = framed => { const { menuSurface, paths } = tool; paths.length = 0; const body = menuSurface(FROSTED, element(), framed, { width: 200, height: 100 }); return { fill: last(body, "bg"), rounded: last(body, "rounded"), ops: filled(paths).path.ops }; };
+  const tool = surfaces(t, true, { layout: screen(), props: () => ({ overlay }), settings: () => ({ zoom }) }); globalThis.window.mouse_position = () => pointer;
+  const first = draw(false); pointer = { x: 900, y: 600 };
+  assert.equal(draw(false).fill, first.fill, "It stays where it opened"); assert.equal(first.rounded, 14); assert.deepEqual(first.ops[0], ["move_to", "7.00%", "0%"]);
+  // Herdr's frame around a terminal menu has smaller corners, and so has all that is drawn in it.
+  overlay = "o2"; const framed = draw(true); assert.notEqual(framed.fill, first.fill); assert.equal(framed.rounded, 7); assert.deepEqual(framed.ops[0], ["move_to", "3.50%", "0%"]);
+  assert.deepEqual(tool.paths.map(({ path }) => path.ops[0]).find(op => op[1] === 0), ["move_to", 0, 7]);
+});
+
+test("lists, cards and hints take the glass where they open, and a dialog's keep its color", t => {
+  const at = (pointer, options = {}) => { const { onSide, aboveFooter, popoverSurface, hoverDetails } = surfaces(t, true, { layout: screen(), pointer, props: () => options.props ?? {} }), theme = options.theme ?? FROSTED;
+    const hover = text => last(hoverDetails(theme, "x", element(), text).hoverContent, "bg"), list = t => last(popoverSurface(t, element()), "bg");
+    return { left: list(onSide(theme, "left")), middle: list(onSide(theme, "middle")), card: hover("Title\nmore"), hint: hover("One line"), footer: list(aboveFooter(theme, -360)) }; };
+  const top = at({ x: 40, y: 40 }), low = at({ x: 900, y: 600 });
+  assert.equal(top.card, top.hint); assert(light(top.card) > light(low.card) + 30); assert.equal(top.left, low.left, "A list stays put while the pointer moves");
+  assert(light(top.left) > light(top.middle)); assert.notEqual(top.footer, "#1a1f29");
+  const solid = { left: "#1a1f29", middle: "#1a1f29", card: "#1a1f29", hint: "#28303c", footer: "#1a1f29" };
+  assert.deepEqual(at({ x: 40, y: 40 }, { props: { overlay: "o1" } }), solid);
+  assert.deepEqual(at({ x: 40, y: 40 }, { theme: CARDS }), { left: "#0e131b", middle: "#0e131b", card: "#0e131b", hint: "#28303c", footer: "#0e131b" });
+  // What a menu shows has the menu's own color, wherever the pointer is.
+  const menu = at({ x: 900, y: 600 }, { props: { overlay: "o1", workspaceAt: { x: 0, y: 0, width: 200, height: 100 } } }); assert.equal(menu.hint, menu.left); assert(light(menu.hint) > light(low.hint) + 30);
+});
+
+test("a details card changes across like the glass once its size is known, and holds its place under a moving pointer", t => {
+  let pointer = { x: 100, y: 40 }, asked = 0; const cx = { notify() { asked++; } };
+  const tool = surfaces(t, true, { layout: screen(), props: () => ({}) }); globalThis.window.mouse_position = () => pointer;
+  const draw = (id = "a") => { tool.paths.length = 0; const body = tool.hoverDetails(FROSTED, id, element(), "Title\nmore").hoverContent; return { body, fill: last(body, "bg"), sheet: filled(tool.paths) }; };
+  const first = draw(); assert.equal(first.sheet, undefined); assert.match(first.fill, /^#[\da-f]{6}$/); assert.notEqual(first.fill, "#1a1f29");
+  last(first.body, "on_size_change")({ width: 250, height: 200 }, cx); assert.equal(asked, 1);
+  const known = draw(); assert.deepEqual(known.sheet.path.ops[0], ["move_to", "5.60%", "0%"]); last(known.body, "on_size_change")({ width: 250, height: 200.5 }, cx); assert.equal(asked, 1);
+  pointer = { x: 220, y: 200 }; assert.equal(draw().fill, known.fill);
+  draw("b"); assert.equal(draw().fill, known.fill, "The other rows of a list draw theirs too");
+  pointer = { x: 220, y: 900 }; assert.notEqual(draw().fill, known.fill); assert.equal(draw("b").sheet, undefined);
+});
+
+test("a card that a menu shows has its color, not a sheet of the menu's size", t => {
+  const { hoverDetails, popoverSurface, paths } = surfaces(t, true, { layout: screen(), props: () => ({ overlay: "o1", workspaceAt: { x: 0, y: 0, width: 200, height: 100 } }) });
+  hoverDetails(FROSTED, "x", element(), "Title\nmore"); popoverSurface(FROSTED, element()); assert.equal(filled(paths), undefined);
+});
+
+test("a menu is told where Herdr puts it, unless a dialog opens it", t => {
+  const open = (spec, props = {}, layout = screen()) => { let got; surfaces(t, true, { layout, props: () => props, pointer: { x: 1990, y: 1100 }, opened: spec => { got = spec; } }).glassOverlay({ mod: "sessions-plus", kind: "popup", width: 200, height: 300, ...spec }); return got; };
+  assert.deepEqual(open({ at: { x: 30, y: 80 }, props: { role: "menu" } }).props, { role: "menu", workspaceAt: { x: 30, y: 80, width: 200, height: 300 }, workspaceFrame: "popup" });
+  // Without a place of its own it opens at the pointer, and never outside the window.
+  const first = open({}).props; assert.deepEqual(first.workspaceAt, { x: 1800, y: 825, width: 200, height: 300 });
+  assert(open({}, { overlay: "o1", ...first }).props.workspaceAt, "A menu may open another");
+  for (const props of [open({}, { overlay: "o1" }).props, open({ kind: "dialog" }).props, open({}, {}, () => null).props]) assert.equal(props.workspaceAt, undefined);
 });
 
 test("a drawing of the row's own gets a hover card as wide as the row", t => {

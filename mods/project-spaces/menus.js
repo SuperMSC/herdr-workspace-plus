@@ -1,4 +1,4 @@
-import { hoverHint, hasCompanion, workspaceDialog, menuSurface, menuRow, stepRow, tick, openOverlay, withinPanel, onSide } from "./glass.js";
+import { hoverHint, hasCompanion, workspaceDialog, menuSurface, menuRow, stepRow, tick, openOverlay, onSide } from "./glass.js";
 // Popup menus for Project Spaces: a space's menu, a project group's menu, and the view menu.
 // Each is the same mod opened as an overlay with props.role; changes go through shared state.
 
@@ -45,15 +45,15 @@ function iconItem(key, name) {
   return { label: "Project icon…", icon: "folder", act: () => openOverlay({ mod: MOD, kind: "dialog", width: PICKER_WIDTH, height: PICKER_HEIGHT, props: { role: "icon-picker", key, name } }) };
 }
 
-/** Open a menu role at the pointer, sized to its rows. `press` keeps it on the sidebar: see `withinPanel`. */
-export function openMenu(role, props, tooltipScope = null, press = null, inset = 0) {
+/** Open a menu role at the pointer, sized to its rows. */
+export function openMenu(role, props, tooltipScope = null) {
   const tooltipToken = tooltipScope ? beginMenuTooltip(tooltipScope) : null;
   try {
     const viewport = globalThis.window?.viewport_size?.()?.height;
     const limit = viewport ? viewport / (settings().zoom || 1) * 0.85 : Infinity;
     const height = Math.min(limit, role === "view-menu" && props.unified ? 720 : 680, 10 + itemsHeight(menuItems(role, props)));
-    const overlay = openOverlay(withinPanel(press, { mod: MOD, kind: "popup", width: 236, height,
-      props: { role, ...props, menuHeight: height, ...(tooltipToken ? { tooltipScope, tooltipToken } : {}) } }, inset));
+    const overlay = openOverlay({ mod: MOD, kind: "popup", width: 236, height,
+      props: { role, ...props, menuHeight: height, ...(tooltipToken ? { tooltipScope, tooltipToken } : {}) } });
     if (typeof overlay !== "string" || !overlay) throw new Error("The workspace menu could not be opened.");
     return overlay;
   } catch (error) {
@@ -215,7 +215,7 @@ export class Menu {
   swatches(key, t) {
     const current = state().groups[key]?.color ?? null;
     const dot = (color, n) => hoverHint(t, `swatch-${n}`, div().id(`swatch-${n}`).size(18).rounded(9).cursor_pointer()
-      .bg(color ? t[color] : t.raised).border_2().border_color(current === color ? t.foreground : t.popover)
+      .bg(color ? t[color] : t.raised).border_2().border_color(current === color ? t.foreground : t.float || t.popover)
       .when(!color, el => el.border_color(current === null ? t.foreground : t.border))
       .on_click((_e, cx) => { save(setGroupColor(state(), key, color)); cx.notify(); }), color ? "Project color" : "Automatic color");
     return h_flex().h(31).flex_none().px(8).gap(8).items_center()

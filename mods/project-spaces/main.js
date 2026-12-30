@@ -20,7 +20,7 @@ import { Menu, openMenu } from "./menus.js";
 import Prompt from "./prompt.js";
 import IconPicker from "./icon-picker.js";
 import UnifiedSidebar from "./unified.js";
-import { hoverHint, edges, glassDialog, hoverDetails, rowDetails, hasCards, keycap, field, onSide, withRetry } from "./glass.js";
+import { hoverHint, edges, glassDialog, hoverDetails, rowDetails, hasCards, keycap, field, withRetry } from "./glass.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -425,8 +425,7 @@ export default class ProjectSpaces extends View {
 
   // ---- menus ----
 
-  // `press` is the mouse-down that asked for the menu, which keeps it on the sidebar.
-  spaceMenu(row, press) {
+  spaceMenu(row) {
     const key = this.state().assign[row.w.id] ?? row.auto.key;
     const props = {
       space: { id: row.w.id, name: row.w.name, machine: row.w.machine ?? null, folder: row.place || row.w.folder },
@@ -438,10 +437,10 @@ export default class ProjectSpaces extends View {
       groups: (this.lastProjects ?? []).map(g => ({ key: g.key, name: g.name })),
       ...(this.unifiedView ? { unified: true } : {}),
     };
-    openMenu("space-menu", props, this.menuScope(), press);
+    openMenu("space-menu", props, this.menuScope());
   }
 
-  groupMenu(group, press) {
+  groupMenu(group) {
     const st = this.state();
     const props = {
       group: { key: group.key, name: group.name, folder: group.folder, machine: group.machine, custom: group.custom, manual: group.manual },
@@ -449,12 +448,12 @@ export default class ProjectSpaces extends View {
       sort: st.sort,
       ...(this.unifiedView ? { unified: true, members: group.rows.map(row => ({ id: row.w.id, machine: row.w.machine ?? null, autoKey: row.auto.key })) } : {}),
     };
-    openMenu("group-menu", props, this.menuScope(), press);
+    openMenu("group-menu", props, this.menuScope());
   }
 
-  viewMenu(press) {
+  viewMenu() {
     const props = { keys: (this.lastGroups ?? []).filter(g => g.header).map(g => g.key), ...(this.unifiedView ? { unified: true } : {}) };
-    openMenu("view-menu", props, this.menuScope(), press, 8);
+    openMenu("view-menu", props, this.menuScope());
   }
 
   // ---- drawing ----
@@ -532,7 +531,7 @@ export default class ProjectSpaces extends View {
       .on_mouse_down("left", () => this.press("group", group.key))
       .on_mouse_move((_e, cx) => this.enter("group", group.key, group.machine, cx))
       .on_mouse_up("left", (_e, cx) => this.dropOnGroup(group, cx))
-      .on_mouse_down("right", press => { if (project) this.groupMenu(group, press); })
+      .on_mouse_down("right", () => { if (project) this.groupMenu(group); })
       .child(h_flex().w(tree ? 18 : 11).when(tree, el => el.h(18)).flex_none().items_center().justify_center().child(svg(chrome(group.folded ? "chevron-right" : "chevron-down")).size(11).text_color(t.dim)))
       .when(project, el => el.child(projectIcon ? projectIcon.mr(tree ? 3 : 0) : markTile(t, 18, mark.background).mr(tree ? 3 : 0)
         .text_size(TYPE.xs).font_bold().text_color(mark.foreground).child(tree ? projectInitial(groupName) : [...groupName][0]?.toUpperCase() ?? "?")))
@@ -604,7 +603,7 @@ export default class ProjectSpaces extends View {
       .on_mouse_down("left", () => this.press("space", w.id))
       .on_mouse_move((_e, cx) => this.enter("space", w.id, w.machine, cx))
       .on_mouse_up("left", (_e, cx) => this.dropOnSpace(r, cx))
-      .on_mouse_down("right", press => this.spaceMenu(r, press))
+      .on_mouse_down("right", () => this.spaceMenu(r))
       .child(marker)
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(h_flex().min_w(0).gap(6).items_center().when(tree, el => el.h(18).line_height("18px")).child(div().flex_shrink(0).when(!tree, el => el.max_w(nested ? 140 : 150)).when(tree, el => el.flex_shrink(1).min_w(0)).truncate().text_color(t.foreground).when(tree, el => el.font_medium().text_size(TYPE.md).when(!nested, el => el.font_semibold().text_size(TYPE.md))).child(spaceName))
@@ -653,7 +652,7 @@ export default class ProjectSpaces extends View {
     if (this.role) return glassDialog(this.p, this.role.render(cx));
     const filter = shared(FILTER_KEY);
     if (["all", "active", "attention"].includes(filter)) this.projectFilter = filter;
-    const t = onSide(theme(), "left");
+    const t = theme();
     const collapsed = narrow();
     const st = this.state();
     const snapshots = this.unifiedView ? { spaces: spaces(), agents: agents(), terminals: terminals(), panes: panes(), focus: focused() } : null;
@@ -706,8 +705,8 @@ export default class ProjectSpaces extends View {
         .child(svg(chrome("plus")).size(12)).child(machines().some(m => m.layout === "loading") ? "Loading…" : "New space"));
     }
     return v_flex().size_full().min_h(0).overflow_hidden().bg(t.chrome).text_size(TYPE.md).text_color(t.dim)
-      .child(h_flex().id(this.tooltipKey("space-toolbar")).w_full().h(31).pl(16).pr(10).gap(2).items_center().text_size(TYPE.sm).on_mouse_down("left", press => { this.toolbarPress = press; })
-        .when(!collapsed, el => el.child(div().flex_1().child(title)).child(button("space-view", "layers", "Group, sort and display", () => this.viewMenu(this.toolbarPress))))
+      .child(h_flex().id(this.tooltipKey("space-toolbar")).w_full().h(31).pl(16).pr(10).gap(2).items_center().text_size(TYPE.sm)
+        .when(!collapsed, el => el.child(div().flex_1().child(title)).child(button("space-view", "layers", "Group, sort and display", () => this.viewMenu())))
         .when(collapsed, el => el.px(0).justify_center())
         .child(button("space-new", "plus", "New space", () => run("space.new"))))
       .when(collapsed, el => el.child(h_flex().h(28).flex_none().justify_center().items_center()

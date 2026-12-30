@@ -28,9 +28,9 @@ const card = { radius: 14, corners: null, border: line("border"), shadow: "lg" }
 // without cards to outline the lines are as faint as Herdr draws them.
 const FROSTED = {
   // Herdr paints the window in this color first, so only an alpha of zero lets the glass show what is behind it.
-  // It ignores the alpha where it fades the other panes and writes on a light ground. Menus and dialogs have this color
-  // too, and nothing shows through them. So they are a shade darker than the terminals look on a screen, which is about
-  // #121c2a with light windows behind the glass. Herdr's own Settings window is a sheet of popover with cards of surface on
+  // It ignores the alpha where it fades the other panes and writes on a light ground. Dialogs have this color too,
+  // and nothing shows through them. So they are a shade darker than the terminals look on a screen, which is about
+  // #121c2a with light windows behind the glass. Menus and hints take the glass where they lie instead: see glass.js. Herdr's own Settings window is a sheet of popover with cards of surface on
   // it, over a dimmed window: a popover as light as the terminals is a gray slab there.
   colors: {
     background: "#0c142000", surface: "#101926", popover: "#0a111c", border: "#ffffff18", input: "#ffffff24",

@@ -12,7 +12,7 @@ import { LIBRARY_KEY, LIBRARY_VIEW_KEY, libraryFor, libraryView, updateLibrary, 
 import { CHANGE_KEY, SHOW_HIDDEN_KEY, visibleEntry, targetFor, menuSize, applyPathChange, dirtyFolders, markColor, EXPAND_DEPTH, EXPAND_LIMIT, openBelow, childFolders } from "./model.js";
 import { hn } from "./names.js";
 import { clip } from "./text-safe.js";
-import { hoverHint, hoverDetails, cardFill, headerRule, panelEdges, popoverSurface, openOverlay, menuRow, stepRow, tick, field, emptyState, fits, withinPanel, onSide } from "./glass.js";
+import { hoverHint, hoverDetails, cardFill, headerRule, panelEdges, popoverSurface, openOverlay, menuRow, stepRow, tick, field, emptyState, fits, onSide } from "./glass.js";
 import { rowList } from "./row-list.js";
 
 function location() { return projectContext(); }
@@ -178,11 +178,10 @@ export default class Browser {
     openOverlay({ mod: "files-plus", kind: "dialog", width: Math.min(1050, viewport.width / zoom * 0.92), height: Math.min(800, viewport.height / zoom * 0.88), props: { role: "search", root: this.root, on: this.on, ...(query ? { query } : {}) } });
   }
 
-  /** `press` is the mouse-down on the row, which the menu does not outgrow. */
-  menu(relative, dir, cx, preferences = false, press = null) {
+  menu(relative, dir, cx, preferences = false) {
     cx.stop_propagation();
     const target = targetFor(this.root, relative, dir, this.on, window()?.platform);
-    if (target) openOverlay(withinPanel(press, { mod: "files-plus", kind: "popup", ...menuSize(target, { preferences }, globalThis.window.viewport_size().height / (settings().zoom || 1) * 0.85), props: { role: "menu", target, preferences } }));
+    if (target) openOverlay({ mod: "files-plus", kind: "popup", ...menuSize(target, { preferences }, globalThis.window.viewport_size().height / (settings().zoom || 1) * 0.85), props: { role: "menu", target, preferences } });
   }
 
   consumeChange(cx) {
@@ -350,7 +349,7 @@ export default class Browser {
   /** The tree can hold thousands of rows, so a list draws those in sight. Recent and Pinned are short and keep a button on each row. */
   treeRow(entry, t, idPrefix = "file") {
     return { key: idPrefix + "-" + entry.path, height: this.rowHeight || 28, draw: () => this.row(entry, t, idPrefix, false),
-      click: cx => this.pick(entry, null, cx), menu: (press, cx) => this.menu(entry.path, entry.dir, cx, false, press) };
+      click: cx => this.pick(entry, null, cx), menu: (_e, cx) => this.menu(entry.path, entry.dir, cx) };
   }
 
   /** What a list says about itself, below its rows. */
@@ -373,7 +372,7 @@ export default class Browser {
     const label = div().when(!hint, el => el.flex_1()).min_w(0).truncate().text_size(TYPE.md).text_color(nameTone ?? t.foreground).when(active, el => el.font_medium()).child(shown);
     return h_flex().id(idPrefix + "-" + path).w_full().h(this.rowHeight || 28).flex_none().min_w(0).pl(4).pr(8).items_center().rounded(6).cursor_pointer()
       .when(active, el => el.bg(t.selected)).when(!active, el => el.hover(s => s.bg(t.hover)))
-      .when(live, el => el.on_click((e, cx) => this.pick(entry, e, cx)).on_mouse_down("right", (press, cx) => this.menu(path, dir, cx, false, press)))
+      .when(live, el => el.on_click((e, cx) => this.pick(entry, e, cx)).on_mouse_down("right", (_e, cx) => this.menu(path, dir, cx)))
       .children(guides)
       .child(dir ? div().id(localId("expand")).w(16).h(24).flex_none().flex().items_center().justify_center().child(svg("mods/files-plus/chevron-" + (open ? "down" : "right") + ".svg").size(10).text_color(open ? t.muted : t.dim)) : div().w(16).flex_none())
       .child(div().w(16).mr(7).flex_none().flex().items_center().child(fileIcon(path, dir, open)))
@@ -466,7 +465,7 @@ export default class Browser {
 
   render(cx, navigation = null) {
     this.scheduleSync(cx);
-    const t = onSide(theme(), "right"), library = libraryFor(shared(LIBRARY_KEY), this.root, this.on), entries = this.visibleEntries();
+    const t = onSide(theme(), this.bare ? "right" : "middle"), library = libraryFor(shared(LIBRARY_KEY), this.root, this.on), entries = this.visibleEntries();
     this.rowHeight = shared(SIDEBAR_DENSITY_KEY) === "compact" ? 26 : 28;
     const crumbPath = this.file || this.browseFolder, crumbs = breadcrumbs(this.root, crumbPath);
     if (!this.file && crumbs.length) crumbs[crumbs.length - 1].dir = true;
@@ -474,11 +473,11 @@ export default class Browser {
     const crumbMax = Math.min(180, Math.max(24, (this.width - 24 - (this.file ? 28 : 0)) / visibleCrumbs.length - 4));
     const tree = navigation ? navigation(t, cx) : v_flex().id("files-navigation").flex_1().min_w(0).min_h(0)
       .when(this.mode !== "tree", el => el.child(this.libraryHeader(t, library[this.mode].length)))
-      .when(!entries.length, el => el.child(div().id("files-empty").flex_1().min_h(0).on_mouse_down("right", (press, cx) => this.menu(this.browseFolder, true, cx, false, press)).child(this.nothing(t))))
-      .when(entries.length > 0 && this.mode === "tree", el => el.child(rowList("files-tree-" + this.browseFolder, entries.map(entry => this.treeRow(entry, t)), { left: 6, pad: 4, menu: (press, cx) => this.menu(this.browseFolder, true, cx, false, press) }))
+      .when(!entries.length, el => el.child(div().id("files-empty").flex_1().min_h(0).on_mouse_down("right", (_e, cx) => this.menu(this.browseFolder, true, cx)).child(this.nothing(t))))
+      .when(entries.length > 0 && this.mode === "tree", el => el.child(rowList("files-tree-" + this.browseFolder, entries.map(entry => this.treeRow(entry, t)), { left: 6, pad: 4, menu: (_e, cx) => this.menu(this.browseFolder, true, cx) }))
         .children([this.notes(t)].filter(Boolean)))
       .when(entries.length > 0 && this.mode !== "tree", el => el.child(v_flex().id("files-" + this.mode + "-list").flex_1().min_h(0).overflow_y_scrollbar().px(6).py(4).pr(16)
-        .on_mouse_down("right", (press, cx) => this.menu(this.browseFolder, true, cx, false, press)).children(entries.map(entry => this.row(entry, t)))));
+        .on_mouse_down("right", (_e, cx) => this.menu(this.browseFolder, true, cx)).children(entries.map(entry => this.row(entry, t)))));
     return v_flex().id("files").size_full().min_h(0).min_w(0).overflow_hidden().bg(this.bare ? cardFill(t) : t.chrome).text_color(t.foreground).text_size(TYPE.md).track_focus(this.handle)
       .when(Boolean(this.bare && t.glass_rim), el => el.relative().child(panelEdges(t)))
       .on_key_down((event, cx) => this.filterKey(event, cx))

@@ -15,7 +15,7 @@ import { REVIEW_KEY, reviewState, saveReview, reviewFileKey, anchorFor, viewedVe
 import { compareGroups, stashGroups, fileHistoryFile } from "./compare-model.js";
 import { reviewOrder, viewedProgress, nextUnviewed } from "./review-order.js";
 import { hn } from "./names.js";
-import { hoverHint, cardFill, headerRule, panelEdges, popoverSurface, openOverlay, menuRow, stepRow, tick, field, fits, segments, emptyState, withinPanel, onSide } from "./glass.js";
+import { hoverHint, cardFill, headerRule, panelEdges, popoverSurface, openOverlay, menuRow, stepRow, tick, field, fits, segments, emptyState, onSide } from "./glass.js";
 // Compare text names the refs it was opened with ("main...feature-x", "WIP on feature-x: …");
 // under Hide names they read as aliases. HEAD, commit IDs, stashes and the working tree stay.
 function compareText(text, selection) {
@@ -513,11 +513,11 @@ export default class Changes {
     openOverlay({ mod: "files-plus", kind: "dialog", width: 1100, height: 760, props: { role: "changes", source: { cwd: this.root, on: this.on }, expanded: true, listMode: this.listMode, diffMode: this.diffMode, selection: { path: file.path, section: file.section, commit: file.commit, parents: file.parents, subject: this.selectedCommit?.subject } } });
   }
 
-  menu(file, cx, press = null) {
+  menu(file, cx) {
     cx.stop_propagation(); if (["history", "worktree"].includes(file.section)) return;
     const target = targetFor(this.root, file.path, false, this.on, window()?.platform); if (!target) return;
     Object.assign(target, { kind: "changes", xy: file.xy, deleted: file.deleted });
-    openOverlay(withinPanel(press, { mod: "files-plus", kind: "popup", ...menuSize(target, undefined, globalThis.window.viewport_size().height / (settings().zoom || 1) * 0.85), props: { role: "menu", target } }));
+    openOverlay({ mod: "files-plus", kind: "popup", ...menuSize(target, undefined, globalThis.window.viewport_size().height / (settings().zoom || 1) * 0.85), props: { role: "menu", target } });
   }
 
   consumeChange(cx) {
@@ -587,7 +587,7 @@ export default class Changes {
     const height = this.compact ? 26 : 28;
     if (file.directory) return { key: `git-dir-${file.key}`, height, draw: () => this.fileRow(file, t),
       click: cx => { if (this.collapsed.has(file.key)) this.collapsed.delete(file.key); else this.collapsed.add(file.key); cx.notify(); } };
-    return { key: JSON.stringify([file.section, file.group, file.commit, file.path]), height, draw: () => this.fileRow(file, t, draft), click: cx => this.pick(file, cx), menu: (press, cx) => this.menu(file, cx, press) };
+    return { key: JSON.stringify([file.section, file.group, file.commit, file.path]), height, draw: () => this.fileRow(file, t, draft), click: cx => this.pick(file, cx), menu: (_e, cx) => this.menu(file, cx) };
   }
 
   fileRow(file, t, draft) {
@@ -848,7 +848,7 @@ export default class Changes {
   render(cx) {
     this.scheduleSync(cx);
     // The larger window has room on both sides. The panel is beside the terminal.
-    const t = this.props.expanded ? theme() : onSide(theme(), "right"); this.compact = shared("project-spaces.density.v1") === "compact";
+    const t = onSide(theme(), this.props.bare === true ? "right" : "middle"); this.compact = shared("project-spaces.density.v1") === "compact";
     const loading = Boolean(this.loading || this.historyLoading || this.compareLoading || this.fileHistoryLoading);
     const folder = this.root || this.sourceLocation().cwd || "No folder", where = (this.on ? "@" + hn.machine(this.on) + ": " : "") + hn.path(folder);
     const title = hn.name(String(folder).replace(/[\\/]+$/, "").split(/[\\/]/).pop()) || "No folder";

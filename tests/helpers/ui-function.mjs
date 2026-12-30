@@ -29,16 +29,16 @@ const namesOff = namesFixture(false);
 const glassSource = readFileSync(new URL("../../mods/files-plus/glass.js", import.meta.url), "utf8")
   .replace(/^import .*;\n/gm, "").replaceAll("export ", "");
 /** glass.js drawn with a fixture's own GPUI elements. */
-export function glassFixture(div, PathBuilder, Background, v_flex = div, settings = () => ({ zoom: 1 }), { h_flex = div, svg = div, image = div, checking = () => true } = {}) {
+export function glassFixture(div, PathBuilder, Background, v_flex = div, settings = () => ({ zoom: 1 }), { h_flex = div, svg = div, image = div, checking = () => true, layout = () => null, layoutOptions = () => ({}), props = () => ({}), theme = () => ({}), openOverlay = () => null } = {}) {
   const HoverCard = { new(id) {
     const node = div().id(id);
     node.trigger = child => node.child(child);
     node.content = child => { node.hoverContent = child; return node; };
     return node;
   } };
-  return new Function("div", "PathBuilder", "Background", "v_flex", "HoverCard", "TYPE", "settings", "h_flex", "svg", "image", "checking",
-    glassSource + "\nreturn { cardFill, hasCards, headerRule, onGlass, rim, edges, panelEdges, raised, pill, keycap, iconTile, iconPair, programIcon, glassDialog, menuSurface, popoverSurface, menuRow, stepRow, tick, fits, field, segments, emptyState, withinPanel, onSide, withRetry, hoverDetails, hoverHint, measureRow, rowDetails, ROW_DETAILS_DELAY };")(
-    div, PathBuilder, Background, v_flex, HoverCard, TYPE, settings, h_flex, svg, image, checking);
+  return new Function("div", "PathBuilder", "Background", "v_flex", "HoverCard", "TYPE", "settings", "h_flex", "svg", "image", "checking", "layout", "layoutOptions", "props", "theme", "showOverlay",
+    glassSource + "\nreturn { cardFill, hasCards, headerRule, onGlass, rim, edges, panelEdges, raised, pill, keycap, iconTile, iconPair, programIcon, glassDialog, menuSurface, popoverSurface, menuRow, stepRow, tick, fits, field, segments, emptyState, onSide, aboveFooter, withRetry, hoverDetails, hoverHint, measureRow, rowDetails, ROW_DETAILS_DELAY, glassOverlay: openOverlay };")(
+    div, PathBuilder, Background, v_flex, HoverCard, TYPE, settings, h_flex, svg, image, checking, layout, layoutOptions, props, theme, openOverlay);
 }
 
 /** row-list.js without the native list: every row is drawn, with the handlers the list answers for it. */

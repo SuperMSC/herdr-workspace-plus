@@ -14,42 +14,6 @@ function element() {
   } });
   return self;
 }
-const last = (node, key) => node.calls.findLast(call => call[0] === key)?.[1];
-const at = (zoom = 1) => glassFixture(element, undefined, undefined, element, () => ({ zoom }));
-
-test("a menu opened from a side panel ends where the panel does", () => {
-  const { withinPanel } = at(), row = { x: 0, y: 200, width: 268, height: 28 }, menu = { width: 220, height: 300, mod: "sessions-plus" };
-  const open = (x, box = row, spec = menu, inset) => withinPanel({ position: { x, y: 210 }, bounds: box }, spec, inset);
-  // There is room beside the pointer, or the menu moves back until its right edge meets the panel's.
-  assert.deepEqual(open(20), { ...menu, at: { x: 20, y: 210 } });
-  assert.deepEqual(open(200).at, { x: 48, y: 210 });
-  // A wider menu than the panel gets narrower, and starts at the panel's left edge.
-  assert.deepEqual([open(200, row, { ...menu, width: 420 }).width, open(200, row, { ...menu, width: 420 }).at.x], [268, 0]);
-  // The right panel does not start at the window's edge, and a row may be a little narrower than its panel.
-  const right = { x: 1500, y: 0, width: 368, height: 28 };
-  assert.deepEqual(open(1510, right).at, { x: 1510, y: 210 }); assert.deepEqual(open(1860, right).at, { x: 1648, y: 210 });
-  assert.deepEqual([open(1860, right, { ...menu, width: 420 }, 8).width, open(1860, right, { ...menu, width: 420 }, 8).at.x], [352, 1508]);
-});
-
-test("a folded sidebar, or an event without a place, leaves the menu beside the pointer", () => {
-  const { withinPanel } = at(), menu = { width: 220, height: 300 };
-  for (const press of [null, undefined, {}, { position: { x: 10, y: 10 } }, { bounds: { x: 0, width: 268 } }, { position: { x: 10, y: 10 }, bounds: { x: 0, width: 44 } }]) assert.equal(withinPanel(press, menu), menu);
-});
-
-test("a zoomed window measures in its own pixels", () => {
-  const { withinPanel } = at(2), box = { x: 0, y: 0, width: 536, height: 56 };
-  // 268 wide before the zoom: the 220 of the menu take 440 of the 536.
-  assert.deepEqual(withinPanel({ position: { x: 500, y: 40 }, bounds: box }, { width: 220 }), { width: 220, at: { x: 96, y: 40 } });
-  assert.equal(withinPanel({ position: { x: 500, y: 40 }, bounds: box }, { width: 420 }).width, 268);
-});
-
-test("hints of a side panel open away from the terminal, and a caller can still say where", () => {
-  const { onSide, hoverHint } = at(), t = { glass_side: "#222222", glass_rim: "#333333", background: "#000000", foreground: "#ffffff" };
-  const anchor = (theme, ...rest) => last(hoverHint(theme, "x", element(), "Name", null, ...rest), "anchor");
-  assert.equal(anchor(t), "top_center"); assert.equal(anchor(onSide(t, "left")), "top_right"); assert.equal(anchor(onSide(t, "right")), "top_left");
-  assert.equal(anchor(onSide(t, "left"), "top_left"), "top_left");
-  assert.equal(t.hints, undefined);
-});
 
 function redrawn(checking = false) {
   const { withRetry } = glassFixture(element, undefined, undefined, element, undefined, { checking: () => checking }), timers = [], view = {};

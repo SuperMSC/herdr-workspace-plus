@@ -1,4 +1,4 @@
-import { hoverHint, menuSurface, menuRow, openOverlay, onSide } from "./glass.js";
+import { hoverHint, menuSurface, menuRow, openOverlay } from "./glass.js";
 import { div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { agents, closeOverlay, layout, settings, shared, setShared, terminals, theme } from "herdr";
@@ -69,7 +69,7 @@ export default class AgentMenu {
   }
 
   render() {
-    const t = onSide(theme(), "left"), current = this.current();
+    const t = theme(), current = this.current();
     const marked = Boolean(current && shared(UNREAD_KEY)?.[current.key]);
     const canPreview = this.identity?.id && this.identity.store && Number.isFinite(this.identity.at) && Date.now() - this.identity.at <= LIVE_MAX_AGE;
     const option = (action, label, enabled, hint) => hoverHint(t, "agent-option-" + action, menuRow(t, div().id("agent-option-" + action).h(31).px(8), false, !enabled)

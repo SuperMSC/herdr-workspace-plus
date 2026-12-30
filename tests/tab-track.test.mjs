@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { hasTrack, raisedTabs, tabIcons, tabNames, tabRows, tabScroll } from "../workspace-menus.mjs";
+import { hasTrack, raisedTabs, tabGlass, tabIcons, tabNames, tabRows, tabScroll } from "../workspace-menus.mjs";
 import { finishedTabs, WHOLE_TABS } from "./helpers/tab-bar.mjs";
 import { glassFixture, uiFunction } from "./helpers/ui-function.mjs";
 
@@ -169,6 +169,7 @@ test("the list of hidden tabs scrolls inside its outline", () => {
   assert.notEqual(moved, code); assert.equal(tabScroll(moved), moved);
   // Another version of Herdr's bar stays as it is, whole.
   const other = code.replace("el.h(300)", "el.h(320)"); assert.equal(tabScroll(other), other);
+  const sized = tabGlass(moved); assert.match(sized, /renderMenu\(t\), false, \{ width: 220,/); assert.equal(tabGlass(tabScroll(sized)), sized);
   const Menu = new Function("v_flex", "div", "menuSurface", moved.replace("export ", "") + "\nreturn Menu;")(element, element, (_t, body) => body);
   for (const count of [9, 10]) {
     const menu = new Menu(); menu.menu = { ids: Array.from({ length: count }, (_, i) => "t" + i), scroll: "handle" };

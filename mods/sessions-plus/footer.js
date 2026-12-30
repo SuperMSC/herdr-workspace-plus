@@ -1,4 +1,4 @@
-import { hoverHint, workspaceDialog, hasCompanion, popoverSurface, openOverlay, menuRow } from "./glass.js";
+import { hoverHint, workspaceDialog, hasCompanion, popoverSurface, aboveFooter, openOverlay, menuRow } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Popover } from "gpui-base";
@@ -371,7 +371,7 @@ export default class Footer {
     const trigger = h_flex().items_center()
       .child(arrow("Back", "‹", history.entries[history.index - 1]))
       .child(arrow("Forward", "›", history.entries[history.index + 1]));
-    const menu = popoverSurface(t, v_flex().w(320).p(5)).text_size(TYPE.md).text_color(t.foreground);
+    const menu = popoverSurface(aboveFooter(t, 420), v_flex().w(320).p(5)).text_size(TYPE.md).text_color(t.foreground);
     if (this.recentOpen) {
       const seen = new Set(), rows = [];
       for (let i = history.entries.length - 1; i >= 0; i--) {
@@ -426,7 +426,7 @@ export default class Footer {
       ? Popover.new("workspace-agents-popover").open(Boolean(this.agentsMenuOpen)).anchor("bottom_left")
           .on_open_change((open, cx) => { this.agentsMenuOpen = open; cx?.notify?.(); })
           .trigger(agentsTrigger)
-          .content(popoverSurface(t, v_flex().id("workspace-agents-menu").w(196).p(5)).text_size(TYPE.md).text_color(t.foreground)
+          .content(popoverSurface(aboveFooter(t, 520), v_flex().id("workspace-agents-menu").w(196).p(5)).text_size(TYPE.md).text_color(t.foreground)
             .child(menuRow(t, h_flex().id("workspace-agents-menu-inbox").h(31).px(8).gap(8).items_center(), false)
               .on_click((_e, cx) => { this.agentsMenuOpen = false; cx?.notify?.(); this.showRecap(true); })
               .child(div().flex_1().child("Agent inbox"))

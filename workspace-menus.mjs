@@ -26,7 +26,7 @@ export function styledMenu(name, source) {
         else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;`,
       'if (e.key === "down" || e.key === "up") this.at = stepRow(this.at, e.key === "down" ? 1 : -1, list.length);'],
     ['return v_flex()\n      .id("menu")', 'return menuSurface(t, v_flex()\n      .id("menu")'],
-    ['.p(5)\n      .bg(t.popover)\n      .text_size(12.8)', '.p(5), props()?.tab === "pane")\n      .text_size(12.5)'],
+    ['.p(5)\n      .bg(t.popover)\n      .text_size(12.8)', '.p(5), props()?.tab === "pane", { width: props()?.tab === "pane" ? 266 : 220, height: list.length * 31 + 19 })\n      .text_size(12.5)'],
     ['.child(h_flex()\n            .id(`mi-${i}`)', '.child(menuRow(t, h_flex()\n            .id(`mi-${i}`)'],
     [`.rounded(7)
             .items_center()
@@ -48,7 +48,7 @@ export function styledMenu(name, source) {
     ['return v_flex().min_h(0).w_full().h(Math.min(491, 167 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 31)).bg(t.popover).p(5).text_size(12.8)',
       `const natural = 167 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 31;
     const fixed = (...args) => this.row(...args).when(natural > 491, el => el.mr(16));
-    return menuSurface(t, v_flex().min_h(0).w_full().h(Math.min(491, natural)).p(5)).text_size(12.5)`],
+    return menuSurface(t, v_flex().min_h(0).w_full().h(Math.min(491, natural)).p(5), false, { width: 270, height: Math.min(491, natural) }).text_size(12.5)`],
     ...["terminal", "space", "worktree", "worktree-open"].map(id => ['this.row("' + id + '"', 'fixed("' + id + '"']),
     ['.overflow_y_scrollbar()', '.overflow_y_scrollbar().when(natural > 491, el => el.pr(16))'],
     ['.child(icon).child(div().flex_1().child(name)).child(div().text_size(11).text_color(t.dim).child(hint))',
@@ -304,6 +304,12 @@ export function tabScroll(code) {
     ['      }));\n  }\n\n  render(cx) {', '      })));\n  }\n\n  render(cx) {'],
     ['menuSurface(t, this.renderMenu(t)).when(this.menu.ids.length > 9, el => el.pr(16))', 'menuSurface(t, this.renderMenu(t))'],
   ]) ?? code;
+}
+
+// The menu of hidden tabs is opened by the bar, which does not tell it where it lies: see `menuPlace` in glass.js.
+export function tabGlass(code) {
+  return patch(code, [['menuSurface(t, this.renderMenu(t))',
+    'menuSurface(t, this.renderMenu(t), false, { width: 220, height: this.menu.ids.length > 9 ? 300 : this.menu.ids.length * 31 + 10 })']]) ?? code;
 }
 
 const track = "// Agent Workspace: tab track v1.\n";

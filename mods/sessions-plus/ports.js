@@ -1,4 +1,4 @@
-import { hoverHint, popoverSurface, openOverlay } from "./glass.js";
+import { hoverHint, popoverSurface, openOverlay, aboveFooter } from "./glass.js";
 import { refreshButton } from "./refresh-button.js";
 // Local listening-port discovery in the status bar: a plug badge and count that open a
 // popover grouped by Herdr space / checkout, with Open and confirmed Stop actions.
@@ -270,7 +270,7 @@ export default class Ports {
         cx.notify();
       })
       .trigger(this.trigger(t, snapshot))
-      .content(popoverSurface(t, div().w(340).h(380), 9, t.surface).overflow_hidden().child(this.panel(t, snapshot, hidden)));
+      .content(popoverSurface(aboveFooter(t, -500), div().w(340).h(380), 9, t.surface).overflow_hidden().child(this.panel(t, snapshot, hidden)));
   }
 
   close() {

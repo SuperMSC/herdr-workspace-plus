@@ -3,7 +3,7 @@
 import { div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { TYPE } from "./type-scale.js";
 import { HoverCard, h_flex, v_flex } from "gpui-base";
-import { openOverlay as showOverlay, theme, settings, spaces, panes, appHome, readTextFile, layout, layoutOptions, checking } from "herdr";
+import { openOverlay as showOverlay, theme, settings, spaces, panes, appHome, readTextFile, layout, layoutOptions, checking, props } from "herdr";
 
 /** A card's own fill: the theme background, or nothing where the layout already painted the glass. */
 export const cardFill = t => t.glass_side ? "#00000000" : t.background;
@@ -173,23 +173,109 @@ export function programIcon(t, program, size = 18, bare = size, ink = null) {
 // GPUI clips children to a rectangle. Round the light itself so it cannot
 // paint little square corners outside the card.
 const sheens = new Map();
-function light(t, height) {
-  const arc = height === 168 ? 3 : 6;
-  if (!sheens.has(arc)) sheens.set(arc, PathBuilder.fill().move_to(0, 14).curve_to(arc + "%", 0, 0, 0)
-    .line_to(100 - arc + "%", 0).curve_to("100%", 14, "100%", 0).line_to("100%", "100%").line_to(0, "100%").close().build());
+function light(t, height, r = 14) {
+  const arc = height === 168 || r < 14 ? 3 : 6, key = arc + "," + r;
+  if (!sheens.has(key)) sheens.set(key, PathBuilder.fill().move_to(0, r).curve_to(arc + "%", 0, 0, 0)
+    .line_to(100 - arc + "%", 0).curve_to("100%", r, "100%", 0).line_to("100%", "100%").line_to(0, "100%").close().build());
   const accent = t.accent || t.glass_rim;
   const wash = Background.linear_gradient(180, tint(accent, "16"), tint(accent, "00"));
   return div().absolute().top(0).left(0).right(0).h(height).max_h("100%")
-    .child(globalThis.window.paint_path(sheens.get(arc), wash).absolute().top(0).left(0).size_full());
+    .child(globalThis.window.paint_path(sheens.get(key), wash).absolute().top(0).left(0).size_full());
+}
+
+// Herdr cannot blur what is behind a card. But on frosted glass that is little more than the pack's own picture, under the
+// lists as well as under the terminals. So what floats there takes the picture's color at its place in the window, and
+// looks like a thicker piece of the same glass. This is `deep-blue.jpg` in 12 by 7 averages. Nothing in it is smaller than that.
+const PICTURE = [
+  "1732541226420e1d330d1a2c0b17270b14230b14230b15240c17290e1b2f12243d173051",
+  "1328440f20370d1a2d0c18290b16260b15240b14240b15250c17280d192b0f1f35142945",
+  "0e1c2e0d192b0c17280b16260b15240b14230b14230b14240b16260c17280d1a2c101f33",
+  "0a141f0b15230b15260b15240b14230b14230b14230b14230b15250b16260b16250c1724",
+  "0a131f0b14220b15250b14240b14230b14230b15240b15250b16260b16270b16260b1623",
+  "0c192a0b17270b16270b15250b15250b16260b17280c18290c192b0d192c0e1c300f1f34",
+  "0d1b2d0c18280b16260b15240b16250d18290e1b2d101e3212213713233a172b451b3250",
+];
+
+/** The glass at a point of the window, as [r, g, b]: the picture, which covers the window, under the gray that shows through it. */
+function glassAt(x, y, { width, height, trace }) {
+  const scale = Math.max(width / 16, height / 9), within = (value, most) => Math.min(Math.max(value, 0), most);
+  const column = within(((x - width / 2) / (16 * scale) + 0.5) * 12 - 0.5, 11), row = within(((y - height / 2) / (9 * scale) + 0.5) * 7 - 0.5, 6);
+  const left = Math.min(Math.floor(column), 10), top = Math.min(Math.floor(row), 5), a = column - left, b = row - top;
+  const part = (r, c, i) => parseInt(PICTURE[r].slice(c * 6 + i * 2, c * 6 + i * 2 + 2), 16);
+  return [0, 1, 2].map(i => ((part(top, left, i) * (1 - a) + part(top, left + 1, i) * a) * (1 - b)
+    + (part(top + 1, left, i) * (1 - a) + part(top + 1, left + 1, i) * a) * b) * (1 - trace) + 55 * trace);
+}
+const hex = color => "#" + color.map(value => Math.round(Math.min(Math.max(value, 0), 255)).toString(16).padStart(2, "0")).join("");
+const zoomed = ({ width, height }) => { const zoom = Number(settings().zoom) || 1; return { width: width * zoom, height: height * zoom }; };
+
+// Every row and control asks, and the answer means reading the whole layout. One answer serves a whole render.
+let known = { at: -Infinity };
+/** The size of the window and how much of what is behind it shows, or null where the pack's picture is not behind everything. */
+function glassArea(t) {
+  const now = Date.now();
+  if (Math.abs(now - known.at) > 200) known = { at: now, area: measureGlass(t) };
+  return known.area;
+}
+function measureGlass(t) {
+  const size = globalThis.window?.viewport_size?.(), root = onGlass(t) && !hasCards(t) && size ? layout() : null;
+  if (!root || root.background?.image && !root.background.image.includes("/glass/deep-blue")) return null;
+  return { ...size, trace: layoutOptions().frosted === "off" ? 0 : 0.28 };
+}
+
+// `openOverlay` tells a menu where it lies. Those of the terminals, the tab bar and the machines are opened by others, so they
+// give their size and go by the pointer when they are first drawn. An overlay without a place is a dialog, over a dimmed window.
+let own = {};
+function menuPlace(size = null) {
+  const { overlay, workspaceAt } = props() ?? {};
+  if (size && overlay && own.overlay !== overlay) own = { overlay, at: placeOf(size) };
+  const at = size || !workspaceAt ? overlay && own.overlay === overlay ? own.at : null : workspaceAt;
+  return at && size ? { ...at, ...zoomed(size) } : at;
+}
+/** The fill of a card that lies there: its color, and how that changes from one edge to the other. */
+function glassOver(area, { x, y, width, height }) {
+  const zoom = Number(settings().zoom) || 1;
+  const [nw, ne, sw, se] = [[x, y], [x + width, y], [x, y + height], [x + width, y + height]].map(([x, y]) => glassAt(x, y, area));
+  const across = nw.map((v, i) => (ne[i] + se[i] - v - sw[i]) / 2), down = nw.map((v, i) => (sw[i] + se[i] - v - ne[i]) / 2);
+  const sum = color => color.reduce((all, v) => all + v, 0), angle = Math.atan2(sum(across), -sum(down)), center = nw.map((v, i) => (v + ne[i] + sw[i] + se[i]) / 4);
+  const half = across.map((v, i) => (v * Math.sin(angle) - down[i] * Math.cos(angle)) / 2);
+  return { fill: hex(center), from: hex(center.map((v, i) => v - half[i])), to: hex(center.map((v, i) => v + half[i])), angle: (Math.round(angle * 180 / Math.PI) + 360) % 360, width: width / zoom, height: height / zoom };
+}
+/** The fill of the menu being drawn, or null on any other background. */
+function menuGlass(t, size) {
+  const area = glassArea(t), at = area && menuPlace(size);
+  return at ? glassOver(area, at) : null;
+}
+
+/** The theme for what floats over a point of the window. In a menu that is the menu's own color, and in a dialog the theme's. */
+function floating(t, point) {
+  const area = glassArea(t);
+  if (!area) return t;
+  const float = props()?.overlay ? menuGlass(t)?.fill : hex(glassAt(...point(area, Number(settings().zoom) || 1), area));
+  return float ? { ...t, float } : t;
+}
+
+const sheets = new Map();
+/** A card's rounded shape. Every point is a share of its box, so it is made for the size the card opens with. */
+function sheet(width, height, r) {
+  const key = [width, height, r].map(Math.round).join(), px = (value, most) => (value / most * 100).toFixed(2) + "%";
+  const x = value => px(value, width), y = value => px(value, height), bend = r * (1 - BEND);
+  if (sheets.size > 200) sheets.clear();
+  if (!sheets.has(key)) sheets.set(key, PathBuilder.fill().move_to(x(r), "0%").line_to(x(width - r), "0%").cubic_bezier_to("100%", y(r), x(width - bend), "0%", "100%", y(bend))
+    .line_to("100%", y(height - r)).cubic_bezier_to(x(width - r), "100%", "100%", y(height - bend), x(width - bend), "100%").line_to(x(r), "100%")
+    .cubic_bezier_to("0%", y(height - r), x(bend), "100%", "0%", y(height - bend)).line_to("0%", y(r)).cubic_bezier_to(x(r), "0%", "0%", y(bend), x(bend), "0%").close().build());
+  return sheets.get(key);
 }
 
 // Floating cards are solid. Herdr cannot blur what is behind them, and on cards this dark even a faint trace of text
 // shows. They are lit like everything else that is raised from the glass, only without letting it through.
 // A native terminal menu already has a frame, even on a glass layout.
-function floatingCard(t, body, dialog, framed) {
-  body.relative().rounded(framed ? 7 : 14).bg(t.background.slice(0, 7));
+function floatingCard(t, body, dialog, framed, glass = null) {
+  const r = framed ? 7 : 14;
+  body.relative().rounded(r).bg(glass?.fill || t.float || t.background.slice(0, 7));
   if (!framed) body.shadow_xl();
-  return body.when(Boolean(globalThis.window?.paint_path), el => el.child(light(t, dialog ? 168 : 100))
+  return body.when(Boolean(globalThis.window?.paint_path), el => el
+    .when(Boolean(glass), el => el.child(globalThis.window.paint_path(sheet(glass.width, glass.height, r), Background.linear_gradient(glass.angle, glass.from, glass.to)).absolute().top(0).left(0).size_full()))
+    .child(light(t, dialog ? 168 : 100, r))
     .when(!framed, el => crown(t, el.child(ring(t, 14, "18")), 14, "38")));
 }
 
@@ -199,26 +285,36 @@ export function openOverlay(spec) {
   const t = theme();
   if (!t.glass_side || !t.glass_rim || spec.frame || !["dialog", "popup"].includes(spec.kind) ||
       !["files-plus", "sessions-plus", "project-spaces", "agents-plus"].includes(spec.mod)) return showOverlay(spec);
-  return showOverlay({ ...spec, frame: "none", props: { ...spec.props, workspaceFrame: spec.kind } });
+  const place = spec.kind === "popup" && glassArea(t) && (!props()?.overlay || menuPlace()) ? { workspaceAt: placeOf(spec) } : {};
+  return showOverlay({ ...spec, frame: "none", props: { ...spec.props, ...place, workspaceFrame: spec.kind } });
 }
+
+/** Where a menu will lie. Herdr opens it at the pointer unless told otherwise, and moves it back into the window. */
+function placeOf({ at, width, height }) {
+  const window = globalThis.window, size = window?.viewport_size?.(), point = at?.x === undefined ? window?.mouse_position?.() : at;
+  if (!size || !point) return null;
+  return inside(size, { ...point, ...zoomed({ width, height }) });
+}
+const inside = (size, { x, y, width, height }) => ({ x: Math.max(0, Math.min(x, size.width - width)), y: Math.max(0, Math.min(y, size.height - height)), width, height });
 
 /**
- * Keeps a side panel's menu on that panel. Herdr opens a menu at the pointer and lets it grow to the right, which from the
- * left sidebar put it on top of the terminal. `press` is the mouse-down on something as wide as the panel, such as a row:
- * the menu moves back to end where that ends, and gets narrower if it must. A sidebar folded to a rail has no room for a
- * menu, so there it still opens beside the pointer.
+ * The theme for what a panel opens: a list under its head lies on the `"left"` or `"right"` of the window, or in the
+ * `"middle"`. What a row or a control shows takes its color from the pointer instead.
  */
-export function withinPanel(press, spec, inset = 0) {
-  const box = press?.bounds, at = press?.position, zoom = Number(settings().zoom) || 1;
-  const room = box ? Math.floor(box.width / zoom) - 2 * inset : 0;
-  if (!at || !(room >= 160)) return spec;
-  const width = Math.min(spec.width, room);
-  const x = Math.max(box.x + inset * zoom, Math.min(at.x, box.x + box.width - (inset + width) * zoom));
-  return { ...spec, width, at: { x: Math.round(x), y: at.y } };
-}
+export const onSide = (t, side) => floating(t, ({ width }, zoom) => [side === "left" ? 134 * zoom : side === "right" ? width - 184 * zoom : width / 2, 150 * zoom]);
 
-/** The theme for a panel beside the terminal, `"left"` or `"right"` of it. The panel's hints then open away from the terminal. */
-export const onSide = (t, side) => ({ ...t, hints: side === "left" ? "top_right" : "top_left" });
+/** The theme for a card above the footer, whose middle is `x` from the window's left edge, or from its right one if negative. */
+export const aboveFooter = (t, x) => floating(t, ({ width, height }, zoom) => [x < 0 ? width + x * zoom : x * zoom, height - 220 * zoom]);
+
+// The card of a row or a control opens beside the pointer. A long list asks for every row, so the last answer is kept.
+let pointed = {};
+function atPointer(t) {
+  const at = globalThis.window?.mouse_position?.();
+  if (!at) return t;
+  const { x, y } = at, overlay = props()?.overlay;
+  if (pointed.t !== t || pointed.x !== x || pointed.y !== y || pointed.overlay !== overlay) pointed = { t, x, y, overlay, theme: floating(t, () => [x, y]) };
+  return pointed.theme;
+}
 
 /**
  * Draws a view, and asks for it once more when Herdr stopped it. Herdr allows a render 50 ms by the clock, which an ordinary
@@ -249,14 +345,15 @@ export function glassDialog(p, body) {
   return floatingCard(t, div().size_full().min_h(0).min_w(0), true, false).child(body.bg("#00000000"));
 }
 
-export function menuSurface(t, body, framed = false) {
+/** `size` is that of a menu which nobody tells its place: see `menuPlace`. */
+export function menuSurface(t, body, framed = false, size = null) {
   if (!t.glass_side || !t.glass_rim) return body.bg(t.popover || t.surface);
-  return floatingCard(t, body, false, framed).p(5);
+  return floatingCard(t, body, false, framed, menuGlass(t, size)).p(5);
 }
 
-export function popoverSurface(t, body, radius = 8, fill = t.popover || t.surface) {
+export function popoverSurface(t, body, radius = 8, fill = t.popover || t.surface, glass = null) {
   if (!t.glass_side || !t.glass_rim) return body.border_1().border_color(t.border).rounded(radius).bg(fill);
-  return floatingCard(t, body, false, false);
+  return floatingCard(t, body, false, false, glass);
 }
 
 /**
@@ -334,8 +431,7 @@ export function workspaceDialog(action, args, activePane = false) {
 // HoverCard owns its trigger's outer box. Pass a slot when a label must grow,
 // shrink or share a row with trailing actions. Keep events on the original control.
 // Beside a sidebar's right edge pass "top_right": the hint opens into the sidebar and wraps to its "row" width.
-// A panel drawn with `onSide` does so by itself.
-export function hoverHint(t, id, trigger, text, slot = null, anchor = t?.hints || "top_center") {
+export function hoverHint(t, id, trigger, text, slot = null, anchor = "top_center") {
   return hoverDetails(t, "hint-" + id, trigger, text, anchor, slot, anchor === "top_right" ? "row" : null, 500, true, true);
 }
 
@@ -367,22 +463,37 @@ export function rowDetails(t, id, row, text, fit = id, slot = null, near = true)
 // A control's hint stays small: its name, and below it in small print what else there is to know.
 function hintBody(t, id, text, limit) {
   const [title, ...lines] = text.split("\n"), more = lines.join("\n").trimStart();
-  // A side panel can be as narrow as 280.
-  return v_flex().px(9).py(5).gap(1).max_w(Math.min(text.length > 120 ? t.hints ? 264 : 316 : 232, limit)).min_w(0).rounded(8).shadow_lg()
-    .bg((t.popover || t.background).slice(0, 7)).border_1().border_color(glow(t, "18")).text_color(t.foreground).text_size(TYPE.sm)
+  return v_flex().px(9).py(5).gap(1).max_w(Math.min(text.length > 120 ? 316 : 232, limit)).min_w(0).rounded(8).shadow_lg()
+    .bg((t.float || t.popover || t.background).slice(0, 7)).border_1().border_color(glow(t, "18")).text_color(t.foreground).text_size(TYPE.sm)
     .line_height("16px").whitespace_normal()
     .when(text.length > 240, el => el.id(id + "-text").max_h(310).overflow_y_scroll())
     .child(more ? div().min_w(0).child(title) : title)
     .when(Boolean(more), el => el.child(div().min_w(0).text_color(t.dim).text_size(TYPE.xs).line_height("15px").child(more)));
 }
 
+// A details card is as high as its text, which is known once it has been drawn. Until then it has a single color. It stays
+// open while the pointer moves onto it, so it keeps the place it opened at. Far from there it is another opening.
+const cards = new Map();
+function detailsCard(t, id, body) {
+  const area = glassArea(t), at = globalThis.window?.mouse_position?.();
+  if (!area || !at || props()?.overlay) return popoverSurface(t, body);
+  const here = (card, { y }) => card && Math.abs(card.y - y) <= 400 ? card : null, card = here(cards.get(id), at);
+  body.id(id + "-card").on_size_change(({ width, height }, cx) => {
+    const now = globalThis.window.mouse_position(), known = here(cards.get(id), now);
+    if (known && Math.abs(known.width - width) <= 1 && Math.abs(known.height - height) <= 1) return;
+    if (cards.size > 200) cards.clear();
+    cards.set(id, { x: known?.x ?? now.x, y: known?.y ?? now.y, width, height }); cx.notify();
+  });
+  return popoverSurface(t, body, undefined, undefined, card && glassOver(area, inside(area, { ...card, x: card.x - card.width / 2, y: card.y + 16 })));
+}
+
 function hoverBody(t, id, text, limit = Infinity, small = false) {
   // A row may bring a drawing of its own. Its lines are cut to the card, so the card needs a width.
-  if (typeof text === "object") return popoverSurface(t, v_flex().w(Math.min(364, limit)).min_w(0)).text_color(t.foreground).text_size(TYPE.md).child(text);
+  if (typeof text === "object") return detailsCard(t, id, v_flex().w(Math.min(364, limit)).min_w(0)).text_color(t.foreground).text_size(TYPE.md).child(text);
   const [title, ...lines] = String(text).split("\n");
   if (small || !lines.length) return hintBody(t, id, String(text), limit);
   // Only the text scrolls. The light would leave the card's edge with it.
-  return popoverSurface(t, v_flex().max_w(Math.min(364, limit)).max_h(350).min_w(0))
+  return detailsCard(t, id, v_flex().max_w(Math.min(364, limit)).max_h(350).min_w(0))
     .text_color(t.foreground).text_size(TYPE.md).whitespace_normal()
     .child(v_flex().id(id + "-details").min_w(0).min_h(0).px(13).py(11).gap(5).overflow_y_scroll()
       .child(div().min_w(0).font_semibold().line_height("18px").child(title))
@@ -400,7 +511,7 @@ export function hoverDetails(t, id, trigger, text, anchor = "top_left", slot = n
   if (slot) trigger.w_full();
   const key = "workspace-hover-" + id;
   const card = HoverCard.new(key).anchor(anchor).open_delay(delay).close_delay(70)
-    .trigger(trigger).content(near ? hoverBody(t, key, text, rowWidths.get(fit), small) : div());
+    .trigger(trigger).content(near ? hoverBody(atPointer(t), key, text, rowWidths.get(fit), small) : div());
   return slot ? slot.child(card) : card;
 }
 

@@ -65,10 +65,10 @@ test("production Detailed paths do not duplicate the project root or name and Co
   const rail = fixture({ rail: true }); const railTree = rail.render(); assert.equal(find(railTree, "space-remote").attrs.h, 26); assert.equal(find(railTree, "space-remote").attrs.tooltip, "@server\n/srv/app");
 });
 
-test("a press on the toolbar places its menu and leaves the spaces below it their own press", () => {
-  const f = fixture(), press = { position: { x: 200, y: 12 }, bounds: { x: 0, y: 0, width: 268, height: 31 } };
-  let placed; f.view.viewMenu = at => { placed = at; };
-  find(f.render(), "space-toolbar").events.on_mouse_down(press, f.cx); find(f.render(), "space-view").events.on_click({}, f.cx); assert.equal(placed, press);
+test("the toolbar opens its menu and leaves the spaces below it their own press", () => {
+  const f = fixture();
+  let opened = 0; f.view.viewMenu = () => { opened++; };
+  find(f.render(), "space-view").events.on_click({}, f.cx); assert.equal(opened, 1);
   const space = find(f.render(), "space-docs"); space.events["on_mouse_down left"]({}, f.cx); assert.deepEqual(f.view.drag, { kind: "space", id: "docs" });
   space.events["on_mouse_up left"]({}, f.cx); assert(f.commands.some(([name, args]) => name === "space.select" && args.id === "docs"));
 });
