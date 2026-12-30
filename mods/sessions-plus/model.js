@@ -56,15 +56,19 @@ export function sessionIdentity(terminal, identities) {
 
 export function sessionRows(history, terminals, panes, names = {}, identities = {}) {
   const rows = [], used = new Set(), now = Date.now();
-  for (const terminal of terminals.filter(t => t.state === "live")) {
+  const found = terminals.filter(t => t.state === "live").map(terminal => ({ terminal, identity: sessionIdentity(terminal, identities), live: liveIdentity(terminal, identities) }));
+  // Terminals that prove their session come first, so one that only shows a session of that name cannot take its row.
+  for (const { terminal, identity, live } of [...found.filter(item => item.identity?.id), ...found.filter(item => !item.identity?.id)]) {
     const pane = panes.find(p => p.terminal === terminal.address);
-    const identity = sessionIdentity(terminal, identities), live = liveIdentity(terminal, identities);
     // The row acts on the session it was started with, so it must not carry the name of another one on screen.
     const reading = live?.inferred && identity?.id && identity.id !== live.id ? null : live;
     if (!identity && !terminal.program?.agent && !pane?.program?.agent) continue;
     const remote = terminal.address.includes("/");
-    const match = !remote && identity?.id ? history.find(row => !row.ambiguous && row.provider === identity.provider && row.id === identity.id &&
-      (identity.store ? row.store === identity.store : row.defaultStore)) : null;
+    // A session shown by its title runs under Claude's daemon. Its history row becomes the running one: what the row
+    // does to a session still uses the ID in history, and only the terminal it switches to rests on the title.
+    const shown = !identity?.id && reading?.inferred ? reading : null, source = shown ?? identity;
+    const match = !remote && source?.id ? history.find(row => !row.ambiguous && row.provider === source.provider && row.id === source.id &&
+      (source.store ? row.store === source.store : row.defaultStore) && !(shown && used.has(row.key))) : null;
     if (match) used.add(match.key);
     const exact = !remote && reading?.id && reading.store && !reading.inferred ? { id: reading.id, store: reading.store } : {};
     const key = match?.key ?? (exact.id ? sessionKey(reading) : JSON.stringify(["terminal", terminal.address, terminal.created_ms ?? 0]));

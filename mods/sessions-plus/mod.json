@@ -3,6 +3,7 @@
   "palette": [
     { "title": "Quick launcher", "command": "sessions-plus.launcher", "words": "launch agents projects sessions search", "group": "Agent Workspace" },
     { "title": "Space finder", "command": "sessions-plus.space-finder", "words": "tab search jump status blocked done working idle", "group": "Agent Workspace" },
+    { "title": "Search terminals", "command": "sessions-plus.terminal-search", "words": "find text output scrollback history grep global", "group": "Agent Workspace" },
     { "title": "Agent inbox", "command": "sessions-plus.inbox", "words": "needs you waiting done errors", "group": "Agent Workspace" },
     { "title": "Recap of all agents", "command": "sessions-plus.recap", "words": "status output reply", "group": "Agent Workspace" },
     { "title": "Running agents", "command": "sessions-plus.agents", "words": "list live", "group": "Agent Workspace" },

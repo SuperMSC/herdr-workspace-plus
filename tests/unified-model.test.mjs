@@ -98,7 +98,7 @@ test("remote bare parents stay remote; identical cwd, names and bare suffixes ca
 });
 
 test("cycles, replaced/missing parents, cross-machine links and missing metadata remain visible and bounded",()=>{
- const f=fixture({sp:[],ts:[terminal("a",{parent:"b"}),terminal("b",{parent:"a"}),terminal("missing",{parent:"absent"}),terminal("box/cross",{parent:"a"}),terminal("old-child",{parent:"new-parent",created_ms:1}),terminal("new-parent",{created_ms:9}),terminal("unknown",{created_ms:undefined})],as:[],ps:[]});const result=all(f);assert.equal(entities(result).length,7);assert(entities(result).some(r=>r.cycle));assert(byAddress(result,"missing").missingParent);assert(byAddress(result,"old-child").missingParent);assert(byAddress(result,"box/cross").missingParent);assert(byAddress(result,"unknown").target.disabled);assert(result.warnings.length);
+ const f=fixture({sp:[],ts:[terminal("a",{parent:"b"}),terminal("b",{parent:"a"}),terminal("missing",{parent:"absent"}),terminal("box/cross",{parent:"a"}),terminal("old-child",{parent:"new-parent",created_ms:1}),terminal("new-parent",{created_ms:9}),terminal("unknown",{created_ms:undefined})],as:[],ps:[]});const result=all(f);assert.equal(entities(result).length,7);assert(entities(result).some(r=>r.cycle));assert(byAddress(result,"missing").missingParent);assert(validateUnifiedTarget(byAddress(result,"missing").target,f));assert(byAddress(result,"old-child").target.disabled);assert(byAddress(result,"old-child").missingParent);assert(byAddress(result,"box/cross").missingParent);assert(byAddress(result,"unknown").target.disabled);assert(result.warnings.length);
 });
 
 test("stale/recycled/retargeted agent rows refuse actions while ordinary title/status changes do not",()=>{

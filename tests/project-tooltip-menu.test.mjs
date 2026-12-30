@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as model from "../mods/project-spaces/model.js";
 import * as pins from "../mods/project-spaces/directory-pins.js";
+import { canKeep } from "../mods/project-spaces/unified-model.js";
 
 const source = name => readFileSync(new URL(`../mods/project-spaces/${name}.js`, import.meta.url), "utf8").replace(/^import[\s\S]*?;\n/gm, "");
 function element() {
@@ -24,7 +25,7 @@ function fixture() {
   const shared = key => storage.get(key), setShared = (key, value) => { storage.set(key, value); writes.push([key, value]); };
   const helper = uiFunction("shared", "setShared", source("menu-tooltip").replaceAll("export ", "") + "\nreturn { MENU_TOOLTIP_KEY, menuTooltipState, beginMenuTooltip, endMenuTooltip, menuTooltipKey };")(shared, setShared);
   let openFailure = false;
-  const deps = { ...model, ...pins, ...helper, settings: () => ({ zoom: 2 }), View: class {}, div: element, svg: element, image: element, h_flex: element, v_flex: element, shared, setShared, run: (...args) => calls.push(args), theme: () => ({ dim: "dim", muted: "muted", border: "border", hover: "hover", selected: "selected", foreground: "foreground", background: "background" }), spaces: () => [w], closeOverlay(id) { closed.push(id); liveMenus.get(id)?.close(cx); liveMenus.delete(id); }, openOverlay(spec) { if (openFailure instanceof Error) throw openFailure; if (openFailure) return null; const id = `popup-${overlays.length}`; overlays.push({ ...spec, id }); return id; } };
+  const deps = { ...model, ...pins, ...helper, canKeep, settings: () => ({ zoom: 2 }), View: class {}, div: element, svg: element, image: element, h_flex: element, v_flex: element, shared, setShared, run: (...args) => calls.push(args), theme: () => ({ dim: "dim", muted: "muted", border: "border", hover: "hover", selected: "selected", foreground: "foreground", background: "background" }), spaces: () => [w], closeOverlay(id) { closed.push(id); liveMenus.get(id)?.close(cx); liveMenus.delete(id); }, openOverlay(spec) { if (openFailure instanceof Error) throw openFailure; if (openFailure) return null; const id = `popup-${overlays.length}`; overlays.push({ ...spec, id }); return id; } };
   const menuModule = uiFunction(...Object.keys(deps), source("menus").replaceAll("export ", "") + "\nreturn { Menu, openMenu };")(...Object.values(deps));
   Object.assign(deps, menuModule);
   const Main = uiFunction(...Object.keys(deps), source("main").replace("export default class", "return class"))(...Object.values(deps));

@@ -3,7 +3,7 @@ import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { appHome, exec, terminals, panes, theme, window, shared, setShared, closeOverlay } from "herdr";
-import { NAMES, PENDING, OPERATIONS, CHANGE_KEY, OPERATION_TTL, operationPending, sessionRows, PROVIDERS } from "./model.js";
+import { NAMES, PENDING, OPERATIONS, CHANGE_KEY, OPERATION_TTL, LIVE_KEY, operationPending, sessionRows, PROVIDERS } from "./model.js";
 import { createTrashClient } from "./trash-client.js";
 import { providerIcon } from "./icons.js";
 import { hn } from "./names.js";
@@ -25,7 +25,7 @@ export default class TrashDialog {
     if (window()?.platform !== "macos" || target.live || target.remote) throw new Error("Only stopped local sessions can be moved or restored.");
     if (!target.key || (this.action === "restore" && !target.token)) throw new Error("No session selected.");
     if (this.action === "restore" && target.restorable !== true) throw new Error(target.message || "This session cannot currently be restored. Refresh Trash for its latest status.");
-    if (sessionRows([target], terminals(), panes(), shared(NAMES) ?? {}).some(row => row.key === target.key && row.live)) throw new Error("This session is running. Stop it before trying again.");
+    if (sessionRows([target], terminals(), panes(), shared(NAMES) ?? {}, shared(LIVE_KEY)).some(row => row.key === target.key && row.live)) throw new Error("This session is running. Stop it before trying again.");
     if (now - (shared(PENDING)?.[target.key] ?? 0) < 15000) throw new Error("This session is opening. Wait for it to finish before trying again.");
     if (operationPending(shared(OPERATIONS), target.key, now)) throw new Error("Another operation is using this session. Try again when it finishes.");
   }

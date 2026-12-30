@@ -182,11 +182,19 @@ export function readLive(request, { home = homedir() } = {}) {
   };
   const pidRecord = path => file(path, (fd, stat) => stat.size <= MAX_PID_FILE ? { data: json(read(fd, stat.size, 0)), stamp: stamp(path, stat) } : null);
 
-  // Named sessions that run under Claude's daemon, or null when one could not be read.
+  const gone = ({ pid, procStart }) => {
+    if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+    const started = startOf(pid);
+    return started === "" || started !== null && typeof procStart === "string" && started !== procStart.trim();
+  };
+
+  // `named`: sessions with a name that run under Claude's daemon. `running`: the IDs of every session these
+  // records show as running, or null when one record does not say its ID. Null when a record could not be read.
   function backgroundSessions(store) {
     if (backgrounds.has(store)) return backgrounds.get(store);
     backgrounds.set(store, null);
-    const found = [], dir = join(store, "sessions");
+    const found = [], running = new Set(), dir = join(store, "sessions");
+    let complete = true;
     if (!safePath(dir, true)) return null;
     const entries = opendirSync(dir);
     try {
@@ -197,15 +205,19 @@ export function readLive(request, { home = homedir() } = {}) {
         if (++visited > MAX_PID_FILES) return null;
         const path = join(dir, entry.name), session = pidRecord(path), data = session?.data;
         if (!data) return null;
-        if (data.kind !== "bg" || data.spare === true) continue;
+        if (data.kind === "bg" && data.spare === true) continue;
+        if (!UUID.test(data.sessionId ?? "")) complete = false;
+        else if (data.kind === "bg" || !gone(data)) running.add(data.sessionId);
+        if (data.kind !== "bg") continue;
         const name = typeof data.name === "string" ? cleanTitle(data.name) : "";
         if (data.pid !== Number(entry.name.slice(0, -5)) || !UUID.test(data.sessionId ?? "") || typeof data.procStart !== "string" ||
           !name || typeof data.cwd !== "string" || !isAbsolute(data.cwd)) continue;
         found.push({ path, stamp: session.stamp, id: data.sessionId, pid: data.pid, procStart: data.procStart.trim(), name, cwd: resolve(data.cwd) });
       }
     } finally { entries.closeSync(); }
-    backgrounds.set(store, found);
-    return found;
+    const value = { named: found, running: complete ? [...running] : null };
+    backgrounds.set(store, value);
+    return value;
   }
 
   // A claude process that shows a background session has no record of its own, and nothing on disk links
@@ -215,7 +227,7 @@ export function readLive(request, { home = homedir() } = {}) {
   function shownSession(store, title, cwd) {
     const name = typeof title === "string" ? cleanTitle(title) : "";
     if (!name || typeof cwd !== "string" || !isAbsolute(cwd)) return false;
-    const sessions = backgroundSessions(store), running = [];
+    const sessions = backgroundSessions(store)?.named, running = [];
     if (!sessions) return null;
     for (const session of sessions) {
       if (session.name !== name) continue;
@@ -235,7 +247,7 @@ export function readLive(request, { home = homedir() } = {}) {
     if (typeof requested !== "string" || !isAbsolute(requested) || requested.length > 1024) continue;
     const store = resolve(requested);
     try { if (!safePath(store, true)) continue; } catch { continue; }
-    let id = argvId, pidFile, pidStamp, name, inferred = false;
+    let id = argvId, pidFile, pidStamp, name, running = null, inferred = false;
     if (provider === "claude") {
       pidFile = join(store, "sessions", pid + ".json");
       let session, shown;
@@ -246,6 +258,9 @@ export function readLive(request, { home = homedir() } = {}) {
           shown = shownSession(store, agent.title, agent.cwd);
           // An earlier reading of this process no longer holds.
           if (shown === false) results[key] = { provider, pid, unmatched: true };
+          // Whatever this process shows is one of these, which proves that it is not some other session.
+          if (shown !== null) running = backgroundSessions(store)?.running ?? null;
+          if (shown === false && running) Object.assign(results[key], { store, running });
           if (!shown) continue;
         }
         check();
@@ -266,7 +281,7 @@ export function readLive(request, { home = homedir() } = {}) {
         pidStamp = session.stamp;
       }
     } else if (typeof id !== "string" || !UUID.test(id)) continue;
-    const value = { provider, id, store, pid, title: name || null, context: null, ...(inferred ? { inferred } : {}) };
+    const value = { provider, id, store, pid, title: name || null, context: null, ...(inferred ? { inferred } : {}), ...(running ? { running } : {}) };
     let reading, path;
     try {
       const paths = locate(store, provider);

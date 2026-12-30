@@ -49,6 +49,7 @@ export default class WorkspaceTools {
     const rows = [
       ["launcher", "Quick launcher", "Find agents, projects and saved commands."],
       ["space-finder", "Space finder", "Find tabs across spaces by name, branch or status."],
+      ["terminal-search", "Search terminals", "Find text in the output of every local terminal."],
       ["docker", "Docker", "Local Compose projects, resources, mounts and logs."],
       ["git-overview", "Git overview", "Pending changes, unpushed commits, stash and conflicts across repositories."],
       ["usage-stats", "Usage stats", "Tokens and estimated cost for selected CLIs over the last 7 or 30 days. Enable in CLI statistics settings."],

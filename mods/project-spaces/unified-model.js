@@ -96,7 +96,9 @@ function buildNodes(input, s, options) {
   }
   for (const node of nodes.values()) if (node.rawParent) {
     const parent = nodes.get(node.rawParent);
-    if (!parent || parent.on !== node.on || created(parent.core) && created(node.core) && created(parent.core) > created(node.core)) { node.missingParent = true; node.issues.push("The recorded parent is absent or has been replaced"); }
+    // A terminal can outlive its parent, and the core keeps the old address on it. That leaves its own identity intact.
+    if (!parent && machine(node.rawParent) === node.on) node.missingParent = true;
+    else if (!parent || parent.on !== node.on || created(parent.core) && created(node.core) && created(parent.core) > created(node.core)) { node.missingParent = true; node.issues.push("The recorded parent is absent or has been replaced"); }
     else { node.parent = parent.address; node.parentNode = parent; }
   }
   const complete = new Set();
@@ -329,10 +331,19 @@ export function unifiedRows(input = {}, supplied = {}) {
     .map(node => ({ target: node.target, status: node.status, title: node.title }));
   const agentOrder=rows.filter(r=>r.agent).map(r=>r.address),size=Math.max(1,Math.min(UNIFIED_PAGE_SIZE,Number.isInteger(options.pageSize)?options.pageSize:UNIFIED_PAGE_SIZE)),pages=Math.max(1,Math.ceil(rows.length/size)),page=index >= 0 ? Math.floor(index / size) : Math.max(0,Math.min(pages-1,Number.isInteger(options.page)?options.page:0));
   const counts={spaces:s.spaces.size,tabs:s.tabs.size,agents:[...forest.nodes.values()].filter(n=>n.agent).length,terminals:forest.nodes.size,pinned:[...forest.nodes.values()].filter(n=>n.pinned).length,blocked:[...forest.nodes.values()].filter(n=>n.agent&&n.status==="blocked").length,done:[...forest.nodes.values()].filter(n=>n.agent&&n.status==="done").length,working:[...forest.nodes.values()].filter(n=>n.agent&&n.status==="working").length,matchingAgents:[...matched].filter(id=>forest.nodes.get(id)?.agent).length,rows:rows.length};counts.attention=counts.blocked+counts.done;
-  const warnings=[];if(s.duplicateCores.size||s.duplicateAgents.size||s.duplicateSpaces.size||s.duplicateTabs.size)warnings.push("Conflicting explicit identities remain visible; their actions are disabled.");if([...forest.nodes.values()].some(n=>n.missingParent||n.cycle||n.issues.length))warnings.push("Some terminals have incomplete or conflicting parent/ownership metadata; inspect their row details.");
+  const warnings=[];if(s.duplicateCores.size||s.duplicateAgents.size||s.duplicateSpaces.size||s.duplicateTabs.size)warnings.push("Conflicting explicit identities remain visible; their actions are disabled.");if([...forest.nodes.values()].some(n=>n.cycle||n.issues.length))warnings.push("Some terminals have incomplete or conflicting parent/ownership metadata; inspect their row details.");
   return {opened, attention, revealIndex:index < 0 ? -1 : index % size, rows:rows.slice(page*size,(page+1)*size),page,pageSize:size,pages,total:rows.length,agentOrder:[...new Set(agentOrder)],counts,warnings,view:mode};
 }
 
+/**
+ * A terminal that runs without a place in the window can get a tab in the shown space, on its own machine only.
+ * One with a live parent is listed below it instead, and can be kept from the window that a click opens.
+ */
+export function canKeep(target,{spaces,focus}={}){
+  if(!target||target.disabled||!["agent","terminal"].includes(target.kind)||target.space||target.tab||target.pane||target.parentCreated)return false;
+  const shown=list(spaces).find(space=>space.id===focus?.space)??list(spaces).find(space=>space.active);
+  return Boolean(shown)&&(shown.machine??null)===(target.on??null);
+}
 /** Re-read live host DTOs immediately before acting on a captured row. */
 export function validateUnifiedTarget(target,input={}) {
   if(!target||target.disabled)return false;const s=snapshot(input),w=s.spaces.get(target.space);

@@ -115,8 +115,12 @@ function scrubbed(record) {
   return flags ? { ...rest, flags } : rest;
 }
 
-/** Only a changed root PID on the same live terminal is restart evidence. */
-export function updateTerminalSessions(previous, previousMisses, { terminals = [], ready, uncertain = new Set(), now = Date.now() } = {}) {
+/**
+ * Only a changed root PID on the same live terminal is restart evidence. `uncertain` maps the terminals whose
+ * agent could not be identified to what is known of it: its CLI, the session its command names, and for a claude
+ * process without a record of its own the `sessions` that run in its `store`, one of which it shows.
+ */
+export function updateTerminalSessions(previous, previousMisses, { terminals = [], ready, uncertain = new Map(), now = Date.now() } = {}) {
   if (!ready) return { registry: previous, misses: new Map() };
   const byKey = new Map(), active = new Map(), registry = {}, misses = new Map();
   for (const term of terminals) {
@@ -129,6 +133,9 @@ export function updateTerminalSessions(previous, previousMisses, { terminals = [
     active.get(session).add(key);
   }
   const elsewhere = (key, identity) => [...(active.get(sessionKey(identity)) ?? [])].some(other => other !== key);
+  const maybe = (seen, record) => seen !== undefined && seen.provider === record.provider &&
+    (!seen.sessions || seen.store !== record.store || seen.id === record.id || seen.sessions.includes(record.id));
+  const maybeRunning = record => [...uncertain.values()].some(seen => maybe(seen, record));
   const eligible = term => term?.state === "live" && term.keep === true && term.parent == null;
   const tabID = id => localID(id) ? id : null;
   for (const [key, stored] of entries(previous)) {
@@ -150,10 +157,10 @@ export function updateTerminalSessions(previous, previousMisses, { terminals = [
       continue;
     }
     if (term?.state === "live" && positiveInt(term.pid) && term.pid !== record.pid) {
-      registry[key] = record.interrupted || uncertain.size ? record : { ...record, interrupted: true };
+      registry[key] = record.interrupted || maybeRunning(record) ? record : { ...record, interrupted: true };
       continue;
     }
-    const miss = term?.state !== "live" ? "absent" : positiveInt(term.pid) && !uncertain.has(key) ? "foreground" : null;
+    const miss = term?.state !== "live" ? "absent" : positiveInt(term.pid) && !maybe(uncertain.get(key), record) ? "foreground" : null;
     if (miss && previousMisses?.get(key) === miss) continue;
     if (miss) misses.set(key, miss);
     registry[key] = record;

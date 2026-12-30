@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as model from "../mods/project-spaces/model.js";
+import { canKeep } from "../mods/project-spaces/unified-model.js";
 
 function element() {
  const node={attrs:{},events:{},childNodes:[]};const proxy=new Proxy(node,{get(target,key){if(key==="child")return value=>{target.childNodes.push(value);return proxy;};if(key==="children")return values=>{target.childNodes.push(...values);return proxy;};if(key==="when")return(condition,fn)=>condition?fn(proxy):proxy;if(String(key).startsWith("on_"))return(...args)=>{target.events[key]=args.at(-1);return proxy;};if(key in target)return target[key];return value=>{target.attrs[key]=value;return proxy;};}});return proxy;
@@ -60,7 +61,7 @@ test("unified project tiles use solid colors while classic tiles follow light an
 
 test("unified task trailing columns reserve status width only for visible states and keep the pin slot stable on hover",()=>{
  const t={dim:'#777777',foreground:'#eeeeee',hover:'#444444',selected:'#222255',accent:'#55bbff',working:'#33aa77',blocked:'#ddaa44',done:'#66bbcc',unknown:'#9977bb'};
- const deps={...model,div:element,svg:element,image:element,h_flex:element,v_flex:element,theme:()=>t},source=readFileSync(new URL('../mods/project-spaces/unified.js',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace('export default class','return class'),Unified=uiFunction(...Object.keys(deps),source)(...Object.values(deps)),view=new Unified();
+ const deps={...model,canKeep,div:element,svg:element,image:element,h_flex:element,v_flex:element,theme:()=>t},source=readFileSync(new URL('../mods/project-spaces/unified.js',import.meta.url),'utf8').replace(/^import .*;\n/gm,'').replace('export default class','return class'),Unified=uiFunction(...Object.keys(deps),source)(...Object.values(deps)),view=new Unified();
  const row={id:'agent:t1',kind:'agent',agent:true,title:'herdr.app 最新版本与 agent 工作区',program:{name:'Codex',agent:true},metadata:'',target:{kind:'agent',address:'t1'}},cx={notify(){},stop_propagation(){}};
  const draw=(status,density,overrides={})=>view.entityRow({...row,status,branchStatus:status,...overrides},0,{density},cx),find=(tree,prefix)=>nodes(tree).find(node=>node.attrs.id===prefix+row.id);
  const badge=find(draw("blocked","detailed",{folded:true,childCount:3}),"unified-fold-count-");

@@ -5,7 +5,7 @@ import test from "node:test";
 import * as projectModel from "../mods/project-spaces/model.js";
 import { buildGroups, DENSITY_KEY, SIDEBAR_COLUMNS, normalizeState, spacePath, echoesName } from "../mods/project-spaces/model.js";
 import { DIRECTORY_PINS_KEY, normalizeDirectoryPins, setDirectoryPin } from "../mods/project-spaces/directory-pins.js";
-import { unifiedRows, validateUnifiedTarget } from "../mods/project-spaces/unified-model.js";
+import { unifiedRows, validateUnifiedTarget, canKeep } from "../mods/project-spaces/unified-model.js";
 const program={key:"codex",name:"Codex",agent:true,shell:false,icon:null};
 function fixture(on=null){
  const q=id=>on?`${on}/${id}`:id,space={id:q('s1'),machine:on,name:'Workspace',folder:'/work/app',active:true,status:'working',tabs:[{id:q('b1'),name:'Task',named:false,active:true},{id:q('b2'),name:'Shell',named:true,active:false}]};
@@ -28,7 +28,7 @@ function harness({on=null,look={},front={active:true},colors={}}={}){
  class FixtureDate extends Date { static now(){return clock;} }
  const flush=()=>{for(let round=0;round<20;round++){const index=timers.findIndex(timer=>timer.at<=clock);if(index<0)return;timers.splice(index,1)[0].callback(cx);}throw new Error("Fixture timer loop");};
  const deps={...projectModel,layoutOptions:()=>look,checking:()=>true,window:()=>front,ScrollHandle:{new:()=>({scroll_to_item(index){view.scrolled=index;}})},openOverlay:args=>calls.push(["overlay",args]),FILTER_KEY:projectModel.FILTER_KEY,Date:FixtureDate,div:element,svg:path=>element().file(path),image:path=>element().file(path),h_flex:element,v_flex:element,Input:{new:element},Popover:{new:id=>{const p=element().id(id);p.trigger=value=>p.child(value);p.content=value=>p.attrs.open?p.child(value):p;return p;}},DENSITY_KEY,SIDEBAR_COLUMNS,spacePath,echoesName,DIRECTORY_PINS_KEY,normalizeDirectoryPins,setDirectoryPin,
-  agents:()=>f.snapshots.agents,terminals:()=>f.snapshots.terminals,spaces:()=>f.snapshots.spaces,panes:()=>f.snapshots.panes,focused:()=>f.snapshots.focus,theme:()=>({working:'#147',dim:'#777',idle:'#666',raised:'#111',selected:'#225',border:'#333',hover:'#444',accent:'#5bf',background:'#050',muted:'#888',foreground:'#eee',...colors}),shared:key=>storage.get(key),setShared(key,value){assert(!rendering);storage.set(key,value);},run(...args){assert(!rendering);calls.push(args);},setAgentOrder:value=>orders.push(value),validateUnifiedTarget,
+  agents:()=>f.snapshots.agents,terminals:()=>f.snapshots.terminals,spaces:()=>f.snapshots.spaces,panes:()=>f.snapshots.panes,focused:()=>f.snapshots.focus,theme:()=>({working:'#147',dim:'#777',idle:'#666',raised:'#111',selected:'#225',border:'#333',hover:'#444',accent:'#5bf',background:'#050',muted:'#888',foreground:'#eee',...colors}),shared:key=>storage.get(key),setShared(key,value){assert(!rendering);storage.set(key,value);},run(...args){assert(!rendering);calls.push(args);},setAgentOrder:value=>orders.push(value),validateUnifiedTarget,canKeep,
   unifiedRows:input=>{modelCalls++;return unifiedRows(input);}};
  const Class=uiFunction(...Object.keys(deps),source)(...Object.values(deps)),view=new Class();view.init({},cx);
  const owner={expandSidebar(){calls.push(['expand-sidebar']);},lastGroups:f.groups,lastRows:f.groups.flatMap(group=>group.rows),queryInput:{},projectFilter:'all',drag:null,state:()=>state,save(value){assert(!rendering);state=value;},viewMenu(){calls.push(['menu']);},spaceMenu(row){calls.push(['space-menu',row.w.id]);},groupMenu(group){calls.push(['group-menu',group.key]);},groupHead(group,_st,_t,_index,_density,_tree,pin){return element().id('owner-group-'+group.key).child(group.name).when(Boolean(pin),el=>el.child(pin));},row(row,_group,_st,_t,_density,_tree,pin){return element().id('owner-space-'+row.w.id).child(row.w.name).when(Boolean(pin),el=>el.child(pin));}};
@@ -495,6 +495,21 @@ test('collapsed rail keeps captured navigation validation and disables unavailab
   const control=nodes(tree).find(n=>n.attrs.id==='unified-rail-'+row.id);assert(control.attrs.accessibility_label.includes(row.title));control.events.on_click({},f.cx);assert.equal(f.calls[0][0],'pane.focus');assert.equal(f.calls[0][1].terminal,f.terminal.address);
   f.calls.length=0;f.terminal.created_ms++;control.events.on_click({},f.cx);assert.equal(f.calls.length,0);assert(f.view.error);
   const disabled=f.view.railRow({...row,target:{...row.target,disabled:true,reason:'Unavailable workspace'}},false,f.frame());assert(disabled.attrs.disabled);assert(!disabled.events.on_click);assert(disabled.attrs.tooltip.includes('Unavailable workspace'));
+ }
+});
+
+test("a terminal without a place in the window has a button that opens it in a tab of the shown space",()=>{
+ for(const on of [null,'server']){
+  const f=harness({on}),q=id=>on?`${on}/${id}`:id,loose={...f.terminal,address:q('t9'),created_ms:90,title:'Loose build',labels:{},parent:null};f.snapshots.terminals.push(loose,{...loose,address:q('t10'),created_ms:95,parent:q('t9')});
+  const button=()=>nodes(f.render()).find(n=>n.attrs.id==='unified-keep-agent:'+q('t9')),others=()=>nodes(f.render()).filter(n=>String(n.attrs.id).startsWith('unified-keep-'));
+  f.render();assert(f.view.result.rows.some(r=>r.id==='section:unplaced'&&r.title==='Other live terminals'));assert.equal(others().length,1,'not on placed terminals or sub-agents');
+  let stopped=0;button().events.on_click({},{...f.cx,stop_propagation(){stopped++;}});assert.deepEqual(f.calls,[['terminal.keep',{terminal:q('t9')}]]);assert.equal(stopped,1);
+  // One that outlived its parent still carries the old address. It can be opened and kept like any other.
+  loose.parent=q('t8');assert(button());assert(!f.view.result.warnings.length);f.click('unified-entity-agent:'+q('t9'));assert.deepEqual(f.calls.pop(),['terminal.peek',{terminal:q('t9')}]);loose.parent=null;
+  const stale=button();loose.created_ms=91;stale.events.on_click({},f.cx);assert.equal(f.calls.length,1);assert.match(f.view.error,/changed or ended/);loose.created_ms=90;
+  // terminal.keep refuses a space on another machine, so the button is not there and a stale one does nothing.
+  const elsewhere={id:'else',machine:'elsewhere',name:'Else',folder:'/x',tabs:[]};f.snapshots.spaces.push(elsewhere);const before=button();f.snapshots.focus={...f.snapshots.focus,space:'else'};
+  assert.equal(button(),undefined);before.events.on_click({},f.cx);assert.equal(f.calls.length,1);assert.match(f.view.error,/machine first/);
  }
 });
 

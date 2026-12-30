@@ -47,7 +47,7 @@ test("Tools places every feature in a bounded scrolling list without launching a
   const tree=view.render(),nodes=flat(tree).filter(node=>typeof node==="object");
   const scroll=nodes.find(node=>Object.hasOwn(node.attrs,"overflow_y_scrollbar"));assert(scroll);
   assert.deepEqual(scroll.childNodes.map(node => node.attrs.id), [
-    "tool-launcher", "tool-space-finder", "tool-docker", "tool-git-overview", "tool-usage-stats", "tool-deliverables",
+    "tool-launcher", "tool-space-finder", "tool-terminal-search", "tool-docker", "tool-git-overview", "tool-usage-stats", "tool-deliverables",
     "tool-screen-picker", "tool-presets", "tool-privacy", "tool-hide-names",
   ]);
   assert.equal(overlays.length,0);nodes.find(node=>node.attrs.id==="tool-privacy").events.on_click();assert.equal(toggled,1);assert.equal(overlays.length,0);

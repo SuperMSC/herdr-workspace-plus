@@ -21,7 +21,7 @@ import Desk from "./desk.js";
 import { SWITCH_KEY, SWITCH_WIDTH, AgentRecency, startSwitch, stepSwitch, switchable, switchHeight, switchOpen } from "./switcher-model.js";
 
 // Dialogs the command palette opens (mod.json lists them), by command name.
-const PANELS = { notes: ["notes"], commands: ["commands"], presets: ["presets"],
+const PANELS = { "terminal-search": ["terminal-search"], notes: ["notes"], commands: ["commands"], presets: ["presets"],
   prompts: ["prompt-queue"], "usage-stats": ["usage-stats"], "git-overview": ["git-overview"], docker: ["docker"] };
 
 function liveCandidates(items, stores) {
@@ -39,6 +39,8 @@ function liveCandidates(items, stores) {
 }
 
 const sameProcess = (a, b) => a && b && a.root === b.root && a.pid === b.pid && a.provider === b.provider && a.argvId === b.argvId && a.store === b.store;
+// How long a claude process has gone without a record of its own before that means anything.
+const VIEWER_AGE = 10000;
 // One claude process can switch to another background session, and its title is the only sign of it.
 const sameShown = (entry, a, b) => !entry?.inferred || a.title === b.title;
 
@@ -47,7 +49,7 @@ class LiveSessions {
 
   init(p, cx) {
     if (this.closed || checking()) return;
-    this.p = p; this.cache = new Map(); this.searched = new Set();
+    this.p = p; this.cache = new Map(); this.searched = new Set(); this.viewers = new Map();
     this.tick(cx);
     cx.timer.every(20000, cx => this.tick(cx));
   }
@@ -62,8 +64,8 @@ class LiveSessions {
         ...(terminal.provider === "claude" && !this.searched.has(old?.entry.id) ? { search: true } : {}) };
     });
     if (!requests.length) {
-      this.publish({}); this.cache.clear();
-      this.onTick?.(items, {}, new Set());
+      this.publish({}); this.cache.clear(); this.viewers.clear();
+      this.onTick?.(items, {}, new Map());
       return;
     }
     this.pending = true;
@@ -73,11 +75,17 @@ class LiveSessions {
         const reply = await exec(this.p.node || "node", [appHome() + "/mods/sessions-plus/live.mjs", JSON.stringify(requests)], { timeout: 10000 });
         if (this.closed || !window()?.active) return;
         if (reply.code !== 0) throw new Error("Could not read live sessions.");
-        const data = JSON.parse(reply.stdout), items = terminals(), current = liveCandidates(items, this.p.stores), observed = {}, next = {}, cache = new Map(), unmatched = new Set();
+        const data = JSON.parse(reply.stdout), items = terminals(), current = liveCandidates(items, this.p.stores), observed = {}, next = {}, cache = new Map(), unmatched = new Set(), viewers = new Map(), limits = new Map();
         for (const { key, provider, pid } of requests) {
           const terminal = captured.get(key), entry = data?.[key], old = this.cache.get(key);
           if (!sameProcess(terminal, current.get(key)) || entry?.provider !== provider || entry.pid !== pid) continue;
           if (entry.unmatched) unmatched.add(key);
+          if (Array.isArray(entry.running)) {
+            const now = Date.now(), before = this.viewers.get(key), since = sameProcess(before?.terminal, terminal) ? before.since : now;
+            viewers.set(key, { terminal, since });
+            // A claude that has just started has not written its record yet, so a reading proves nothing at first.
+            if (now - since >= VIEWER_AGE) limits.set(key, { store: entry.store, sessions: entry.running });
+          }
           if (entry.searched) this.searched.add(entry.id);
           if (!entry.id || !entry.store || !sameShown(entry, terminal, current.get(key))) continue;
           // Readers compare this with the terminal's title, which can change between two probes.
@@ -94,23 +102,23 @@ class LiveSessions {
           // A session found by its title is good enough to show. Restoring, closing and naming need proof.
           if (!entry.inferred) observed[key] = entry;
         }
-        const uncertain = new Set();
+        const uncertain = new Map();
         for (const [key, terminal] of current) {
           if (Object.hasOwn(observed, key)) continue;
-          uncertain.add(key);
+          uncertain.set(key, { provider: terminal.provider, id: terminal.argvId, ...limits.get(key) });
           const old = this.cache.get(key);
           if (Object.hasOwn(next, key) || unmatched.has(key) || !sameProcess(old?.terminal, terminal) || !sameShown(old.entry, old.terminal, terminal)) continue;
           cache.set(key, old);
           next[key] = { ...old.entry, deferred: true };
         }
-        this.cache = cache; this.publish(next);
+        this.cache = cache; this.viewers = viewers; this.publish(next);
         observation = [items, observed, uncertain];
       } catch { /* A failed probe leaves the previous reading to expire. */ }
       finally { this.pending = false; }
       if (!this.onTick || this.closed || !window()?.active) return;
       if (!observation) {
         const items = terminals();
-        observation = [items, {}, new Set(liveCandidates(items, this.p.stores).keys())];
+        observation = [items, {}, new Map([...liveCandidates(items, this.p.stores)].map(([key, { provider, argvId }]) => [key, { provider, id: argvId }]))];
       }
       this.onTick(...observation);
     });
@@ -277,7 +285,7 @@ export default class Footer {
     this.tracked = changes.tracked;
     if (JSON.stringify(changes.recent) !== JSON.stringify(recent)) setShared(RECENT_KEY, changes.recent);
     const previous = shared(TERMINAL_SESSIONS_KEY) ?? {};
-    const unresolved = new Set([...uncertain].filter(key => !identities[key]));
+    const unresolved = new Map([...uncertain].filter(([key]) => !identities[key]));
     const recovery = updateTerminalSessions(previous, this.restoreMisses, { terminals: observed, ready, uncertain: unresolved, now });
     this.restoreMisses = recovery.misses;
     if (JSON.stringify(recovery.registry) !== JSON.stringify(previous)) setShared(TERMINAL_SESSIONS_KEY, recovery.registry);

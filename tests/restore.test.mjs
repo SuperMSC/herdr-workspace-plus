@@ -56,7 +56,7 @@ test("two consecutive ready misses drop a closed terminal or a normal foreground
   assert(step(one, [terminal(1, { identity: null })]).registry["t1@101"], "different miss kinds do not add up");
   const withoutIdentity = [terminal(1, { identity: null })];
   const missed = step(start, withoutIdentity);
-  const skipped = step(missed, withoutIdentity, { uncertain: new Set(["t1@101"]) });
+  const skipped = step(missed, withoutIdentity, { uncertain: new Map([["t1@101", { provider: "claude" }]]) });
   assert.deepEqual(skipped.misses, new Map());
   assert(step(skipped, withoutIdentity).registry["t1@101"]);
 });
@@ -81,7 +81,22 @@ test("restored identity elsewhere clears the interruption even if the new termin
   assert.deepEqual(step(interrupted, [lost, other]).registry, {});
   const remote = { ...other, address: "server/t2" };
   assert.equal(interruptedSessions(step(interrupted, [lost, remote]).registry).length, 1);
-  assert.equal(interruptedSessions(step(start, [lost], { uncertain: new Set(["t2@102"]) }).registry).length, 0);
+  assert.equal(interruptedSessions(step(start, [lost], { uncertain: new Map([["t2@102", { provider: "claude" }]]) }).registry).length, 0);
+});
+
+test("an unidentified agent holds back only the interruptions of sessions it may be running", () => {
+  const lost = terminal(1, { pid: 99, identity: null }), { id, store } = identity(1), other = identity(2).id;
+  const marked = seen => interruptedSessions(step(start, [lost], { uncertain: new Map([["t2@102", seen]]) }).registry).length;
+  for (const seen of [{ provider: "claude", id: null }, { provider: "claude", id: null, store, sessions: [other, id] }, { provider: "claude", id, store, sessions: [other] },
+    { provider: "claude", id: null, store: "/another", sessions: [other] }]) assert.equal(marked(seen), 0, JSON.stringify(seen));
+  for (const seen of [{ provider: "codex", id: null }, { provider: "claude", id: null, store, sessions: [other] }, { provider: "claude", id: other, store, sessions: [] }])
+    assert.equal(marked(seen), 1, JSON.stringify(seen));
+  // Every unidentified agent has to be ruled out.
+  const uncertain = new Map([["t2@102", { provider: "claude", store, sessions: [] }], ["t3@103", { provider: "claude" }]]);
+  assert.equal(interruptedSessions(step(start, [lost], { uncertain }).registry).length, 0);
+  // The same shell now shows a session that is certainly another one, so the first one was closed.
+  const shell = [terminal(1, { identity: null })], shown = { uncertain: new Map([["t1@101", { provider: "claude", store, sessions: [other] }]]) };
+  assert.deepEqual(step(step(start, shell, shown), shell, shown).registry, {});
 });
 
 test("the registry expires after seven days and only stores local kept roots with exact identities", () => {

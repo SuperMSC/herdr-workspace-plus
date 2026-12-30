@@ -83,7 +83,7 @@ test("stale, missing, mismatched and non-interactive Claude pid records never re
     assert.equal(f.read(), undefined);
   }
   rmSync(f.pidFile);
-  assert.deepEqual(f.read(), { provider: "claude", pid: process.pid, unmatched: true });
+  assert.deepEqual(f.read(), { provider: "claude", pid: process.pid, unmatched: true, store: f.store, running: [] });
 });
 
 // A background session runs in its own process. The terminal only shows it, under a pid with no record.
@@ -93,7 +93,7 @@ function backgroundFixture(t) {
     pid, sessionId: id, kind: "bg", procStart, name: "Fix the build", cwd, ...props }));
   writeBackground();
   put(f.transcript, jsonl(user("First prompt"), assistant()));
-  return { ...f, cwd, viewer, writeBackground, none: { provider: "claude", pid: viewer, unmatched: true }, show: (changes = {}) => f.read({ pid: viewer, argvId: undefined, title: "Fix the build", cwd, ...changes }) };
+  return { ...f, cwd, viewer, writeBackground, none: { provider: "claude", pid: viewer, unmatched: true }, rest: ({ store: _store, running: _running, ...entry }) => entry, show: (changes = {}) => f.read({ pid: viewer, argvId: undefined, title: "Fix the build", cwd, ...changes }) };
 }
 
 test("a terminal that shows a Claude background session reads the one running session with its name and folder", t => {
@@ -113,10 +113,10 @@ test("a terminal that shows a Claude background session reads the one running se
 test("a background session is not matched by a different name, folder, process or by one of several candidates", t => {
   const f = backgroundFixture(t);
   for (const changes of [{ title: "Fix the builds" }, { title: "" }, { title: undefined }, { title: 7 }, { cwd: f.cwd + "-2" }, { cwd: join(f.cwd, "src") }, { cwd: "repo" }, { cwd: undefined }])
-    assert.deepEqual(f.show(changes), f.none, JSON.stringify(changes));
+    assert.deepEqual(f.show(changes), { ...f.none, store: f.store, running: [id] }, JSON.stringify(changes));
   for (const props of [{ spare: true }, { kind: "interactive" }, { kind: "sdk" }, { sessionId: "one" }, { procStart: "Sun Nov 22 12:37:13 2026" }, { procStart: null }, { pid: process.pid + 1 }, { name: "" }, { name: null }, { cwd: "repo" }]) {
     f.writeBackground(props);
-    assert.deepEqual(f.show(), f.none, JSON.stringify(props));
+    assert.deepEqual(f.rest(f.show()), f.none, JSON.stringify(props));
   }
   f.writeBackground();
   const rival = process.ppid, rivalFile = join(f.store, "sessions", rival + ".json");
@@ -127,8 +127,8 @@ test("a background session is not matched by a different name, folder, process o
   // The terminal's process can switch sessions, so a namesake counts wherever it works.
   for (const cwd of [f.cwd, join(f.cwd, "src"), join(f.folder, "elsewhere")]) {
     f.writeBackground({ sessionId: other, procStart, cwd }, rival);
-    assert.deepEqual(f.show(), f.none, cwd);
-    assert.deepEqual(f.show({ cwd }), f.none, cwd);
+    assert.deepEqual(f.rest(f.show()), f.none, cwd);
+    assert.deepEqual(f.rest(f.show({ cwd })), f.none, cwd);
   }
   // A record that cannot be read might be a namesake, so this gives no answer at all.
   writeFileSync(rivalFile, "{");
@@ -140,12 +140,42 @@ test("a background session is not matched by a different name, folder, process o
   assert.equal(f.show(), undefined);
 });
 
+test("a terminal without a record of its own lists the sessions that run in its store", t => {
+  const f = backgroundFixture(t), rival = process.ppid, dead = "Sun Nov 22 12:37:13 2026";
+  const { procStart } = JSON.parse(readFileSync(f.pidFile, "utf8")), third = "33333333-3333-4333-8333-333333333333";
+  const record = (pid, props) => put(join(f.store, "sessions", pid + ".json"), JSON.stringify({ pid, kind: "interactive", procStart, ...props }));
+  const running = changes => f.show(changes)?.running;
+  assert.deepEqual(running(), [id]);
+  // Without a usable name the session is still running, so it stays in the list.
+  f.writeBackground({ name: "" });
+  assert.deepEqual([f.show().unmatched, running()], [true, [id]]);
+  f.writeBackground();
+  // A foreground session counts while its process runs. A crash or restart leaves its record behind.
+  record(rival, { sessionId: other, procStart: execFileSync("/bin/ps", ["-o", "lstart=", "-p", String(rival)], { encoding: "utf8", env: { ...process.env, TZ: "UTC", LC_ALL: "C" } }) });
+  record(2 ** 30 + 1, { sessionId: third });
+  assert.deepEqual(running().sort(), [id, other].sort());
+  record(rival, { sessionId: other, procStart: dead });
+  assert.deepEqual(running(), [id]);
+  // Without a start time or a process ID nothing shows that it has ended.
+  for (const props of [{ sessionId: other, procStart: undefined }, { sessionId: other, pid: "one" }]) {
+    record(rival, props);
+    assert.deepEqual(running().sort(), [id, other].sort(), JSON.stringify(props));
+  }
+  // One record without a session ID makes the list incomplete, but the match by name still stands.
+  record(rival, {});
+  assert.deepEqual([f.show().id, running()], [id, undefined]);
+  assert.deepEqual(f.show({ title: "Another" }), f.none);
+  // A process with a record of its own says nothing about the others.
+  f.writePid();
+  assert.equal(Object.hasOwn(f.read(), "running"), false);
+});
+
 test("too many pid records or a linked sessions folder leave background sessions unmatched", t => {
   const f = backgroundFixture(t), sessions = join(f.store, "sessions");
   for (let pid = 1; pid <= 200; pid++) writeFileSync(join(sessions, 2 ** 29 + pid + ".json"), JSON.stringify({ kind: "interactive" }));
   assert.equal(f.show(), undefined);
   rmSync(join(sessions, 2 ** 29 + 1 + ".json"));
-  assert.equal(f.show().id, id);
+  assert.deepEqual([f.show().id, f.show().running], [id, undefined]);
   renameSync(sessions, join(f.folder, "moved"));
   symlinkSync(join(f.folder, "moved"), sessions);
   assert.equal(f.show(), undefined);
@@ -439,11 +469,22 @@ test("a session found by its title shows its context but never identifies the te
   assert.equal(sessionIdentity(terminal, published).id, null);
   assert.equal(sessionIdentity(terminal, proven).id, id);
   assert.equal(promptTarget({ address: "t7", status: "idle" }, terminal, {}, published)?.sessionId ?? null, null);
-  const [row, saved] = sessionRows(history, [terminal], [], {}, published);
-  assert.equal(row.context.label, "8%");
-  assert.equal(row.id, undefined);
-  assert.equal(row.key, JSON.stringify(["terminal", "t7", 100]));
-  assert.equal(saved.live, false);
+  // Its history row becomes the running one. The key and ID stay those from history, so only the switch uses the title.
+  const [row, ...rest] = sessionRows(history, [terminal], [], { [history[0].key]: "Renamed" }, published);
+  assert.deepEqual(rest, []);
+  assert.deepEqual([row.key, row.id, row.live, row.address, row.title, row.context.label], [history[0].key, id, true, "t7", "Renamed", "8%"]);
+  // Without one safe history row it stays a terminal without a session.
+  for (const items of [[], [{ ...history[0], ambiguous: true }], [{ ...history[0], store: "/elsewhere" }]]) {
+    const [alone, ...others] = sessionRows(items, [terminal], [], {}, published);
+    assert.deepEqual([alone.key, alone.id, others.length], [JSON.stringify(["terminal", "t7", 100]), undefined, items.length]);
+  }
+  // A second terminal with that name, before or after the first, cannot take the row of the one that proves its session.
+  const exactTerminal = { ...terminal, address: "t9", foreground: { pid: 12, argv: ["claude", "--resume", id] } }, defaults = [{ ...history[0], defaultStore: true }];
+  for (const items of [[terminal, exactTerminal], [exactTerminal, terminal]]) {
+    const both = sessionRows(defaults, items, [], {}, published);
+    assert.deepEqual(both.map(item => [item.address, item.id]).sort(), [["t7", undefined], ["t9", id]]);
+    assert.equal(new Set(both.map(item => item.key)).size, 2);
+  }
   assert.equal(sessionRows(history, [terminal], [], {}, proven).length, 1);
   // The title changed after the last probe, so the terminal shows another session by now.
   const renamed = { ...terminal, title: "Another session" };
@@ -475,7 +516,7 @@ test("both sidebars drop a reading found by title as soon as the terminal's titl
   }
 });
 
-test("the footer publishes a session found by title for display only and drops it when the title changes", async () => {
+test("the footer publishes a session found by title for display only and drops it when the title changes", async t => {
   let pending, published, probe, tick, task, observation, points;
   const terminal = { state: "live", address: "t7", created_ms: 100, pid: 10, title: "Fix the build", cwd: "/repo", foreground: { pid: 11, argv: ["claude"], cwd: "/repo/app" } };
   const codex = { ...terminal, address: "t8", foreground: { pid: 12, argv: ["codex", "resume", other], cwd: "/repo" } };
@@ -488,6 +529,7 @@ test("the footer publishes a session found by title for display only and drops i
   service.init({}, { spawn: run => { task = run(); }, timer: { every: (_ms, fn) => { tick = fn; } } });
   const cx = { spawn: run => { task = run(); } }, entry = { provider: "claude", id, store: "/claude", pid: 11, inferred: true, title: "Fix the build", context: { used: 17000, window: 200000, asOf } };
   const answer = async value => { pending({ code: 0, stdout: JSON.stringify(value) }); await task; };
+  const unknown = new Map([["t7@100", { provider: "claude", id: null }], ["t8@100", { provider: "codex", id: other }]]);
   if (!pending) tick(cx);
   assert.deepEqual(probe.map(({ title, cwd }) => ({ title, cwd })), [{ title: "Fix the build", cwd: "/repo/app" }, { title: undefined, cwd: undefined }]);
   await answer({ "t7@100": entry });
@@ -507,7 +549,7 @@ test("the footer publishes a session found by title for display only and drops i
   tick(cx); await answer({ "t7@100": { ...entry, id: other } });
   tick(cx); assert.deepEqual(probe.map(item => item.search), [true, undefined]); await answer({ "t7@100": entry });
   // Restoring, closing and automatic titles read these two. The terminal stays unidentified there.
-  assert.deepEqual(observation.slice(1), [{}, new Set(["t7@100", "t8@100"])]);
+  assert.deepEqual(observation.slice(1), [{}, unknown]);
   // A probe that skips the terminal keeps the reading while the title still names the session.
   tick(cx); await answer({});
   assert.equal(published["t7@100"].id, id);
@@ -523,8 +565,25 @@ test("the footer publishes a session found by title for display only and drops i
     assert.equal(published["t7@100"].id, id);
     tick(cx); await answer({ "t7@100": { provider: "claude", pid: 11, unmatched: true } });
     assert.deepEqual(published, {});
-    assert.deepEqual(observation.slice(1), [{}, new Set(["t7@100", "t8@100"])]);
+    assert.deepEqual(observation.slice(1), [{}, unknown]);
   }
+  // What runs in the store counts once the same process has gone ten seconds without a record. A failed probe proves nothing.
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const limited = { provider: "claude", pid: 11, unmatched: true, store: "/claude", running: [other] }, claude = () => observation[2].get("t7@100");
+  for (const wait of [0, 9000]) {
+    now += wait;
+    tick(cx); await answer({ "t7@100": limited });
+    assert.deepEqual(claude(), { provider: "claude", id: null });
+  }
+  now += 1000;
+  tick(cx); await answer({ "t7@100": limited });
+  assert.deepEqual(claude(), { provider: "claude", id: null, store: "/claude", sessions: [other] });
+  tick(cx); pending({ code: 1, stdout: "" }); await task;
+  assert.deepEqual(observation.slice(1), [{}, unknown]);
+  terminal.foreground = { ...terminal.foreground, pid: 13 };
+  tick(cx); await answer({ "t7@100": { ...limited, pid: 13 } });
+  assert.deepEqual(claude(), { provider: "claude", id: null });
   service.close();
 });
 
@@ -560,7 +619,7 @@ test("footer respects process identity and preserves the Sessions key and badge 
   const first = published;
   tick(cx); pending({ code: 0, stdout: "{}" }); await task;
   assert.equal(published, first);
-  assert.deepEqual(observation.slice(1), [{}, new Set(["t7@100"])]);
+  assert.deepEqual(observation.slice(1), [{}, new Map([["t7@100", { provider: "claude", id: other }]])]);
   const [row] = sessionRows([], [terminal], [], {}, published);
   assert.equal(row.key, sessionKey(entry));
   assert.equal(row.context.label, "8%");

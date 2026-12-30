@@ -7,7 +7,7 @@ import { beginMenuTooltip, endMenuTooltip, menuTooltipKey } from "./menu-tooltip
 import { hn } from "./names.js";
 import { statusIcon, modelName, cacheNote, contextUse, RECENT_LIMIT_KEY, recentLimit, screenSummary, FILTER_KEY, SIDEBAR_COLUMNS, spacePath, echoesName } from "./model.js";
 import { DIRECTORY_PINS_KEY, normalizeDirectoryPins, setDirectoryPin } from "./directory-pins.js";
-import { unifiedRows, validateUnifiedTarget, subagentRecords } from "./unified-model.js";
+import { unifiedRows, validateUnifiedTarget, canKeep, subagentRecords } from "./unified-model.js";
 import { clip } from "./text-safe.js";
 const chrome = name => `mods/workspace-chrome/${name}.svg`;
 const label = (value, limit = 500) => clip(String(value ?? "").replace(/[\x00-\x1f\x7f]/g, " "), limit);
@@ -162,6 +162,15 @@ export default class UnifiedSidebar {
       } else if (target.kind === "tab") { run("space.select", { id: target.space }); run("tab.select", { id: target.tab }); }
       else if (target.kind === "space") run("space.select", { id: target.space });
       this.error = "";
+    } catch (error) { this.error = label(error.message || error); }
+    cx.notify();
+  }
+  keep(row, cx) {
+    try {
+      const snapshot = this.fresh(), target = row.target;
+      if (!target || !validateUnifiedTarget(target, snapshot)) throw new Error("This terminal changed or ended. Choose its current row.");
+      if (!canKeep(target, snapshot)) throw new Error("Show a space on this terminal's machine first.");
+      run("terminal.keep", { terminal: target.address }); this.hovered = null; this.error = "";
     } catch (error) { this.error = label(error.message || error); }
     cx.notify();
   }
@@ -379,6 +388,10 @@ export default class UnifiedSidebar {
       .when(shareSlot, el => el.child(div().id("unified-shared-slot-" + row.id).size(SIDEBAR_COLUMNS.pin).flex_none().flex().items_center().justify_end().child(pinControl || statusControl)))
       .when(!shareSlot && pinWidth > 0, el => el.child(div().id((agent ? "unified-agent-pin-slot-" : "unified-directory-pin-slot-") + row.id).size(pinWidth).flex_none().when(Boolean(pinControl), el => el.child(pinControl))))
       .when(!shareSlot && statusWidth > 0, el => el.child(div().id("unified-status-slot-" + row.id).w(statusWidth).h(19).flex_none().flex().items_center().justify_end().when(Boolean(statusControl), el => el.child(statusControl))));
+    // Only a terminal without a place in the window has this button, so its slot is always taken.
+    const keepControl = row.kind !== "record" && canKeep(target, this.snapshots(frame)) ? hoverHint(t, "unified-keep-" + row.id, div().id("unified-keep-" + row.id).size(19).flex_none().rounded(4).flex().items_center().justify_center().text_color(t.dim)
+      .accessibility_label("Open in a tab").cursor_pointer().hover(el => el.bg(t.hover)).on_mouse_down("left", (_event, cx) => cx.stop_propagation()).on_mouse_up("left", (_event, cx) => cx.stop_propagation())
+      .on_click((_event, cx) => { cx.stop_propagation(); this.keep(row, cx); }).child(svg("mods/project-spaces/icons/open-tab.svg").size(13)), !this.popupTooltipState?.open ? "Open in a tab" : null, null, "top_right") : null;
     const metadataLine = hasDetails ? hoverHint(t, "unified-meta-" + row.id, div().id("unified-meta-" + row.id).min_w(0).truncate().h(13).text_size(TYPE.xs).line_height("13px").text_color(cacheWarning ? t.ansi3 : row.focused ? t.muted : t.dim).child(contextDetails), !glass && !this.popupTooltipState?.open ? preview ? tooltip : activity?.tooltip || fullDetails : null, div().min_w(0)) : null;
     const selected = /^#[\da-f]{6}/i.test(t.accent) ? t.accent.slice(0, 7) + "21" : t.selected;
     const body = h_flex().id(this.tooltipKey("unified-entity-" + row.id)).relative().min_w(0).min_h(detailed ? 26 : 28).py(detailed ? 3 : 0).when(!detailed, el => el.h(28)).flex_none().pl(4 + depth * TREE_STEP).pr(SIDEBAR_COLUMNS.inset).gap(5).items_start().when(!detailed, el => el.items_center()).rounded(7)
@@ -410,6 +423,7 @@ export default class UnifiedSidebar {
         .child("+" + row.childCount)))
       .when(Boolean(usage), el => el.child(hoverHint(t, "unified-context-" + row.id, div().id("unified-context-" + row.id).h(19).line_height("19px").flex_none().text_size(TYPE.xs)
         .text_color(usage.level === "strong" ? t.blocked : usage.level === "warn" ? t.ansi3 : t.muted).child(usage.label), !glass && !this.popupTooltipState?.open ? usage.tooltip : null)))
+      .when(Boolean(keepControl), el => el.child(keepControl))
       .child(actions);
     const entry = decorate(body);
     // Keep the action targets attached to the row inside the hover trigger.

@@ -28,6 +28,12 @@ export function finderKeys(source, layoutName, layout, platform = process.platfo
   return bindLayoutKey(source, layoutName, shortcut, "sessions-plus.space-finder");
 }
 
+export function searchKeys(source, layoutName, layout, platform = process.platform) {
+  const shortcut = platform === "darwin" ? "cmd-alt-f" : "ctrl-alt-f";
+  if (!zenFooter(layout)) return { keys: source, changed: false, shortcut, unavailable: true };
+  return bindLayoutKey(source, layoutName, shortcut, "sessions-plus.terminal-search");
+}
+
 export function zenKeys(source, layoutName, layout, platform = process.platform) {
   const shortcut = platform === "darwin" ? "cmd-alt-z" : "ctrl-shift-z";
   if (!zenFooter(layout)) return { keys: source, changed: false, shortcut, unavailable: true };
@@ -132,7 +138,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const finder = existsSync(join(home, "mods/sessions-plus/space-finder.js")) ? finderKeys(launcher.keys, name, layout) : { keys: launcher.keys };
   if (finder.conflict) console.log("Preserved existing shortcut " + finder.shortcut);
   if (finder.changed) console.log("Space finder shortcut " + finder.shortcut);
-  const zen = zenKeys(finder.keys, name, layout);
+  const search = existsSync(join(home, "mods/sessions-plus/terminal-search.js")) ? searchKeys(finder.keys, name, layout) : { keys: finder.keys };
+  if (search.conflict) console.log("Preserved existing shortcut " + search.shortcut);
+  if (search.changed) console.log("Search terminals shortcut " + search.shortcut);
+  const zen = zenKeys(search.keys, name, layout);
   const attention = attentionKeys(zen.keys, name, layout);
   if (attention.conflict) console.log("Preserved existing shortcut " + attention.shortcut);
   const openWith = openWithKeys(attention.keys, name, layout);
@@ -145,7 +154,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (dialogs.added.length) console.log("Workspace dialogs enabled for " + dialogs.added.join(", "));
   if (guard.added.length) console.log("Close protection enabled for " + guard.added.join(", "));
   if (guard.skipped.length) console.log("Preserved custom bindings for " + guard.skipped.join(", "));
-  if (launcher.changed || finder.changed || zen.changed || attention.changed || openWith.changed || hideNames.changed || switcher.changed || guard.added.length || dialogs.added.length) {
+  if (launcher.changed || finder.changed || search.changed || zen.changed || attention.changed || openWith.changed || hideNames.changed || switcher.changed || guard.added.length || dialogs.added.length) {
     if (readFileSync(path, "utf8") !== before) throw new Error("Keys changed; retry without overwriting them.");
     writeFileSync(path, JSON.stringify(dialogs.keys, null, 2) + "\n");
   }
