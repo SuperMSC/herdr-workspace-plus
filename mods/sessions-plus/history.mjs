@@ -229,6 +229,36 @@ export function resolveSession(key, options = {}) {
   return { provider, store, id, key, source, sourceStamp, cwd, title: provider + " " + id.slice(0, 8), updated: files[0].updated };
 }
 
+/**
+ * The keys whose session file is certainly gone, looked for where `scan` finds sessions. A store that is not there,
+ * a folder that cannot be read and a search that reached its limit prove nothing, so their keys are left out.
+ */
+export function missing(keys) {
+  const groups = new Map(), gone = [];
+  for (const key of (Array.isArray(keys) ? keys : []).slice(0, 50)) {
+    const identity = typeof key === "string" ? json(key) : null;
+    if (!Array.isArray(identity) || identity.length !== 3 || !Object.hasOwn(PROVIDERS, identity[0]) || typeof identity[1] !== "string" || !isAbsolute(identity[1]) || !UUID.test(identity[2] ?? "")) continue;
+    const [provider, store, id] = identity, group = JSON.stringify([provider, store]);
+    if (!groups.has(group)) groups.set(group, { provider, store, wanted: new Map() });
+    groups.get(group).wanted.set(id, key);
+  }
+  for (const { provider, store, wanted } of groups.values()) {
+    const [folder, prefix, suffix, depth] = { claude: ["projects", "", ".jsonl", 1], codex: ["sessions", "rollout-", ".jsonl", 3], agy: ["conversations", "", ".db", 0] }[provider];
+    const root = join(store, folder), state = { warnings: new Set(), visited: 0, limited: false }, found = new Set();
+    try { if (!statSync(root).isDirectory()) continue; } catch { continue; }
+    collect(root, name => {
+      if (!name.startsWith(prefix) || !name.endsWith(suffix)) return false;
+      // Only a rollout has more than the ID in its name.
+      const stem = name.slice(0, -suffix.length), id = prefix ? stem.slice(-36) : stem;
+      if (wanted.has(id)) found.add(id);
+      return false;
+    }, depth, state);
+    if (state.limited || state.warnings.size) continue;
+    for (const [id, key] of wanted) if (!found.has(id)) gone.push(key);
+  }
+  return gone;
+}
+
 function safeSearchDirectory(folder) {
   const root = parse(folder).root;
   let current = root;
@@ -404,9 +434,9 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   try {
     const options = json(process.argv[3] ?? "{}") ?? {};
     const action = process.argv[2] || "scan";
-    if (!["scan", "validate", "preview", "search"].includes(action)) throw new Error("Unknown history action.");
+    if (!["scan", "validate", "preview", "search", "missing"].includes(action)) throw new Error("Unknown history action.");
     const request = action === "search" ? json(process.argv[4] || "{}") : null;
-    const result = action === "search" ? search(request?.keys, request?.query, options)
+    const result = action === "search" ? search(request?.keys, request?.query, options) : action === "missing" ? { missing: missing(json(process.argv[4] || "[]")) }
       : action === "validate" ? validate(process.argv[4], options) : action === "preview" ? preview(process.argv[4], options) : scan(options);
     process.stdout.write(JSON.stringify(result));
   } catch (error) { process.stdout.write(JSON.stringify({ error: error.message })); process.exitCode = 1; }

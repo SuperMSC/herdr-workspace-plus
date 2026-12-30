@@ -1,12 +1,12 @@
 import { uiFunction } from "./helpers/ui-function.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { scan, validate, preview, agySummaries } from "../mods/sessions-plus/history.mjs";
+import { scan, validate, preview, agySummaries, missing } from "../mods/sessions-plus/history.mjs";
 import { LIVE_KEY, NAMES, PENDING, OPERATIONS, OPERATION_TTL, operationPending, PROVIDERS, sessionKey, cleanTitle, argvIdentity, sessionRows, filterRows, resumeArgv, launchCommand } from "../mods/sessions-plus/model.js";
 import * as model from "../mods/sessions-plus/model.js";
 
@@ -47,6 +47,31 @@ test("reads all three providers, preserves distinct identities, and never change
   assert(data.rows.every(r => r.cwd === f.cwd));
   assert.deepEqual(readFileSync(f.database), before); assert.deepEqual(readdirSync(f.stores.agy), files);
   assert(!readdirSync(f.root).some(n => n.startsWith("herdr-sessions-read-")));
+});
+
+test("a closed session counts as missing only when a complete search does not find its file", t => {
+  const f = fixture(t), key = (provider, session, store = f.stores[provider]) => JSON.stringify([provider, store, session]);
+  const kept = Object.keys(f.stores).map(provider => key(provider, id)), gone = Object.keys(f.stores).map(provider => key(provider, second));
+  assert.deepEqual(missing([...kept, ...gone]), gone);
+  assert.deepEqual(new Set(kept), new Set(scan(f.options).rows.map(row => row.key)), "the same sessions a click can reopen");
+  // Nothing is known about a store that is not there, or about what is no session identity.
+  assert.deepEqual(missing([key("claude", second, join(f.root, "unmounted")), key("claude", "../" + second), key("other", second, f.root), "{", null, 7]), []);
+  assert.deepEqual(missing("nothing"), []);
+  const locked = join(f.stores.claude, "projects", "locked");
+  mkdirSync(locked); chmodSync(locked, 0);
+  try { if (process.getuid?.() !== 0) assert.deepEqual(missing(gone), gone.slice(1), "an unreadable folder may hold it"); }
+  finally { chmodSync(locked, 0o700); }
+  chmodSync(f.stores.claude, 0);
+  try { if (process.getuid?.() !== 0) assert.deepEqual(missing(gone), gone.slice(1), "a locked store does not hold back the others"); }
+  finally { chmodSync(f.stores.claude, 0o700); }
+  put(join(f.stores.claude, "projects", "encoded-project", "backup-" + second + ".jsonl"), "{}\n");
+  assert.deepEqual(missing(gone), gone, "a copy under another name is not the session");
+  const crowded = join(f.stores.codex, "sessions", "2026", "01", "03");
+  mkdirSync(crowded); for (let i = 0; i < 6001; i++) writeFileSync(join(crowded, String(i)), "");
+  assert.deepEqual(missing(gone), [gone[0], gone[2]], "a search that reached its limit proves nothing");
+  const helper = new URL("../mods/sessions-plus/history.mjs", import.meta.url).pathname;
+  const reply = spawnSync(process.execPath, [helper, "missing", "{}", JSON.stringify([kept[0], gone[0]])], { encoding: "utf8" });
+  assert.deepEqual(JSON.parse(reply.stdout), { missing: [gone[0]] });
 });
 
 test("partial JSON lines, bad files and symlink transcripts cannot break other providers", t => {

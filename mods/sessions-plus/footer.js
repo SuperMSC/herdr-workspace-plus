@@ -14,12 +14,14 @@ import { argvIdentity, liveKey, NAMES } from "./model.js";
 import { privacyEnabled } from "./privacy.js";
 import { hn, namesHidden, namesToggle } from "./names.js";
 import { LIVE_KEY, LIVE_LIMITS, COMPACT_KEY, updateCompactPoints, updateLive } from "./live-model.js";
-import { trackClosed, RECENT_KEY, TERMINAL_SESSIONS_KEY, AUTO_TITLES_KEY, AUTO_TITLES_ENABLED, AUTO_TITLE_INTERVAL, workspaceTerminals, localLayoutReady, updateTerminalSessions, planAutoTitles, writtenAlias, interruptedSessions, AUTO_RESUME_ENABLED, AUTO_RESUME_KEY, autoResumeState, autoResumeCandidates, markTried } from "./live-model.js";
+import { trackClosed, recentEntries, RECENT_KEY, TERMINAL_SESSIONS_KEY, AUTO_TITLES_KEY, AUTO_TITLES_ENABLED, AUTO_TITLE_INTERVAL, workspaceTerminals, localLayoutReady, updateTerminalSessions, planAutoTitles, writtenAlias, interruptedSessions, AUTO_RESUME_ENABLED, AUTO_RESUME_KEY, autoResumeState, autoResumeCandidates, markTried } from "./live-model.js";
 import { reconcileZen, ZEN_INTERVAL } from "./zen-model.js";
 import { projectContext } from "./project-context.js";
 import Desk from "./desk.js";
 import { SWITCH_KEY, SWITCH_WIDTH, AgentRecency, startSwitch, stepSwitch, switchable, switchHeight, switchOpen } from "./switcher-model.js";
 
+// How often Recently closed is compared with the session files.
+const RECENT_CHECK = 5 * 60000;
 // Dialogs the command palette opens (mod.json lists them), by command name.
 const PANELS = { "terminal-search": ["terminal-search"], notes: ["notes"], commands: ["commands"], presets: ["presets"],
   prompts: ["prompt-queue"], "usage-stats": ["usage-stats"], "git-overview": ["git-overview"], docker: ["docker"] };
@@ -160,6 +162,7 @@ export default class Footer {
         }
         this.wasActive = active;
         this.autoResume(cx);
+        this.checkRecent(cx);
         reconcileZen({ checking, layout, shared, setShared, run });
         const marks = shared(UNREAD_KEY);
         if (marks && Object.keys(marks).length) {
@@ -209,6 +212,26 @@ export default class Footer {
           this.navigate(this.visits?.entries[this.visits.index + (command === "back" ? -1 : 1)]);
         }
       }
+    });
+  }
+
+  /** Drop what can no longer be reopened from Recently closed: its session file was cleaned up or deleted. */
+  checkRecent(cx) {
+    const now = Date.now();
+    if (this.recentBusy || now - (this.recentChecked ?? 0) < RECENT_CHECK || !window()?.active) return;
+    const keys = recentEntries(shared(RECENT_KEY)).map(item => item.key);
+    if (!keys.length) return;
+    this.recentBusy = true; this.recentChecked = now;
+    cx.spawn(async () => {
+      try {
+        const reply = await exec(this.p.node || "node", [appHome() + "/mods/sessions-plus/history.mjs", "missing", "{}", JSON.stringify(keys)], { timeout: 10000 });
+        const gone = reply.code === 0 ? JSON.parse(reply.stdout).missing : null;
+        if (this.disposed || !Array.isArray(gone) || !gone.length) return;
+        // Read the list again: a session may have closed meanwhile.
+        const recent = recentEntries(shared(RECENT_KEY)), left = recent.filter(item => !gone.includes(item.key));
+        if (left.length !== recent.length) setShared(RECENT_KEY, left);
+      } catch { /* The next check tries again. */ }
+      finally { this.recentBusy = false; }
     });
   }
 

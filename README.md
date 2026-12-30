@@ -31,6 +31,7 @@ For an existing installation, run `node update.mjs`, then `node configure-toolba
 - **Changes is calmer and easier to read.** Changes and History, and Inline and Side by side, are switches with both choices in sight. Lines that changed together form one rounded block. An empty list says why in its middle.
 - **Long lists keep up.** Files, Changes and History draw only the rows in sight, and a session draws its details only while the pointer is on it. Herdr stops a panel that takes longer than 50 ms and shows **interrupted**, which happened with a few hundred changed files or on a busy Mac. A panel that was stopped now draws itself again within a second.
 - **↗** in History works again after a file was selected in Changes. It did nothing before.
+- **Recently closed** drops a session once its file has been cleaned up or deleted. It used to stay in the list, and clicking it only gave an error.
 - Menus with more rows than fit keep their whole outline: the hidden tabs of a crowded tab bar, the **⋯** menu of Sessions in a low window and the recent panes list. The first two lost their lower edge.
 - Panes you are not in fade more, unless you chose how much.
 
@@ -337,7 +338,7 @@ node ~/.config/herdr-app/mods/sessions-plus/deliverables-helper.mjs add \
 
 ## Project and agent sidebar
 
-In the unified sidebar, open **… → Display → Recently closed** to choose 1–50 entries (default 10) or 0 to hide the list. The setting persists locally. The folded list shows confirmed local sessions observed closing by the footer. Clicking an entry revalidates the session before reopening it. Changing the limit leaves history intact.
+In the unified sidebar, open **… → Display → Recently closed** to choose 1–50 entries (default 10) or 0 to hide the list. The setting persists locally. The folded list shows confirmed local sessions observed closing by the footer. Clicking an entry revalidates the session before reopening it. An entry whose session file is gone leaves the list within five minutes while Herdr is in front. A terminal that only shows a Claude background session is not listed when it closes, because the session keeps running. Changing the limit leaves history intact.
 
 **Preview on hover** shows recent terminal lines, which may contain sensitive output. Screenshot mode disables previews. **Follow active agent** reveals the selected terminal outside search and filters. Detailed rows add recognized activity hints. **Next** cycles through blocked then completed agents. Run `node configure-launcher.mjs` to bind ⌘⌥J on macOS or Ctrl+Shift+J elsewhere if free. Git badges show conflicts, changes and upstream differences. CI failures come from explicit PR reads for the same branch and commit and expire after 15 minutes.
 

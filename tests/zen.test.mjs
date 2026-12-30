@@ -210,8 +210,9 @@ test("a Sessions Plus role defers reconciliation, coalesces renders, and stops o
 
 test("the hidden footer fallback reconciles separately from the live-sessions poll", async () => {
   const tree = fixture(), f = host(tree), tasks = [], timers = new Map();
-  let active = true;
+  let active = true, looked = 0;
   const Footer = load("sessions-plus/footer", "Footer", { ...f, agents: () => [], terminals: () => [], reconcileZen, ZEN_INTERVAL, AUTO_TITLES_KEY: "titles", privacyEnabled: () => false,
+    RECENT_KEY: "recent", recentEntries: () => { looked++; return []; },
     window: () => ({ active }), StatusBar: class { init() {} }, Resources: class { init() {} } });
   const footer = new Footer(), cx = { timer: { every(ms, callback) { timers.set(ms, callback); } }, spawn(task) { tasks.push(task); } };
   footer.init({}, cx);
@@ -219,6 +220,7 @@ test("the hidden footer fallback reconciles separately from the live-sessions po
   await tasks[1](cx);
   const tick = timers.get(1000);
   tick(); assert.equal(f.calls.length, 0);
+  assert.equal(looked, 1, "the same timer looks after Recently closed");
   find(tree, "status").hidden = true; tick(); f.apply(); tick();
   assert.deepEqual(f.callsFor("layout.hide"), order);
   find(tree, "status").hidden = false; tick(); f.apply(); tick();

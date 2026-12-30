@@ -266,6 +266,38 @@ test("recent list tracks exact closed local sessions separately from PID recover
   assert.equal(live.trackClosed(many.tracked, [], [], NOW+1).recent.length, 50);
 });
 
+test("Recently closed drops sessions whose files are gone, and only those", async () => {
+  const entry = n => ({ ...saved(n), key: model.sessionKey(saved(n)), closedAt: NOW }), start = [entry(1), entry(2)];
+  const store = new Map([[live.RECENT_KEY, start]]), requests = [], tasks = [], cx = { spawn: run => tasks.push(run()) };
+  let now = NOW, active = true;
+  const exec = (...args) => new Promise((resolve, reject) => requests.push({ args, resolve, reject }));
+  const Footer = view("footer", { ...live, Date: { now: () => now }, window: () => ({ active }), appHome: () => "/herdr", exec,
+    shared: key => store.get(key), setShared: (key, value) => store.set(key, value) });
+  const footer = new Footer(), answer = async reply => { requests.at(-1).resolve(reply); await tasks.at(-1); };
+  footer.p = { node: "/bin/node" };
+  active = false; footer.checkRecent(cx); assert.equal(requests.length, 0, "not while another app is in front");
+  active = true; footer.checkRecent(cx); footer.checkRecent(cx);
+  assert.equal(requests.length, 1, "one check at a time");
+  assert.deepEqual(requests[0].args.slice(0, 2), ["/bin/node", ["/herdr/mods/sessions-plus/history.mjs", "missing", "{}", JSON.stringify(start.map(item => item.key))]]);
+  // One more session closes while the files are looked for.
+  store.set(live.RECENT_KEY, [entry(3), ...start]);
+  await answer({ code: 0, stdout: JSON.stringify({ missing: [start[0].key] }) });
+  assert.deepEqual(store.get(live.RECENT_KEY).map(item => item.id), [identity(3).id, identity(2).id]);
+  const left = store.get(live.RECENT_KEY);
+  now += 299999; footer.checkRecent(cx); assert.equal(requests.length, 1, "at most every five minutes");
+  for (const reply of [{ code: 1, stdout: '{"error":"x"}' }, { code: 0, stdout: "not json" }, { code: 0, stdout: '{"missing":[]}' }, { code: 0, stdout: "{}" }]) {
+    now += 300000; footer.checkRecent(cx); await answer(reply);
+    assert.equal(store.get(live.RECENT_KEY), left, "a failed check changes nothing: " + reply.stdout);
+  }
+  now += 300000; footer.checkRecent(cx); requests.at(-1).reject(new Error("timeout")); await tasks.at(-1);
+  assert.equal(store.get(live.RECENT_KEY), left);
+  now += 300000; footer.checkRecent(cx); footer.disposed = true;
+  await answer({ code: 0, stdout: JSON.stringify({ missing: left.map(item => item.key) }) });
+  assert.equal(store.get(live.RECENT_KEY), left, "a closed footer writes nothing");
+  const before = requests.length; store.set(live.RECENT_KEY, []); now += 300000; footer.checkRecent(cx);
+  assert.equal(requests.length, before, "nothing to look for");
+});
+
 test("reopening validates the original identity again after the async history read", async () => {
   for (const stale of [false, true]) {
     const f = sessionView({}), entry = {...saved(1), key:model.sessionKey(saved(1)), closedAt:NOW};
