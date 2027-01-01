@@ -95,7 +95,7 @@ export default class UnifiedSidebar {
     return JSON.stringify([
       groups.map(group => [group.key, group.name, group.color, group.icon, group.folder, group.machine, group.folded, group.status, group.custom, group.manual, group.header, group.fullCount, group.rows.map(row => [row.w.id, row.w.name, row.w.machine, row.w.active, row.w.status, row.place, row.g?.branch, row.g?.modified, row.g?.conflicts, row.g?.oid, row.g?.ahead, row.g?.behind, row.g?.name, row.g?.linked, (row.w.tabs || []).map(tab => [tab.id, tab.name, tab.named, tab.active, tab.settled, tab.status, tab.changed_at, tab.working_since])])]),
       snapshot.spaces.map(space => [space.id, space.name, space.machine, space.folder, space.status, space.active, (space.tabs || []).map(tab => [tab.id, tab.name, tab.named, tab.active, tab.settled, tab.status, tab.changed_at, tab.working_since])]),
-      snapshot.agents.map(agent => [agent.address, agent.title, agent.status, agent.pinned, agent.focused, agent.seq, agent.space, agent.tab, agent.pane, agent.program?.key, agent.program?.name, agent.program?.agent, agent.program?.shell, agent.program?.icon, agent.program?.tint]),
+      snapshot.agents.map(agent => [agent.address, agent.title, agent.pane_name, agent.status, agent.since, agent.pinned, agent.focused, agent.seq, agent.space, agent.tab, agent.pane, agent.program?.key, agent.program?.name, agent.program?.agent, agent.program?.shell, agent.program?.icon, agent.program?.tint]),
       snapshot.terminals.map(terminal => [terminal.address, terminal.created_ms, terminal.pid, terminal.state, terminal.parent, terminal.cwd, terminal.name, terminal.title, terminal.template, terminal.status, terminal.argv?.[0], terminal.program?.key, terminal.program?.name, terminal.program?.agent, terminal.program?.shell, terminal.program?.icon, terminal.program?.tint, terminal.labels?.["herdr.pinned"], terminal.labels?.["herdr.space"], terminal.labels?.["herdr.tab"], terminal.records ? subagentRecords(terminal) : null]),
       snapshot.panes.map(pane => [pane.pane, pane.tab, pane.terminal, pane.cwd, pane.branch, pane.focused, pane.title]), snapshot.focus, options,
     ]);
@@ -120,6 +120,14 @@ export default class UnifiedSidebar {
       if (this.closed) return;
       const epoch = this.epoch, { frame } = this.latest, snapshot = this.snapshots(frame), groups = frame.fullGroups || frame.groups || [];
       const options = { reveal: this.reveal, view: frame.state?.mode === "status" ? "status" : "project", query: String(frame.query || "").slice(0, 300), status: frame.filter || "all", expandAll: this.foldMode === "expand", collapseAll: this.foldMode === "collapse", openOverrides: [...this.opened], folded: [...this.folded], heldDone: this.heldDone(snapshot), directoryPins: frame.directoryPins, page: this.page, pageSize: 30 };
+      // Include current names in search, without adding per-request activity to the projection cache.
+      if (options.query && !hn.on()) {
+        options.taskNames = {};
+        for (const terminal of snapshot.terminals) {
+          const task = this.contextFor(terminal)?.task;
+          if (task) options.taskNames[terminal.address] = task;
+        }
+      }
       let key;
       try { key = this.signature(groups, snapshot, options); }
       catch (error) { this.pending = false; this.nextCheck = Date.now() + 1000; this.error = label(error.message || error); cx.notify(); return; }
@@ -364,13 +372,17 @@ export default class UnifiedSidebar {
   }
   entityRow(row, index, frame, cx, directoryPin = null, projectIcon = null, decorate = el => el) {
     const t = theme(), density = frame.density || "detailed", detailed = density !== "compact", target = row.target, disabled = Boolean(target?.disabled), program = this.program(row), depth = treeDepth(row);
-    const task = label(shownTitle(row, row.title || row.taskTitle || row.agent?.title || row.terminal?.name || row.tabName) || target?.address || "Workspace item", 2000), metadata = this.metadata(row, false, frame.home), agent = ["agent", "terminal"].includes(target?.kind), activity = this.activity(row);
+    const usage = this.contextFor?.(target), liveTask = row.agent && !row.named && usage?.task;
+    const task = label(liveTask ? hn.title(liveTask) : shownTitle(row, row.title || row.taskTitle || row.agent?.title || row.terminal?.name || row.tabName) || target?.address || "Workspace item", 2000);
+    const metadata = this.metadata(row, false, frame.home), agent = ["agent", "terminal"].includes(target?.kind);
+    const useSince = row.agent && usage?.detailed && row.status === "working" && row.activityKind !== "working";
+    const activity = (useSince && this.activity({ ...row, activityKind: "working", activityAt: row.rawAgent?.since })) || this.activity(row);
     const terminalOnly = target?.kind === "terminal" && !row.agent;
-    const usage = this.contextFor?.(target);
-    const completeTask = label(shownTitle(row, row.taskTitle) || task, 2048), ownStatus = terminalOnly ? "" : statusName(row.status), knownStatus = ["blocked", "done", "working", "idle", "unknown"].includes(row.status);
+    const completeTask = liveTask ? task : label(shownTitle(row, row.taskTitle) || task, 2048), ownStatus = terminalOnly ? "" : statusName(row.status), knownStatus = ["blocked", "done", "working", "idle", "unknown"].includes(row.status);
     const localMetadata = metadata.trim().toLocaleLowerCase() === task.trim().toLocaleLowerCase() || metadata.trim().toLocaleLowerCase() === "unknown" ? "" : metadata;
     const hint = row.status === "working" && this.operations?.get(row.id);
-    const operation = hint && hint.created === target?.created_ms && Date.now() - hint.at < 15000 ? hint.operation : "";
+    const screenHint = hint && hint.created === target?.created_ms && Date.now() - hint.at < 15000 ? hint.operation : "";
+    const operation = row.status === "working" ? screenHint || usage?.operation || (usage?.detailed ? "Working" : "") : "";
     // A working agent keeps its cache alive; a waiting one loses it, and the next prompt then costs more.
     const cacheWarning = agent && row.status !== "working" && usage?.cache?.warn ? usage.cache.label : "";
     const contextDetails = agent ? [operation, cacheWarning, usage?.model, activity?.label].filter(Boolean).join(" · ") : localMetadata;
@@ -444,7 +456,7 @@ export default class UnifiedSidebar {
         .id("unified-fold-count-" + row.id).flex_none().when(roomy, el => el.mt(2.5)).px(5).h(17).rounded(6).bg(t.raised)
         .text_size(TYPE.xs).text_color(row.branchStatus === "blocked" ? t.blocked : t.muted)
         .child("+" + row.childCount)))
-      .when(Boolean(usage), el => el.child(hoverHint(t, "unified-context-" + row.id, div().id("unified-context-" + row.id).h(roomy ? line : 19).line_height((roomy ? line : 19) + "px").flex_none().text_size(TYPE.xs)
+      .when(Boolean(usage?.label), el => el.child(hoverHint(t, "unified-context-" + row.id, div().id("unified-context-" + row.id).h(roomy ? line : 19).line_height((roomy ? line : 19) + "px").flex_none().text_size(TYPE.xs)
         .text_color(usage.level === "strong" ? t.blocked : usage.level === "warn" ? t.ansi3 : t.muted).child(usage.label), !glass && !this.popupTooltipState?.open ? usage.tooltip : null)))
       .when(Boolean(keepControl), el => el.child(keepControl))
       .child(actions);
@@ -576,8 +588,12 @@ export default class UnifiedSidebar {
     const byAddress = new Map(registry ? this.snapshots(frame).terminals.map(term => [term.address, term]) : []);
     this.contextFor = target => {
       const terminal = byAddress.get(target?.address);
-      return !target?.disabled && terminal && target.created_ms === terminal.created_ms
-        ? liveContext(registry[`${terminal.address}@${terminal.created_ms}`], terminal, now) : null;
+      if (target?.disabled || !terminal || target.created_ms !== terminal.created_ms) return null;
+      const entry = registry[terminal.address + "@" + terminal.created_ms], usage = liveContext(entry, terminal, now, true);
+      if (!usage || !["agy", "codex"].includes(entry.provider)) return usage;
+      const recent = entry.operationAt <= now && now - entry.operationAt < 45000;
+      const operation = entry.childWorking ? "Subagent" : recent ? entry.operation : null;
+      return { ...usage, task: entry.task, operation, detailed: true };
     };
     this.knownNames = this.namesOf(frame);
     this.request(frame, owner, cx);

@@ -292,6 +292,34 @@ test("Codex tracks the current effort, latest reply breakdown and progress-only 
   assert.equal(f.read({ ...input, effort: null }).context.effort, undefined);
 });
 
+test("Codex task names refresh independently of the log and activity exposes only generic labels", t => {
+  const f = fixture(t), store = join(f.folder, "codex"), index = join(store, "session_index.jsonl");
+  const path = join(store, "sessions", "2026", "11", "24", "rollout-2026-11-24T10-34-00-" + id + ".jsonl");
+  const req = { provider: "codex", store, argvId: id };
+  put(path, jsonl({ type: "session_meta", payload: { id, source: "cli" } },
+    { type: "token_usage_record", timestamp, payload: { model: "gpt-example", usage: { total_tokens: 42000 } } },
+    { type: "response_item", timestamp, payload: { type: "custom_tool_call", name: "exec", input: "private command" } }));
+  put(index, jsonl({ id, thread_name: "Fix rendering" }, { id: other, thread_name: "Another session" }));
+  const entry = f.read(req);
+  assert.equal(entry.task, "Fix rendering");
+  assert.equal(entry.context.operation, "Running");
+  assert.equal(entry.title, null);
+  assert.doesNotMatch(JSON.stringify(entry), /private command|Another session/);
+  const current = updateLive({}, { a: entry }).a;
+  assert.deepEqual([current.task, current.operation, current.operationAt], ["Fix rendering", "Running", asOf]);
+  appendFileSync(index, jsonl({ id, thread_name: "New name" }));
+  const renamed = f.read({ ...req, prev: entry.stamp });
+  assert(renamed.unchanged);
+  assert.equal(renamed.task, "New name");
+  appendFileSync(path, jsonl({ type: "event_msg", timestamp, payload: { type: "task_complete" } }));
+  assert.equal(f.read(req).context.operation, undefined);
+  put(path, jsonl({ type: "session_meta", payload: { id, source: "cli" } },
+    { type: "turn_context", payload: { model: "gpt-example", effort: "high" } },
+    { type: "response_item", timestamp, payload: { type: "custom_tool_call", name: "apply_patch" } }));
+  const pending = updateLive({}, { a: f.read(req) }).a;
+  assert.deepEqual([pending.task, pending.model, pending.operation, pending.used], ["New name", "gpt-example", "Editing", null]);
+});
+
 test("long Codex turns use only matching thread metadata from a private WAL snapshot", t => {
   const f = fixture(t), store = join(f.folder, "codex"), model = "gpt-example";
   const path = join(store, "sessions", "2026", "11", "24", "rollout-2026-11-24T10-34-00-" + id + ".jsonl");

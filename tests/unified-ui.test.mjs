@@ -78,6 +78,43 @@ test('Detailed and Compact task titles truncate to one line with the full task i
  assert.equal(compactEntity.attrs.h,28);assert(Object.hasOwn(compactTask.attrs,'truncate'));assert(!Object.hasOwn(compactTask.attrs,'h'));
 });
 
+test("verified task names replace CLI chrome and keep manual titles, search, operation expiry and time", () => {
+  for (const provider of ["codex", "agy"]) {
+    const f = harness();
+    f.terminal.foreground = { pid: 81 };
+    f.terminal.title = f.agent.title = provider === "codex" ? "~/repo | Context 31% used" : "Antigravity CLI";
+    f.agent.since = f.now() - 65000;
+    f.space.tabs[0].changed_at = f.now() - 10000;
+    const entry = { provider, task: "Audit widgets", inferred: true, shown: f.agent.title, pid: 81, used: 42000, window: 100000,
+      at: f.now(), model: "model", effort: "high", operation: "Editing", operationAt: f.now() };
+    f.storage.set("sessions-plus.live.v1", { "t1@10": entry });
+    const lines = (patch = {}) => {
+      const tree = f.render(patch), row = f.view.result.rows.find(row => row.address === "t1");
+      const line = prefix => nodes(tree).find(n => n.attrs.id === "unified-" + prefix + "-" + row.id)?.childNodes[0];
+      return [line("task"), line("meta")];
+    };
+    assert.deepEqual(lines(), ["Audit widgets", "Editing · model · high · for 1m"]);
+    assert.equal(lines({ query: "widgets" })[0], "Audit widgets");
+    entry.used = null;
+    assert.deepEqual(lines({ query: "widgets" }), ["Audit widgets", "Editing · model · high · for 1m"]);
+    assert(!nodes(f.render()).some(n => n.attrs.id === "unified-context-agent:t1"));
+    entry.used = 42000;
+    f.advance(46000);
+    assert.match(lines()[1], /^Working · model · high/);
+    entry.childWorking = true;
+    assert.match(lines()[1], /^Subagent · model · high/);
+    f.space.tabs[0].named = true; f.space.tabs[0].name = "Manual";
+    assert.equal(lines()[0], "Manual");
+    f.space.tabs[0].named = false;
+    f.agent.pane_name = "Pinned name";
+    assert.equal(lines()[0], "Pinned name");
+    assert.equal(lines({ query: "Pinned name" })[0], "Pinned name");
+    f.agent.pane_name = null;
+    f.terminal.foreground.pid++;
+    assert.equal(lines()[0], f.agent.title);
+  }
+});
+
 test('single-agent tab timestamps supply relative activity and running duration without provider or shell sublines',()=>{
  const f=harness();f.advance(1000000);f.space.tabs[0].working_since=920000;f.space.tabs[0].changed_at=1000000;
  let tree=f.render(),row=f.view.result.rows.find(row=>row.address==='t1'),meta=nodes(tree).find(node=>node.attrs.id==='unified-meta-'+row.id);

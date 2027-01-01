@@ -8,6 +8,21 @@ export const COMPACT_KEY = "sessions-plus.compact-points.v1";
 export const LIVE_LIMITS = { agents: 40, bytes: 8 * 1024 * 1024, deadline: 8000 };
 const LIVE_PUBLISH_INTERVAL = 60000;
 
+// Keep arguments, file names and tool results out of the live registry.
+export function toolActivity(name) {
+  if (typeof name !== "string") return null;
+  switch (name.replace(/^functions\./, "")) {
+    case "read_file": case "view_file": case "list_dir": case "view_image": return "Reading";
+    case "grep_search": case "search_web": case "web_search": case "find_by_name": return "Searching";
+    case "apply_patch": case "edit_file": case "write_file": case "replace_file_content": return "Editing";
+    case "exec": case "exec_command": case "run_command": case "write_stdin": return "Running";
+    case "update_plan": case "update_steps": return "Planning";
+    case "wait_agent": case "wait": case "ask_question": case "request_user_input_async": return "Waiting";
+    case "spawn_agent": case "invoke_subagent": return "Delegating";
+    default: return null;
+  }
+}
+
 // Only a validated level crosses the process boundary, never the rest of argv.
 export function launchEffort(terminal, identity) {
   const flags = observedFlags({ ...terminal, identity }) ?? [];
@@ -326,7 +341,9 @@ export function updateLive(previous, results, now = Date.now(), points = null) {
       if (context.used <= window && used > window) used = Math.floor(window / 1000) * 1000;
     }
     const point = provider === "claude" ? points?.[compactKey(store, context?.model)]?.tokens : null;
-    const value = { provider, id, store, pid, title: title || null, used, window, limit: point ? Math.round(point / 1000) * 1000 : null, model: context?.model || null, asOf: context?.asOf ?? null, cacheMs: context?.cacheMs ?? null,
+    const value = { provider, id, store, pid, title: title || null, task: entry.task || null, childWorking: entry.childWorking === true,
+      operation: context?.operation ?? null, operationAt: context?.operationAt ?? null,
+      used, window, limit: point ? Math.round(point / 1000) * 1000 : null, model: context?.model || null, asOf: context?.asOf ?? null, cacheMs: context?.cacheMs ?? null,
       effort: effortLevel(context?.effort), defaultEffort: context?.defaultEffort === true, cached: context?.cached ?? null, output: context?.output ?? null, reasoning: context?.reasoning ?? null, ...inferred };
     if (old && Number.isFinite(old.at) && sameSource && Object.keys(value).every(field => value[field] === old[field])) {
       next[key] = old;

@@ -4,13 +4,53 @@ import { constants, closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { info, withSnapshot } from "./sqlite-snapshot.mjs";
 import { effortLevel } from "./cache-note.js";
-import { replyTokens } from "./live-model.js";
+import { replyTokens, toolActivity } from "./live-model.js";
 import { UUID } from "./model.js";
 
 const MB = 1024 * 1024;
 const count = n => Number.isSafeInteger(n) && n >= 0 && n <= 100000000;
 const modelName = s => typeof s === "string" && /^[a-z0-9][a-z0-9_.:/() +_-]{0,119}$/i.test(s) ? s : "";
 const string = b => b instanceof Uint8Array && b.length < 256 ? Buffer.from(b).toString("utf8") : "";
+
+// One foreground process can own a parent's presence lock and its children's
+// open databases. Only collapse candidates proven to share one open root.
+export function agyParent(store, ids, check) {
+  if (!ids.length || ids.length > 40) return null;
+  const single = ids.length === 1 ? { id: ids[0] } : null;
+  const path = join(store, "conversation_summaries.db"), source = info(path);
+  if (!source) return single;
+  return withSnapshot(source, info(path + "-wal"), { live: true, check }, db => {
+    const columns = new Set(db.prepare("PRAGMA table_info(conversation_summaries)").all().map(r => r.name));
+    if (!columns.has("parent_conversation_id")) return single;
+    const field = name => columns.has(name) ? "substr(" + name + ",1,512)" : "NULL";
+    const lookup = db.prepare("SELECT parent_conversation_id AS parent, " + field("title") + " AS title, " +
+      field("preview") + " AS preview, " + field("status") + " AS status, " + field("non_top_level") +
+      " AS nested, " + field("nesting_depth") + " AS depth FROM conversation_summaries WHERE conversation_id=? LIMIT 2");
+    const rows = new Map();
+    for (const id of ids) {
+      check();
+      const matches = lookup.all(id);
+      if (!matches.length) return single;
+      if (matches.length !== 1) return null;
+      rows.set(id, matches[0]);
+    }
+    const roots = ids.filter(id => !rows.get(id).parent);
+    if (roots.length !== 1) return null;
+    const [id] = roots, root = rows.get(id);
+    if (Number(root.nested) || Number(root.depth)) return null;
+    let childWorking = false;
+    for (const child of ids) {
+      if (child === id) continue;
+      let current = child;
+      for (let n = 0; current !== id; n++) {
+        if (n >= ids.length || !rows.has(current)) return null;
+        current = rows.get(current).parent;
+      }
+      if (rows.get(child).status === "CASCADE_RUN_STATUS_RUNNING") childWorking = true;
+    }
+    return { id, task: root.title?.trim() || root.preview, childWorking };
+  });
+}
 
 // Only decode requested fields. Never descend into prompts, tools or responses.
 // Unknown fields, including negative int64 values, must be safe to skip.
@@ -122,6 +162,11 @@ function transcript(source, options, add) {
         if (skip) { skip = false; continue; }
         let row;
         try { row = JSON.parse(chunk.toString("utf8", start, end)); } catch { continue; }
+        if (live && row?.type === "PLANNER_RESPONSE" && row.source === "MODEL") {
+          const operation = toolActivity(Array.isArray(row.tool_calls) ? row.tool_calls.at(-1)?.name : null);
+          const operationAt = Date.parse(row.created_at);
+          options.activity = operation && Number.isFinite(operationAt) ? { operation, operationAt } : null;
+        }
         if (row?.input_tokens == null && row?.output_tokens == null) continue;
         add(row.step_index, Date.parse(row.created_at), { i: row.input_tokens ?? 0, o: row.output_tokens ?? 0,
           r: row.cache_read_tokens ?? 0, w5: row.cache_write_tokens ?? 0, response: row.response_id, thinking: row.thinking_tokens },
@@ -183,9 +228,10 @@ export function agyReading(store, id, { prev, live = false, since = 0, check = (
       const level = effortLevel(suffix?.[1]);
       if (level && !context.effort) context.effort = level;
       context.model = level ? model.replace(/(?:-|\s+\()[a-z]+\)?$/i, "") : model;
+      if (options.activity && options.activity.operationAt >= context.asOf - 1000) Object.assign(context, options.activity);
       delete context.idx;
     }
-    return { stamp, context };
+    return { stamp, context: context ?? options.activity ?? null };
   }
   return { stamp, mtimeMs, events: [...steps.values()], partial: options.partial };
 }

@@ -120,6 +120,41 @@ test("agy live uses a unique presence lock or writable conversation and validate
   assert.equal(live([], { argvId: id }), undefined);
 });
 
+test("agy keeps a verified parent when the same PID writes child databases, never an unrelated root", t => {
+  const { store, db, log } = fixture(t);
+  const lock = join(store, "presence", id + ".lock"), child = join(store, "conversations", other + ".db");
+  writeFileSync(lock, ""); writeFileSync(child, "");
+  db.prepare("INSERT INTO steps VALUES (?,?)").run(1, step);
+  db.prepare("INSERT INTO gen_metadata VALUES (?,?)").run(2, gen);
+  writeFileSync(log, line(1, at, { tool_calls: [{ name: "edit_file", args: "sensitive input" }] }));
+  const meta = new DatabaseSync(join(store, "conversation_summaries.db"));
+  t.after(() => meta.close());
+  meta.exec("PRAGMA journal_mode=WAL; ALTER TABLE conversation_summaries ADD preview TEXT; ALTER TABLE conversation_summaries ADD status TEXT;" +
+    "UPDATE conversation_summaries SET title='', preview='Organize tasks'");
+  const probe = (files, prev) => readLive([{ provider: "agy", key: "t1@1", pid: 7, store, prev }],
+    { openFiles: () => new Map([[7, new Set(files)]]) })["t1@1"];
+  assert(probe([lock, child]).unmatched, "unknown writers cannot be ignored");
+  meta.prepare("INSERT INTO conversation_summaries(conversation_id,parent_conversation_id,status) VALUES (?,?,?)").run(other, id, "CASCADE_RUN_STATUS_RUNNING");
+  const entry = probe([child, lock]);
+  assert.equal(entry.id, id);
+  assert(entry.inferred && entry.childWorking);
+  assert.equal(entry.task, "Organize tasks");
+  assert.equal(entry.context.operation, "Editing");
+  assert.equal(entry.context.model, "gemini-4-neon");
+  assert.doesNotMatch(JSON.stringify(entry), /sensitive input|private answer/);
+  assert(probe([child]).unmatched, "a child alone cannot stand in for the parent");
+  meta.prepare("UPDATE conversation_summaries SET title='Renamed' WHERE conversation_id=?").run(id);
+  const changed = probe([lock, child], entry.stamp);
+  assert(changed.unchanged);
+  assert.equal(changed.task, "Renamed");
+  meta.prepare("UPDATE conversation_summaries SET parent_conversation_id=? WHERE conversation_id=?").run(other, other);
+  assert(probe([lock, child], entry.stamp).unmatched, "cyclic metadata");
+  meta.prepare("UPDATE conversation_summaries SET parent_conversation_id='' WHERE conversation_id=?").run(other);
+  assert(probe([lock, child], entry.stamp).unmatched, "two independent roots");
+  meta.prepare("UPDATE conversation_summaries SET title='API_KEY=private' WHERE conversation_id=?").run(id);
+  assert.equal(probe([lock]).task, null);
+});
+
 test("agy rejects a replaced or shortened transcript after its last read, allowing an append", t => {
   const { store, log } = fixture(t);
   const read = fs.readSync;

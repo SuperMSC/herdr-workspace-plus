@@ -6,8 +6,8 @@ import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { cleanTitle, codexOrigin, UUID } from "./model.js";
 import { promptText } from "./history.mjs";
-import { agyReading } from "./agy-usage.mjs";
-import { claudeWindow, LIVE_LIMITS, replyTokens } from "./live-model.js";
+import { agyParent, agyReading } from "./agy-usage.mjs";
+import { claudeWindow, LIVE_LIMITS, replyTokens, toolActivity } from "./live-model.js";
 import { effortLevel } from "./cache-note.js";
 import { info as snapshotInfo, withSnapshot } from "./sqlite-snapshot.mjs";
 
@@ -116,9 +116,15 @@ function claudeCompact(values, id, current) {
 }
 
 function codexContext(values) {
-  let model = "", effort = null, turn = null, context = null;
+  let model = "", effort = null, turn = null, context = null, activity = null;
   for (const record of values) {
     const payload = record.payload;
+    if (record.type === "response_item" && ["function_call", "custom_tool_call", "web_search_call"].includes(payload?.type)) {
+      const operation = toolActivity(payload.type === "web_search_call" ? "web_search" : payload.name);
+      const operationAt = time(record.timestamp);
+      activity = operation && Number.isFinite(operationAt) ? { operation, operationAt } : null;
+    }
+    if (record.type === "event_msg" && ["task_started", "task_complete", "turn_aborted"].includes(payload?.type)) activity = null;
     const settings = record.type === "event_msg" && payload?.type === "thread_settings_applied" ? payload.thread_settings : null;
     if (record.type === "turn_context") {
       model = cleanTitle(payload?.model);
@@ -152,7 +158,15 @@ function codexContext(values) {
     if (safeCount(used) && Number.isFinite(asOf)) context = { used, window: safeCount(window) && window > 0 ? window : null, model, asOf,
       ...(effort ? { effort } : {}), ...replyTokens(usage.cached_input_tokens, usage.output_tokens, usage.reasoning_output_tokens) };
   }
+  if (!context && (model || effort || activity)) context = { model, effort };
+  if (activity) Object.assign(context, activity);
   return context;
+}
+
+// Display metadata only. Never rename a tab or publish multiline prompt bodies.
+function taskName(value) {
+  if (typeof value !== "string" || /(?:password|secret|api[_-]?key|authorization|bearer |token\s*[:=]|sk-[\w-]{12}|gh[pousr]_|<[^>]+>)/i.test(value)) return null;
+  return cleanTitle(value.trim().split(/\r?\n/, 1)[0]) || null;
 }
 
 // Long turns can put the effort far outside the tail. Read only the matching
@@ -352,6 +366,7 @@ export function readLive(request, { home = homedir(), openFiles = writers } = {}
       if (meta?.id !== match[1] || codexOrigin(meta.source) === "unknown") return null;
       if (codexOrigin(meta.source) === "main") matches.set(path, { path, id: meta.id });
     }
+    if (provider === "agy") return agyParent(store, [...matches.keys()], check);
     return matches.size === 1 ? matches.values().next().value : null;
   }
 
@@ -366,7 +381,7 @@ export function readLive(request, { home = homedir(), openFiles = writers } = {}
     if (typeof requested !== "string" || !isAbsolute(requested) || requested.length > 1024) continue;
     const store = resolve(requested);
     try { if (!safePath(store, true)) continue; } catch { continue; }
-    let id = argvId, pidFile, pidStamp, pidEffort, name, running = null, inferred = false, path;
+    let id = argvId, pidFile, pidStamp, pidEffort, name, running = null, inferred = false, path, task, childWorking;
     if (provider === "claude") {
       pidFile = join(store, "sessions", pid + ".json");
       let session, shown;
@@ -405,17 +420,20 @@ export function readLive(request, { home = homedir(), openFiles = writers } = {}
       let match;
       try { match = activeFile(opened.get(pid), provider, store); } catch { continue; }
       if (!match) { results[key] = { provider, pid, unmatched: true }; continue; }
-      ({ id, path } = match);
+      ({ id, path, task, childWorking } = match);
       inferred = true;
     } else if (typeof id !== "string" || !UUID.test(id)) continue;
     const value = { provider, id, store, pid, title: name || null, context: null, ...(inferred ? { inferred } : {}), ...(running ? { running } : {}) };
     if (provider === "agy") {
+      if (!inferred) {
+        try { task = agyParent(store, [id], check)?.task; } catch { /* A resume ID stands on its own. */ }
+      }
       try {
         const reading = agyReading(store, id, { prev, live: true, check, consume(size) {
           if (size > LIVE_LIMITS.bytes - bytes) throw LIMIT;
           bytes += size;
         } });
-        if (reading) results[key] = { ...value, ...reading };
+        if (reading) results[key] = { ...value, ...reading, task: taskName(task), childWorking: Boolean(childWorking) };
         else if (inferred) results[key] = { provider, pid, unmatched: true };
       } catch { /* Retry a changing database at the next poll. */ }
       continue;
@@ -515,6 +533,24 @@ export function readLive(request, { home = homedir(), openFiles = writers } = {}
     } catch { /* Without `searched`, a later poll tries again. */ }
   }
   codexEfforts(results, check);
+  // The CLI maintains concise names independently of the rollout. Refresh
+  // even on a cache hit, once per store, within the remaining probe budget.
+  const titles = new Map();
+  for (const entry of Object.values(results)) {
+    if (entry.provider !== "codex" || !entry.id) continue;
+    if (!titles.has(entry.store)) {
+      const names = new Map();
+      titles.set(entry.store, names);
+      try {
+        const index = file(join(entry.store, "session_index.jsonl"), (fd, stat) => {
+          const start = Math.max(0, stat.size - HEAD);
+          return records(read(fd, stat.size - start, start), { cutStart: start > 0 });
+        }, { appendOnly: true });
+        for (const row of index ?? []) if (UUID.test(row.id)) names.set(row.id, taskName(row.thread_name));
+      } catch { /* A missing index cannot invalidate a verified live reading. */ }
+    }
+    entry.task = titles.get(entry.store).get(entry.id) || null;
+  }
   for (const agent of requests) {
     const entry = results[agent?.key], effort = effortLevel(agent?.effort);
     if (effort && entry?.pid === agent.pid && entry?.provider === agent.provider &&

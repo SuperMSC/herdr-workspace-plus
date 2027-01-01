@@ -44,14 +44,19 @@ export function cacheNote(entry, now) {
 const tokens = count => count >= 1000000 ? `${+(count / 1000000).toFixed(2)}M` : count >= 1000 ? `${+(count / 1000).toFixed(1)}K` : String(count);
 
 /** The sidebar pill stays short. The hover card and badge share the rest of the latest reply's facts. */
-export function contextDisplay(entry, now) {
-  if (!Number.isFinite(entry?.used) || entry.used < 0 || !Number.isFinite(entry.at) || now - entry.at > LIVE_MAX_AGE) return null;
-  const { percent, limit } = contextUse(entry), cache = cacheNote(entry, now);
-  const seconds = Math.max(0, Math.floor((now - entry.asOf) / 1000));
-  const ago = seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.floor(seconds / 60)}m` : seconds < 86400 ? `${Math.floor(seconds / 3600)}h` : `${Math.floor(seconds / 86400)}d`;
+export function contextDisplay(entry, now, includeTask = false) {
+  if (!Number.isFinite(entry?.at) || now - entry.at > LIVE_MAX_AGE) return null;
   const effort = effortLevel(entry.effort);
   const intensity = effort && (entry.defaultEffort ? effort + " (default)" : effort);
   const model = [modelName(entry.model), intensity].filter(Boolean).join(" · ");
+  // A verified task may start before the first token count arrives.
+  if (entry.used == null && includeTask && ["codex", "agy"].includes(entry.provider)) {
+    return { label: null, tooltip: model, model, facts: model ? [model] : [] };
+  }
+  if (!Number.isFinite(entry.used) || entry.used < 0) return null;
+  const { percent, limit } = contextUse(entry), cache = cacheNote(entry, now);
+  const seconds = Math.max(0, Math.floor((now - entry.asOf) / 1000));
+  const ago = seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.floor(seconds / 60)}m` : seconds < 86400 ? `${Math.floor(seconds / 3600)}h` : `${Math.floor(seconds / 86400)}d`;
   const size = tokens(entry.used) + (entry.window ? " of " + tokens(entry.window) : "");
   const compact = limit ? "compacts near " + tokens(limit) : "";
   const reply = [["cached", "Cache read"], ["output", "Output"], ["reasoning", "Thinking"]]
@@ -62,8 +67,8 @@ export function contextDisplay(entry, now) {
   return { label: percent === null ? tokens(entry.used) : percent + "%", tooltip, level: percent >= 90 ? "strong" : percent >= 80 ? "warn" : null, facts, model, cache };
 }
 
-export function liveContext(entry, terminal, now) {
+export function liveContext(entry, terminal, now, includeTask = false) {
   if (!terminal || terminal.state !== "live" || terminal.address.includes("/") || !Number.isSafeInteger(terminal.foreground?.pid) ||
     entry?.pid !== terminal.foreground.pid || entry.inferred && !sameLiveTitle(entry.provider, entry.shown, terminal.title)) return null;
-  return contextDisplay(entry, now);
+  return contextDisplay(entry, now, includeTask);
 }

@@ -89,7 +89,7 @@ function buildNodes(input, s, options) {
     const { owner, issues } = ownership(address, core, api, s), actualStatus = statusOf(api?.status ?? core?.status), status = held.has(address) && actualStatus === "idle" ? "done" : actualStatus;
     const raw = typeof core?.parent === "string" && core.parent ? core.parent : null, parent = raw ? qualify(raw, on) : null;
     if (raw && !parent) issues.push("Parent belongs to a different or unknown machine");
-    const node = { address, on, core, api, own: owner, issues, order: order++, agent: Boolean(api || !knownShell && core?.program?.agent), actualStatus, status, rawParent: parent || raw,
+    const node = { address, on, core, api, taskName: options.taskNames?.[address], own: owner, issues, order: order++, agent: Boolean(api || !knownShell && core?.program?.agent), actualStatus, status, rawParent: parent || raw,
       parent: null, parentNode: null, children: [], title: text(api?.title || core?.title || core?.name || core?.program?.name || api?.program?.name || address, 2000), program: api?.program || core?.program || null,
       pinned: api?.pinned ?? Boolean(core?.labels?.["herdr.pinned"]), focused: Boolean(api?.focused), child: Boolean(raw), cycle: false, missingParent: false };
     nodes.set(address, node);
@@ -133,7 +133,7 @@ function contextFor(node, s) {
 function statusMatches(value, filter) { return !filter || filter === "all" || filter === "active" && ["working", "blocked", "done"].includes(value) || filter === "attention" && ["blocked", "done"].includes(value) || filter === value; }
 function matchesNode(node, s, terms, filter) {
   if (!statusMatches(node.status, filter)) return false;
-  const { w, source, g, tab } = contextFor(node,s), hay = [node.title,node.address,node.on,g?.name,g?.folder,w?.name,w?.folder,source?.place,source?.g?.branch,tab?.name,node.core?.cwd].map(v=>text(v,4096)).join(" ").toLocaleLowerCase();
+  const { w, source, g, tab } = contextFor(node,s), hay = [node.title,node.taskName,node.api?.pane_name,node.address,node.on,g?.name,g?.folder,w?.name,w?.folder,source?.place,source?.g?.branch,tab?.name,node.core?.cwd].map(v=>text(v,4096)).join(" ").toLocaleLowerCase();
   return terms.every(term => hay.includes(term));
 }
 function openRow(row, options, filtering) {
@@ -153,7 +153,7 @@ function baseRow(kind, id, title, depth, sourceGroup = null, sourceSpace = null)
 function nodeRow(node, depth, s, options, group = null, source = null, merged = false) {
   const ctx = contextFor(node,s), g = ctx.g || group, r = ctx.source || source, alias = options.aliases?.[unifiedAliasKey(node.target)] || "";
   const candidate = text(ctx.tab?.name,2000).trim(), genericNames = [node.program?.name,node.program?.key].filter(value=>typeof value==="string").map(value=>value.trim().toLocaleLowerCase());
-  const tabTitle = merged && ctx.tab?.named && candidate && !/^\d+$/.test(candidate) && !genericNames.includes(candidate.toLocaleLowerCase()) ? candidate : "", title = text(alias || tabTitle || node.title,120), row = baseRow(node.agent ? "agent" : "terminal", rowId("agent",node.address),title,depth,g,r);
+  const tabTitle = merged && ctx.tab?.named && candidate && !/^\d+$/.test(candidate) && !genericNames.includes(candidate.toLocaleLowerCase()) ? candidate : "", manual = alias || tabTitle || text(node.api?.pane_name, 120).trim(), title = text(manual || node.title,120), row = baseRow(node.agent ? "agent" : "terminal", rowId("agent",node.address),title,depth,g,r);
   const contextNames = [...new Set([g?.name,ctx.w?.name,ctx.tab?.name].filter(Boolean))];
   const info = [...contextNames,node.on ? `@${node.on}` : "local",node.program?.name,...node.issues].filter(Boolean);
   // Only a verified single-terminal tab can attribute its existing timestamps to this task.
@@ -162,7 +162,7 @@ function nodeRow(node, depth, s, options, group = null, source = null, merged = 
   const activityAt = workingSince || (Number.isFinite(timing?.changed_at) && timing.changed_at > 0 ? timing.changed_at : null);
   return { ...row,address:node.address,spaceId:node.own?.space || row.spaceId,tabId:node.own?.tab || null,parentId:node.rawParent,agent:node.agent,child:node.child,pinned:node.pinned,focused:node.focused,status:node.status,actualStatus:node.actualStatus,branchStatus:node.branchStatus,program:node.program,
     inlineMetadata:"",activityAt,activityKind:activityAt ? workingSince ? "working" : "changed" : null,
-    taskTitle:text(node.title,2048),metadata:text(info.join(" · "),500),tooltip:text([node.title,node.address,node.core?.cwd,node.presentationDetached&&node.rawParent?`Parent: ${node.rawParent}`:"",...node.issues].filter(Boolean).join("\n"),3000),on:node.on,target:node.target,
+    named: Boolean(manual), taskTitle:text(node.title,2048),metadata:text(info.join(" · "),500),tooltip:text([node.title,node.address,node.core?.cwd,node.presentationDetached&&node.rawParent?`Parent: ${node.rawParent}`:"",...node.issues].filter(Boolean).join("\n"),3000),on:node.on,target:node.target,
     merged,cycle:node.cycle,missingParent:node.missingParent,foldable:node.children.length>0,childCount:node.children.length,rawAgent:node.api || null };
 }
 
