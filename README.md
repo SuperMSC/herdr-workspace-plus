@@ -26,7 +26,7 @@ Run `node update.mjs`, `node configure-toolbar.mjs` and `node configure-launcher
 
 **Start an agent** in the tab bar’s **+** menu puts Claude Code third when at least three agents are installed and Claude Code is one of them. The other agents keep their relative order. Number keys follow the list. **Workspace settings** shows the CLI cards in the order Codex, Antigravity, Claude Code.
 
-**New Codex and Antigravity sessions** can show their model and context in the sidebar without a resume command. The footer checks the local foreground process for a unique main Codex rollout or an Antigravity conversation lock or database. When multiple sessions fit, it leaves the badge blank. These matches can join a saved row in Sessions but never authorize automatic titles, recovery or queued prompts.
+**New Codex and Antigravity sessions** can show their model and context in the sidebar without a resume command. The footer checks the local foreground process for a unique main Codex rollout or an Antigravity conversation lock or database. When multiple sessions fit, it leaves the badge blank. For long Codex turns, the latest request can supply the model when the turn header has scrolled out of the log tail. These matches can join a saved row in Sessions but never authorize automatic titles, recovery or queued prompts.
 
 **Antigravity usage** now appears in Stats for the last 7 or 30 days. Local CLI records supply requests, tokens, models and sessions. Missing context limits show a token count. Unknown prices show **Unpriced**.
 

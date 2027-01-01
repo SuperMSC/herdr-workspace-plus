@@ -118,6 +118,9 @@ function codexContext(values) {
     if (record.type === "event_msg" && payload?.type === "thread_settings_applied" && payload.thread_settings?.model) model = cleanTitle(payload.thread_settings.model);
     const perRequest = record.type === "token_usage_record";
     if (!perRequest && (record.type !== "event_msg" || payload?.type !== "token_count")) continue;
+    // A long turn can push turn_context out of the tail. Newer Codex builds
+    // repeat the model on every request, shortly before the next token_count.
+    if (perRequest && typeof payload?.model === "string" && payload.model) model = cleanTitle(payload.model);
     const usage = perRequest ? payload?.usage : payload.info?.last_token_usage, asOf = time(record.timestamp);
     const window = payload?.info?.model_context_window ?? (model && context?.model === model ? context.window : null);
     const used = usage?.total_tokens ?? (safeCount(usage?.input_tokens) && safeCount(usage?.output_tokens) ? usage.input_tokens + usage.output_tokens : null);

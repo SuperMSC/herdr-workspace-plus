@@ -210,6 +210,12 @@ test("Codex verifies a resumed ID and reads the last request rather than cumulat
   appendFileSync(transcript, jsonl({ type: "turn_context", payload: { model: "gpt-new" } },
     { type: "token_usage_record", timestamp, payload: { usage: { total_tokens: 60000 } } }));
   assert.deepEqual(f.read(request).context, { used: 60000, model: "gpt-new", window: null, asOf });
+  const requestUsage = (model, total_tokens) => ({ type: "token_usage_record", timestamp, payload: { model, usage: { total_tokens } } });
+  appendFileSync(transcript, jsonl({ type: "large", content: "x".repeat(600000) }, requestUsage("gpt-latest", 60000),
+    tokenCount(60000), requestUsage("gpt-latest", 61000)));
+  assert.deepEqual(f.read(request).context, { used: 61000, model: "gpt-latest", window: 200000, asOf });
+  appendFileSync(transcript, jsonl(requestUsage("gpt-switched", 12000)));
+  assert.deepEqual(f.read(request).context, { used: 12000, model: "gpt-switched", window: null, asOf });
   assert.equal(f.read({ ...request, argvId: null })?.id, undefined);
   put(transcript, jsonl({ ...session, payload: { ...session.payload, id: other } }, tokenCount(126000)));
   assert.equal(f.read(request), undefined);
