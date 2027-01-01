@@ -355,9 +355,12 @@ test("the icon panel and footer use only shared preferences for the active layou
   f.open(); assert.equal(f.overlays[0].props.role, "stats-settings");
   const tree = f.render();
   assert.equal(nodes(tree).filter(node => node.attributes.w === 36 && node.attributes.h === 20).length, 5);
-  for (const id of ["claude", "codex", "agy"]) {
+  const cards = nodes(tree).filter(node => node.attributes.id?.startsWith("stats-setting-stats_"));
+  assert.deepEqual(cards.map(card => card.attributes.id), ["stats-setting-stats_codex", "stats-setting-stats_agy", "stats-setting-stats_claude"]);
+  for (const id of ["codex", "agy", "claude"]) {
     const tile = find(tree, "stats-setting-stats_" + id);
     assert(find(tile, "icon-" + id)); assert.match(tile.attributes.accessibility_label, /off$/);
+    assert.match(text(tile), id === "agy" ? /Quota only/ : /Quota and usage/);
   }
   assert.match(text(tree), /0 of 3 selected/);
   assert.deepEqual(f.state, { layout: "Agent-Workspace" });

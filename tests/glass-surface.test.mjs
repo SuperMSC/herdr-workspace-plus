@@ -114,6 +114,23 @@ test("a menu has the color of the glass where it opens, and changes across like 
   assert.deepEqual(menu(20, 60, { theme: CARDS }), { fill: "#0e131b", sheet: undefined }); assert.deepEqual(menu(20, 60, { image: "/pictures/mine.jpg" }), { fill: "#1a1f29", sheet: undefined });
 });
 
+test("a frosted notification keeps the lower-right tint with the same soft light as a menu", t => {
+  const draw = image => {
+    const { toastSurface, paths } = surfaces(t, true, { layout: screen(image) });
+    const toast = toastSurface(FROSTED, element());
+    assert.equal(last(toast, "hover"), undefined);
+    assert.equal(paths.length, 1);
+    assert.deepEqual(paths[0].fill, [180, FROSTED.accent + "0e", FROSTED.accent + "00"]);
+    return rgb(last(toast, "bg"));
+  };
+  const opaque = draw(), current = draw("data/agent-workspace-glass/deep-blue-18.webp");
+  const clear = draw("data/agent-workspace-glass/deep-blue-100.webp");
+  for (let i = 0; i < 3; i++) {
+    assert(current[i] > opaque[i] && current[i] <= opaque[i] + 6);
+    assert(clear[i] > current[i] && clear[i] <= opaque[i] + 11);
+  }
+});
+
 test("the two-row Agent menu keeps the dark sidebar color under both highlights", t => {
   const draw = (image, framed = false) => {
     const workspaceAt = { x: 150, y: 550, width: 196, height: 74 };

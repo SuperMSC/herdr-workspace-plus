@@ -116,11 +116,21 @@ test("private surfaces reject unfamiliar roots and only route to installed workt
   const source = 'function render(t){ return h_flex()\n      .id("toast").bg(t.popover).hover((s) => s.bg(t.hover)).on_click(action); }';
   const styled = styledCompanion("toast", source);
   assert.match(styled, /return toastSurface\(t, h_flex\(\)/);
-  assert.doesNotMatch(styled, /popoverSurface|bg\(t.hover\)/);
+  assert.doesNotMatch(styled, /popoverSurface|\.hover\(/);
   assert.match(styled, /on_click\(action\)/);
   const menu = 'openOverlay({ mod: "worktree", kind: "dialog", props: args });';
   assert.equal(connectDialogs("new-menu", menu, new Set()), menu);
   assert.match(connectDialogs("new-menu", menu, new Set(["worktree"])), /agent-workspace-worktree.*frame: "none".*props: args/);
+});
+
+test("only the toast body loses its hover fill, leaving the login Copy button interactive", () => {
+  const copy = 'div().id("toast-login-copy").hover((s) => s.bg(t.hover)).on_click(copyCommand)';
+  for (const hover of [".hover((s) => s.bg(t.hover))", ""]) {
+    const source = `function render(t){ return h_flex()
+      .id("toast").bg(t.popover).cursor_pointer()${hover}.on_click(action).child(${copy}); }`;
+    const styled = styledCompanion("toast", source);
+    assert.ok(styled.includes(".cursor_pointer().on_click(action).child(" + copy + ")"));
+  }
 });
 
 test("machine selection resolves the latest target and ignores duplicate actions", () => {

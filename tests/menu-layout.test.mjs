@@ -121,23 +121,31 @@ test("glass file menu shows action icons, danger tint and keyboard selection in 
   tree.attrs.on_key_down({ key: "up" }, cx);
   assert.deepEqual(reveal, [menu.items.length - 1]);
   assert.equal(nodes(menu.render()).find(n => n.attrs.id === "files-plus-refresh").attrs.bg, colors.accent + "2b");
+
+  menu.init({ target: model.targetFor("/work", "", true, null, "macos") }, cx);
+  const hidden = nodes(menu.render()).find(n => n.attrs.id === "files-plus-toggleHidden");
+  assert.equal(hidden.childNodes.length, 2, "only the eye icon and label, without a trailing switch");
+  assert.equal(hidden.childNodes[0].attrs.file, "mods/files-plus/icons/menu/hidden.svg");
 });
 
-test("the add menu aligns commands, the agent list and plain hints with and without a scrollbar", () => {
+function addMenu() {
   const source = `export default class NewMenu extends View {
     init() { this.handle.focus(); }
     row(id, icon, name, action, hint, enabled = true) {
       const t = theme();
       return h_flex().id(id).h(31).px(9).gap(10).rounded(7).items_center().flex_none()
-        .when(enabled, el => el.hover(s => s.bg(t.selected)))
+        .when(enabled, el => el.hover(s => s.bg(t.selected))).on_click(action)
         .child(icon).child(div().flex_1().child(name)).child(div().text_size(11).text_color(t.dim).child(hint));
     }
-    render(choices) {
+    render() {
       const t = theme();
+      const installed = this.agents.filter(a => a.installed);
+      const choices = this.failed ? installed : [...installed, ...this.agents.filter(a => !a.installed).slice(0, 2)];
       return v_flex().min_h(0).w_full().h(Math.min(491, 167 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 31)).bg(t.popover).p(5).text_size(12.8)
+        .on_key_down(e => installed[Number(e.key) - 1]?.start())
         .child(this.row("terminal", svg("icons/shell.svg").size(14), "Terminal", null, "⌘T"))
         .child(div().px(9).pt(8).pb(4).child("Start an agent"))
-        .child(v_flex().overflow_y_scrollbar().children(choices.map(a => this.row(a.id, a.tint ? svg(a.icon).size(14).text_color(t.foreground) : image(a.icon).size(14), a.id, null, "1", a.installed)))
+        .child(v_flex().overflow_y_scrollbar().children(choices.map((a, i) => this.row(a.key, a.tint ? svg(a.icon).size(14).text_color(t.foreground) : image(a.icon).size(14), a.key, a.start, a.installed ? String(i + 1) : "not installed", a.installed)))
           .when(!choices.length, el => el.child(div().px(9).py(6))))
         .child(div().h(1).mx(4).my(5))
         .child(this.row("space", div().w(14).child("+"), "Space", null, "⌘N"))
@@ -150,8 +158,36 @@ test("the add menu aligns commands, the agent list and plain hints with and with
   const deps = { View: class {}, h_flex: element, v_flex: element, div: element, svg: element, image: element,
     theme: () => ({ glass_side: "#12345680", glass_rim: "#ffffff23", background: "#1c2029" }) };
   const Menu = uiFunction(...Object.keys(deps), code.replace(/^import .*;\n/gm, "").replace("export default class", "return class"))(...Object.values(deps));
+  return new Menu();
+}
+
+test("the add menu puts Claude third and uses the displayed order for number keys and clicks", () => {
+  const menu = addMenu(), started = [];
+  const agent = key => ({ key, installed: key !== "pi", start: () => started.push(key), icon: "icons/claude.svg" });
+  for (const [keys, expected] of [
+    [["claude", "pi", "codex", "antigravity"], ["codex", "antigravity", "claude", "pi"]],
+    [["codex", "other", "antigravity", "claude"], ["codex", "other", "claude", "antigravity"]],
+    [["claude", "codex", "pi"], ["claude", "codex", "pi"]],
+    [["codex", "antigravity", "other"], ["codex", "antigravity", "other"]],
+  ]) {
+    menu.agents = Object.freeze(keys.map(agent));
+    const tree = menu.render(), rows = tree.childNodes[2].childNodes;
+    assert.deepEqual(rows.map(row => row.attrs.id), expected);
+    for (const [i, row] of rows.entries()) {
+      const key = String(i + 1), name = expected[i];
+      assert.equal(row.childNodes[2].childNodes[0], name === "pi" ? "not installed" : key);
+      tree.attrs.on_key_down({ key });
+      if (name !== "pi") row.attrs.on_click();
+      assert.deepEqual(started.splice(0), name === "pi" ? [] : [name, name]);
+    }
+  }
+});
+
+test("the add menu aligns commands, the agent list and plain hints with and without a scrollbar", () => {
+  const menu = addMenu();
   for (const [count, gutter] of [[4, 0], [10, 0], [11, 16]]) {
-    const tree = new Menu().render(Array.from({ length: count }, (_, i) => ({ id: "agent-" + i, icon: "icons/claude.svg", installed: i % 2 === 0 })));
+    menu.agents = Array.from({ length: count }, (_, i) => ({ key: "agent-" + i, icon: "icons/claude.svg", installed: i < count - 2 }));
+    const tree = menu.render();
     const [terminal, title, list, , space, create, open] = tree.childNodes;
     assert.equal(list.attrs.pr ?? 0, gutter);
     for (const row of [terminal, space, create, open]) assert.equal(row.attrs.mr ?? 0, gutter);

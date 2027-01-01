@@ -269,9 +269,9 @@ function glassOver(area, { x, y, width, height }) {
   return { fill: hex(center), from: hex(center.map((v, i) => v - half[i])), to: hex(center.map((v, i) => v + half[i])),
     angle: (Math.round(angle * 180 / Math.PI) + 360) % 360, right: x + width / 2 > area.width / 2, width: width / zoom, height: height / zoom };
 }
-// Menus sit against the undimmed window. Reduce the simulated daylight and both
-// highlights together, leaving the picture, rim and text at their original strength.
-const menuArea = area => area && { ...area, illumination: .25 };
+// Menus and notifications sit against the undimmed window. Reduce the simulated
+// daylight and highlights together, keeping the original picture, rim and text.
+const reducedLight = area => area && { ...area, illumination: .25 };
 function menuGlass(area, size) {
   const at = area && menuPlace(size);
   return at ? glassOver(area, at) : null;
@@ -284,7 +284,7 @@ function floating(t, point) {
   if (!area) return t;
   const { overlay, workspaceFrame } = props() ?? {};
   if (!overlay) return { ...t, float: hex(glassAt(...point(area, Number(settings().zoom) || 1), area)) };
-  const menu = menuArea(area);
+  const menu = reducedLight(area);
   return { ...t, float: menuGlass(menu)?.fill ?? centerColor(workspaceFrame === "popup" ? menu : area) };
 }
 
@@ -410,7 +410,7 @@ export function glassDialog(p, body) {
 /** `size` is that of a menu which nobody tells its place: see `menuPlace`. */
 export function menuSurface(t, body, framed = false, size = null) {
   if (!t.glass_side || !t.glass_rim) return body.bg(t.popover || t.surface);
-  const area = menuArea(glassArea(t));
+  const area = reducedLight(glassArea(t));
   return floatingCard(t, body, { framed, glass: menuGlass(area, size), area }).p(5);
 }
 
@@ -422,7 +422,7 @@ export function popoverSurface(t, body, radius = 8, fill = t.popover || t.surfac
 /** Herdr draws the toast's outer border and shadow. Follow its inside corners, even for auto-height text. */
 export function toastSurface(t, body) {
   if (!onGlass(t)) return body.rounded(7).bg(t.popover || t.surface);
-  const area = glassArea(t), zoom = Number(settings().zoom) || 1;
+  const area = reducedLight(glassArea(t)), zoom = Number(settings().zoom) || 1;
   const float = area && hex(glassAt(area.width - 186 * zoom, area.height - 51 * zoom, area));
   return floatingCard(float ? { ...t, float } : t, body, { framed: true, area });
 }

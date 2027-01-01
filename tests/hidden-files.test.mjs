@@ -86,21 +86,25 @@ test("hidden files default off across nested folders and enabling includes dot n
   f.browser.toggle("src", f.cx); await f.finish();
   assert(f.rows().includes("file-src/normal.js")); assert(!f.rows().includes("file-src/.secret"));
   const target = model.targetFor(root, "", true, null, "macos"), menu = f.menu({ target });
-  const index = menu.items.findIndex(item => item.id === "toggleHidden");
-  assert.equal(menu.items[index].checked, false);
-  menu.choose(index, f.cx);
+  const command = (view, label) => {
+    const row = find(view.render(), "files-plus-toggleHidden");
+    assert.equal(text(row), label);
+    assert.equal(row.attrs.accessibility_label, label);
+    assert.equal(row.childNodes.length, 1, "the plain menu has only the command label");
+    return row;
+  };
+  command(menu, "Show Hidden Files").events.on_click({}, f.cx);
   assert.equal(f.state[model.SHOW_HIDDEN_KEY], true);
   assert.deepEqual(f.closed, ["fixture-menu"]);
   f.render(); await f.finish();
   assert(f.rows().includes("file-.env")); assert(f.rows().includes("file-.git")); assert(f.rows().includes("file-src/.secret"));
-  const next = f.menu({ target });
-  assert.equal(next.items.find(item => item.id === "toggleHidden").checked, true);
-  for (const [view, on] of [[next, true], [menu, false]]) {
-    const row = find(view.render(), "files-plus-toggleHidden");
-    const track = nodes(row).find(node => node.attrs.w === 36 && node.attrs.h === 20);
-    assert.equal(Object.hasOwn(track.attrs, "justify_end"), on);
-    assert.equal(row.attrs.accessibility_label, "Show Hidden Files, " + (on ? "on" : "off"));
-  }
+  command(f.menu({ target }), "Hide Hidden Files").events.on_click({}, f.cx);
+  assert.equal(f.state[model.SHOW_HIDDEN_KEY], false);
+  assert.deepEqual(f.closed, ["fixture-menu", "fixture-menu"]);
+  f.render(); await f.finish();
+  assert(!f.rows().some(id => ["file-.env", "file-.git", "file-src/.secret"].includes(id)));
+  assert(f.rows().includes("file-src/normal.js"));
+  command(f.menu({ target }), "Show Hidden Files");
   assert.equal(model.targetFor(root, ".env", false, null, "macos").path, `${root}/.env`);
   assert(!menu.items.some(item => ["rename", "trash"].includes(item.id)));
 });
@@ -137,7 +141,11 @@ test("the Files header exposes preferences while previewing and ordinary item/Ch
   find(tree, "files-plus-root-menu").events.on_click({}, f.cx);
   const props = f.overlays[0].props;
   assert.equal(props.preferences, true); assert.equal(props.target.path, `${root}/file.txt`);
-  assert(f.menu(props).items.some(item => item.id === "toggleHidden"));
+  const menu = f.menu(props).render();
+  menu.events.on_key_down({ key: "up" }, f.cx);
+  menu.events.on_key_down({ key: "enter" }, f.cx);
+  assert.equal(f.state[model.SHOW_HIDDEN_KEY], true);
+  assert.deepEqual(f.closed, ["fixture-menu"]);
   assert(!model.menuItems(props.target).some(item => item.id === "toggleHidden"));
   assert(!model.menuItems({ ...props.target, kind: "changes", xy: " M" }, { preferences: true }).some(item => item.id === "toggleHidden"));
   assert(model.menuHeight(props.target, { preferences: true }) > model.menuHeight(props.target));

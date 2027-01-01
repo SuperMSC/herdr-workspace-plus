@@ -69,7 +69,7 @@ export function menuItems(target, { preferences = false, showHidden = false } = 
       ] : []),
     ] : []),
     { id: "refresh", label: "Refresh", separator: true },
-    ...(preferences || target.isRoot ? [{ id: "toggleHidden", label: "Show Hidden Files", checked: showHidden, separator: true }] : []),
+    ...(preferences || target.isRoot ? [{ id: "toggleHidden", label: showHidden ? "Hide Hidden Files" : "Show Hidden Files", separator: true }] : []),
   ];
 }
 

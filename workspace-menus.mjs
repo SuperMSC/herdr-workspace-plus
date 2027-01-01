@@ -1,5 +1,5 @@
-// Adapt only the drawing code of a known Herdr menu. Its command list,
-// shortcuts, active machine and captured targets stay with Herdr's own code.
+// Adapt known Herdr menus. Herdr still handles commands, shortcuts, the
+// active machine and captured targets.
 import { spawnSync } from "node:child_process";
 
 const helpers = 'import { menuSurface, menuRow } from "./workspace-glass.js";\n';
@@ -42,6 +42,14 @@ export function styledMenu(name, source) {
       '.child(div().flex_none().text_size(11).text_color(t.muted).child(shortcut(it[1], it[2])))'],
   ]);
   if (name === "new-menu") return patch(helpers + icons + source, [
+    // Change the filtered copy shared by the visible list and its number keys.
+    ['const installed = this.agents.filter(a => a.installed);',
+      `const installed = this.agents.filter(a => a.installed);
+    const claude = installed.findIndex(a => a.key === "claude");
+    if (installed.length >= 3 && claude >= 0 && claude !== 2) {
+      const [agent] = installed.splice(claude, 1);
+      installed.splice(2, 0, agent);
+    }`],
     ['return h_flex().id(id).h(31).px(9).gap(10).rounded(7).items_center().flex_none()', 'return menuRow(t, h_flex().id(id).h(31).px(8).gap(9).items_center().flex_none(), false, !enabled)'],
     ['.when(enabled, el => el.hover(s => s.bg(t.selected)))', ''],
     // The fixed and scrolling rows must reserve the same space for a visible scrollbar.
@@ -192,8 +200,12 @@ export function styledCompanion(name, source) {
     code = code.replace(/\.border_1\(\)\s*\.border_color\(t\.(?:input|border|blocked \+ "40")\)/g, "");
   }
   if (name === "toast") {
-    // A translucent hover would expose the native frame behind the text. Leave the Copy button alone.
-    code = code.replace(".hover((s) => s.bg(t.hover))", ".hover((s) => s.bg(t.popover || t.surface))");
+    // Keep toastSurface's local fill under the pointer. Controls after the root click keep their own hover.
+    const start = code.indexOf('.id("toast")'), click = code.indexOf(".on_click(", start);
+    if (click < 0) return null;
+    const body = code.slice(start, click).replace(/\s*\.hover\(\(s\) => s\.bg\(t\.hover\)\)/, "");
+    if (body.includes(".hover(")) return null;
+    code = code.slice(0, start) + body + code.slice(click);
     code = hints + code.replace('div().flex_1().min_w(0).truncate().tooltip(command).text_size(12).text_color(t.muted).child(command)',
       'hoverHint(t, "login-command", div().truncate().text_size(12).text_color(t.muted).child(command), command, div().flex_1().min_w(0))');
     const picture = 'p.icon ? image(p.icon).w(18).h(18).flex_none()';

@@ -1,4 +1,4 @@
-import { hoverHint, menuSurface, menuRow, stepRow, switchTrack, openOverlay } from "./glass.js";
+import { hoverHint, menuSurface, menuRow, stepRow, openOverlay } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
@@ -120,9 +120,8 @@ export default class Menu {
           .text_color(item.danger ? t.ansi1 : t.foreground)
           .when(Boolean(t.glass_side), el => el.gap(9).child(svg("mods/" + icons[item.id] + ".svg").size(14).flex_none()
             .text_color(item.danger ? t.ansi1 : i === this.at ? t.accent : t.muted)))
-          .on_click((_event, cx) => this.choose(i, cx)).child(div().flex_1().min_w(0).truncate().child(item.label))
-          .when(item.id === "toggleHidden", el => el.accessibility_label(`${item.label}, ${item.checked ? "on" : "off"}`)
-            .child(switchTrack(t, item.checked)))))))
+          .when(item.id === "toggleHidden", el => el.accessibility_label(item.label))
+          .on_click((_event, cx) => this.choose(i, cx)).child(div().flex_1().min_w(0).truncate().child(item.label))))))
       .child(div().h(22).flex_none().overflow_y_scroll().px(8).pt(3).text_size(TYPE.xs)
           .text_color(this.error ? t.ansi1 : t.dim).child(this.error || (this.busy ? "Working…" : hint)));
   }

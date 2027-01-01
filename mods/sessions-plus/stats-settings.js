@@ -64,7 +64,7 @@ export default class StatsSettings {
   }
 
   render() {
-    const t = theme(), active = StatsSettings.values(), providers = Object.keys(PROVIDERS);
+    const t = theme(), active = StatsSettings.values(), providers = ["codex", "agy", "claude"];
     const enabled = providers.filter(id => active[`stats_${id}`]);
     const ready = Boolean(this.layout) && this.layout === shared("layout");
     const canReset = keys.some(key => active[key]) || active.intervalMinutes !== DEFAULT_STATS_MINUTES;
