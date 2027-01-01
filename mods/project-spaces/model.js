@@ -414,10 +414,10 @@ export function screenSummary(raw) {
   let operation = "";
   for (const line of lines.slice(-10).reverse()) {
     const s = line.replace(/^[•●✻✶✽✳⏺⎿*·\s]+/, "");
-    if (/^(?:Running|Bash\(|Executing|Shell\()/i.test(s)) {
+    if (/^(?:Running\b|Ran\b|Bash\(|Executing\b|Shell\(|Run command\b)/i.test(s)) {
       operation = /\b(?:tests?|pytest|vitest|jest|go test|cargo test)\b/i.test(s) ? "Running tests" : "Running command";
-    } else if (/^(?:Read\(|Reading\b|Exploring\b|Searching\b|Grep\(|Glob\()/i.test(s)) operation = "Reading files";
-    else if (/^(?:Edit\(|Write\(|Editing\b|Writing\b|Applying patch\b|Updating files\b)/i.test(s)) operation = "Editing files";
+    } else if (/^(?:Read\(|Read\b|Reading\b|Explor(?:ing|ed)\b|Search(?:ing|ed)\b|View(?:ing|ed)\b|Analyzed\b|Grep\(|Glob\()/i.test(s)) operation = "Reading files";
+    else if (/^(?:Edit\(|Write\(|Edit(?:ing|ed)\b|Writing\b|Wrote\b|Appl(?:ying|ied) patch\b|Updat(?:ing|ed) files?\b)/i.test(s)) operation = "Editing files";
     else if (/^(?:Thinking|Reasoning|Planning)\b/i.test(s)) operation = "Thinking";
     if (operation) break;
   }

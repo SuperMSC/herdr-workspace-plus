@@ -6,9 +6,10 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readLive } from "../mods/sessions-plus/live.mjs";
-import { claudeWindow, COMPACT_KEY, contextLabel, LIVE_KEY, LIVE_LIMITS, updateCompactPoints, updateLive } from "../mods/sessions-plus/live-model.js";
+import { launchEffort, claudeWindow, COMPACT_KEY, contextLabel, LIVE_KEY, LIVE_LIMITS, updateCompactPoints, updateLive } from "../mods/sessions-plus/live-model.js";
 import { reviewSessions } from "../mods/files-plus/agent-changes-model.js";
-import { contextUse } from "../mods/sessions-plus/cache-note.js";
+import { DatabaseSync } from "node:sqlite";
+import { contextUse, liveContext as displayContext } from "../mods/sessions-plus/cache-note.js";
 import { argvIdentity, liveIdentity, liveKey, sessionIdentity, sessionKey, sessionRows } from "../mods/sessions-plus/model.js";
 import { promptTarget } from "../mods/sessions-plus/prompt-queue-model.js";
 import { uiFunction } from "./helpers/ui-function.mjs";
@@ -45,9 +46,44 @@ test("Claude validates the foreground process start in UTC and prefers pid ident
   ], { encoding: "utf8", env: { ...process.env, TZ: "Asia/Singapore" } }))[f.request.key];
   assert.equal(output.id, id);
   assert.equal(output.title, "The first real prompt.");
-  assert.deepEqual(output.context, { used: 174000, window: 1000000, model: "claude-opus-4-8", asOf });
+  assert.deepEqual(output.context, { used: 174000, window: 1000000, model: "claude-opus-4-8", asOf, cached: 160000, output: 7000 });
   f.writePid({ name: "  Current\n name ", nameSource: "user" });
   assert.equal(f.read().title, "Current name");
+});
+
+test("only recognized effort flags reach the probe, including wrapped and inline forms", () => {
+  const level = (provider, ...args) => launchEffort({ foreground: { argv: ["env", "COLOR=1", provider, ...args] } }, { provider });
+  assert.equal(level("codex", "-c", 'model_reasoning_effort="xhigh"'), "xhigh");
+  assert.equal(level("codex", "--config=model_reasoning_effort=max"), "max");
+  for (const effort of ["ultra", "persistent"]) assert.equal(level("codex", "-c", "model_reasoning_effort=" + effort), effort);
+  assert.equal(level("claude", "--effort", "medium"), "medium");
+  assert.equal(level("agy", "--effort=none"), "none");
+  assert.equal(level("agy", "--effort", "private"), null);
+  assert.equal(level("claude", "--", "--effort", "low"), null);
+});
+
+test("Claude distinguishes configured defaults from session and reply effort, skipping sidechains", t => {
+  const f = fixture(t);
+  put(f.transcript, jsonl(assistant(), assistant("other", { isSidechain: true, effort: "max" })));
+  put(join(f.store, "settings.json"), JSON.stringify({ modelSettings: { "claude-opus-4-8": { effortLevel: "xhigh" } }, secret: "ignored-settings-field" }));
+  const fallback = f.read();
+  assert.equal(fallback.context.effort, "xhigh");
+  assert.equal(fallback.context.defaultEffort, true);
+  assert.doesNotMatch(JSON.stringify(fallback), /ignored-settings-field/);
+  assert(f.read({ prev: fallback.stamp }).unchanged);
+  put(join(f.store, "settings.json"), JSON.stringify({ effortLevel: "medium" }));
+  const changed = f.read({ prev: fallback.stamp });
+  assert.equal(changed.context.effort, "medium");
+  rmSync(join(f.store, "settings.json"));
+  assert.equal(f.read({ prev: changed.stamp }).context.effort, undefined);
+  assert.equal(f.read({ effort: "low" }).context.effort, "low");
+  f.writePid({ effortLevel: "high" });
+  assert.equal(f.read({ prev: fallback.stamp, effort: "low" }).context.effort, "high");
+  const answer = assistant();
+  answer.message.output_config = { effort: "max" };
+  appendFileSync(f.transcript, jsonl(answer));
+  assert.equal(f.read({ effort: "low" }).context.effort, "max");
+  assert.equal(f.read().context.defaultEffort, undefined);
 });
 
 test("the prompt cache's lifetime comes from the newest reply that wrote to it", t => {
@@ -205,7 +241,7 @@ test("Codex verifies a resumed ID and reads the last request rather than cumulat
   assert.equal(f.read(request), undefined);
   put(transcript, jsonl(session, { type: "turn_context", payload: { model: "gpt-fixture" } }, tokenCount(1500), tokenCount(126000)));
   const confirmed = f.read(request);
-  assert.deepEqual(confirmed.context, { used: 126000, model: "gpt-fixture", window: 200000, asOf });
+  assert.deepEqual(confirmed.context, { used: 126000, model: "gpt-fixture", window: 200000, asOf, output: 100 });
   assert.equal(f.read({ ...request, prev: confirmed.stamp }).unchanged, true);
   appendFileSync(transcript, jsonl({ type: "turn_context", payload: { model: "gpt-new" } },
     { type: "token_usage_record", timestamp, payload: { usage: { total_tokens: 60000 } } }));
@@ -225,6 +261,68 @@ test("Codex verifies a resumed ID and reads the last request rather than cumulat
   assert.equal(f.read(request), undefined);
 });
 
+test("Codex tracks the current effort, latest reply breakdown and progress-only title changes", t => {
+  const f = fixture(t), store = join(f.folder, "codex"), model = "gpt-example";
+  const transcript = join(store, "sessions", "2026", "11", "24", "rollout-2026-11-24T10-34-00-" + id + ".jsonl");
+  const input = { provider: "codex", store, argvId: id, effort: "minimal" };
+  const request = (turn_id, name = model) => ({ type: "token_usage_record", timestamp, payload: { model: name, turn_id,
+    usage: { total_tokens: 42000, cached_input_tokens: 39000, output_tokens: 650, reasoning_output_tokens: 200 } } });
+  put(transcript, jsonl({ type: "session_meta", payload: { id, source: "cli" } },
+    { type: "turn_context", payload: { model, effort: "xhigh", turn_id: id } }, request(id)));
+  const reading = f.read(input);
+  assert.deepEqual(reading.context, { model, asOf, used: 42000, window: null, effort: "xhigh", cached: 39000, output: 650, reasoning: 200 });
+  const title = "project | main | Context 17% used | weekly 85% left | GPT xhigh";
+  const terminal = { address: "t7", created_ms: 100, state: "live", foreground: { pid: process.pid, argv: ["codex"] }, title };
+  const key = liveKey(terminal), shown = title.replace("17%", "12%").replace("85%", "89%");
+  const registry = updateLive({}, { [key]: { ...reading, inferred: true, shown } });
+  const card = displayContext(registry[key], terminal, Date.now());
+  assert.deepEqual(card.facts, ["gpt-example · xhigh", "42K tokens", "Cache read 39K", "Output 650", "Thinking 200"]);
+  assert.match(contextLabel(registry[key]).tooltip, /xhigh/);
+  assert.equal(liveIdentity(terminal, registry).id, id);
+  assert.equal(sessionIdentity(terminal, registry).id, null);
+  assert.equal(displayContext(registry[key], { ...terminal, title: title.replace("main", "another") }, Date.now()), null);
+  assert.equal(displayContext({ ...registry[key], provider: "claude" }, terminal, Date.now()), null);
+  appendFileSync(transcript, jsonl({ type: "event_msg", payload: { type: "thread_settings_applied", thread_settings: { service_tier: "fast" } } },
+    { type: "token_usage_record", timestamp, payload: { turn_id: id, usage: { total_tokens: 43000 } } }));
+  const kept = f.read(input).context;
+  assert.deepEqual([kept.model, kept.effort, kept.used], [model, "xhigh", 43000]);
+  appendFileSync(transcript, jsonl({ type: "event_msg", payload: { type: "thread_settings_applied", thread_settings: { model, reasoning_effort: "low" } } }, request(other)));
+  assert.equal(f.read(input).context.effort, "low");
+  appendFileSync(transcript, jsonl(request(id, "gpt-other")));
+  assert.equal(f.read({ ...input, effort: null }).context.effort, undefined);
+});
+
+test("long Codex turns use only matching thread metadata from a private WAL snapshot", t => {
+  const f = fixture(t), store = join(f.folder, "codex"), model = "gpt-example";
+  const path = join(store, "sessions", "2026", "11", "24", "rollout-2026-11-24T10-34-00-" + id + ".jsonl");
+  put(path, jsonl({ type: "session_meta", payload: { id, source: "cli" } },
+    { type: "turn_context", payload: { model, effort: "low" } }, { type: "large", text: "x".repeat(600000) },
+    { type: "token_usage_record", timestamp, payload: { model, usage: { total_tokens: 60000 } } }));
+  const request = { provider: "codex", store, argvId: id };
+  assert.equal(f.read(request).context.effort, undefined);
+  const dbPath = join(store, "state_5.sqlite"), db = new DatabaseSync(dbPath);
+  t.after(() => db.close());
+  db.exec("PRAGMA journal_mode=WAL; CREATE TABLE threads (id TEXT PRIMARY KEY, model TEXT, rollout_path TEXT, reasoning_effort TEXT)");
+  db.prepare("INSERT INTO threads VALUES (?, ?, ?, 'max')").run(id, model, path);
+  const before = [dbPath, dbPath + "-wal"].map(p => readFileSync(p));
+  const first = f.read(request);
+  assert.equal(first.context.effort, "max");
+  assert.deepEqual([dbPath, dbPath + "-wal"].map(p => readFileSync(p)), before);
+  const idle = f.read({ ...request, prev: first.stamp });
+  assert(idle.unchanged);
+  assert.equal(idle.stamp.effortCheck, first.stamp.effortCheck);
+  db.exec("UPDATE threads SET reasoning_effort='medium'");
+  const stale = { ...idle.stamp, effortCheck: Date.now() - 61000 };
+  assert.equal(f.read({ ...request, prev: stale }).context.effort, "medium");
+  assert.equal(f.read({ ...request, prev: { ...idle.stamp, effortCheck: 0 } }).context.effort, "medium");
+  for (const field of ["model", "rollout_path", "id"]) {
+    db.exec("BEGIN; UPDATE threads SET " + field + "='other'");
+    db.exec("COMMIT");
+    assert.equal(f.read(request).context.effort, undefined);
+    db.prepare("UPDATE threads SET " + field + "=?").run({ model, rollout_path: path, id }[field]);
+  }
+});
+
 test("new Codex terminals match only their own writable main rollout, ignoring reviews and readers", t => {
   const f = fixture(t), store = join(f.folder, "codex");
   const rollout = uuid => join(store, "sessions", "2026", "11", "24", "rollout-2026-11-24T10-34-00-" + uuid + ".jsonl");
@@ -236,7 +334,7 @@ test("new Codex terminals match only their own writable main rollout, ignoring r
   const probe = (paths, changes = {}) => readLive([{ ...request, ...changes }], { openFiles: () => new Map([[process.pid, new Set(paths)]]) })[request.key];
   assert(probe([rollout(id), rollout(other)]).unmatched);
   const entry = probe([rollout(id)]);
-  assert.deepEqual(entry.context, { used: 17200, model: "gpt-example", window: null, asOf });
+  assert.deepEqual(entry.context, { used: 17200, model: "gpt-example", window: null, asOf, output: 200 });
   assert.equal(entry.inferred, true);
   assert.equal(probe([rollout(other)], { prev: entry.stamp }).id, other);
   assert(probe([], { prev: entry.stamp }).unmatched);
@@ -557,12 +655,11 @@ test("a session found by its title shows its context but never identifies the te
   assert.equal(sessionRows([{ ...started, id }], [same], [], {}, published)[0].context.label, "8%");
 });
 
-test("both sidebars drop a reading found by title as soon as the terminal's title changes", () => {
+test("both sidebars drop a reading found by title as soon as the terminal's title changes", async () => {
   const terminal = { state: "live", address: "t7", created_ms: 100, title: "Fix the build", foreground: { pid: 11 } }, now = Date.now();
   const proven = { provider: "claude", id, pid: 11, used: 17000, window: 200000, asOf: now, at: now }, inferred = { ...proven, inferred: true, shown: terminal.title };
-  for (const path of ["project-spaces/unified.js", "agents-plus/main.js"]) {
-    const source = readFileSync(new URL("../mods/" + path, import.meta.url), "utf8"), start = source.indexOf("function liveContext(");
-    const liveContext = new Function("cacheNote", "contextUse", "modelName", source.slice(start, source.indexOf("\n}\n", start) + 2) + "\nreturn liveContext;")(() => null, contextUse, model => model);
+  for (const path of ["project-spaces", "agents-plus"]) {
+    const { liveContext } = await import("../mods/" + path + "/cache-note.js");
     assert.equal(liveContext(inferred, terminal, now).label, "8%", path);
     const near = liveContext({ ...proven, used: 350000, window: 1000000, limit: 387000 }, terminal, now);
     assert.deepEqual([near.label, near.level, near.tooltip.includes("Context 350K of 1M tokens · compacts near 387K")], ["90%", "strong", true], path);

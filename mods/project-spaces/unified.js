@@ -5,9 +5,10 @@ import { h_flex, v_flex, Input, Popover, ScrollHandle } from "gpui-base";
 import { checking, window, nextCommand, terminalRows, exec, agents, terminals, spaces, panes, focused, theme, run, shared, setShared, setAgentOrder, layoutOptions, settings } from "herdr";
 import { beginMenuTooltip, endMenuTooltip, menuTooltipKey } from "./menu-tooltip.js";
 import { hn } from "./names.js";
-import { statusIcon, modelName, cacheNote, contextUse, RECENT_LIMIT_KEY, recentLimit, screenSummary, FILTER_KEY, SIDEBAR_COLUMNS, sidebarInset, treeStep, spacePath, echoesName } from "./model.js";
+import { statusIcon, RECENT_LIMIT_KEY, recentLimit, screenSummary, FILTER_KEY, SIDEBAR_COLUMNS, sidebarInset, treeStep, spacePath, echoesName } from "./model.js";
 import { DIRECTORY_PINS_KEY, normalizeDirectoryPins, setDirectoryPin } from "./directory-pins.js";
 import { unifiedRows, validateUnifiedTarget, canKeep, subagentRecords } from "./unified-model.js";
+import { liveContext } from "./cache-note.js";
 import { clip } from "./text-safe.js";
 const chrome = name => `mods/workspace-chrome/${name}.svg`;
 const label = (value, limit = 500) => clip(String(value ?? "").replace(/[\x00-\x1f\x7f]/g, " "), limit);
@@ -41,22 +42,6 @@ const previewIcon = row => {
 };
 const statusMark = (t, status, dot, size) => statusIcon(status) ? svg(statusIcon(status)).size(size).flex_none().text_color(t[status]) : div().size(dot).flex_none().rounded(Math.ceil(dot / 2)).bg(t[status] || t.dim);
 const BREATHE_MS = 60000, AWAY_MS = 10000;
-
-// Shared registry contract. Mods each keep their own formatter because imports are local.
-function liveContext(entry, terminal, now) {
-  if (!terminal || terminal.state !== "live" || terminal.address.includes("/") || !Number.isSafeInteger(terminal.foreground?.pid) ||
-    entry?.pid !== terminal.foreground.pid || !Number.isFinite(entry.used) || entry.used < 0 || !Number.isFinite(entry.at) || now - entry.at > 120000 ||
-    entry.inferred && entry.shown !== terminal.title) return null;
-  const window = entry.window, { percent, limit } = contextUse(entry);
-  const tokens = n => n >= 1000000 ? `${+(n / 1000000).toFixed(2)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
-  const s = Math.max(0, Math.floor((now - entry.asOf) / 1000));
-  const ago = s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`;
-  const cache = cacheNote(entry, now);
-  const tooltip = [`Context ${tokens(entry.used)}${window ? ` of ${tokens(window)}` : ""} tokens`, limit ? `compacts near ${tokens(limit)}` : "", entry.model || "Unknown model",
-    Number.isFinite(entry.asOf) ? `as of ${ago}` : "", cache?.tooltip, "window table 2026-11-03"].filter(Boolean).join(" · ");
-  const facts = [modelName(entry.model), window ? `${tokens(entry.used)} of ${tokens(window)}` : `${tokens(entry.used)} tokens`, limit && percent >= 80 ? `compacts near ${tokens(limit)}` : "", cache?.label].filter(Boolean);
-  return { label: percent === null ? tokens(entry.used) : `${percent}%`, tooltip, facts, level: percent >= 90 ? "strong" : percent >= 80 ? "warn" : null, model: modelName(entry.model), cache };
-}
 
 /** The hover card of an agent or terminal on glass: its tile, state and facts, and an agent's last lines on a small screen. */
 function terminalCard(t, { program, title, state, color, screen, details, facts }) {

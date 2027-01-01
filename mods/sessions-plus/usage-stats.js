@@ -3,7 +3,7 @@ import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { appHome, checking, exec, theme, shared, setShared, window, settings, closeOverlay } from "herdr";
+import { appHome, checking, exec, theme, shared, setShared, window, settings, closeOverlay, layout } from "herdr";
 import { statsMinutes } from "./quota-model.js";
 import StatsSettings from "./stats-settings.js";
 import { PROVIDERS, UUID, sessionKey } from "./model.js";
@@ -12,6 +12,13 @@ import { RANGES, PLAN_PRICE_KEY, planPrice, planMultiple, planLabel, usageProvid
 import { hn } from "./names.js";
 
 export const USAGE_RANGE_KEY = "sessions-plus.usage-range";
+
+function hasSidebarSettings(node) {
+  // sidebar-footer.js drops the sliders on the folded rail.
+  if (!node || node.hidden || node.id === "sidebar" && node.size?.px < 160) return false;
+  if (node.content?.mod === "sessions-plus" && node.content.props?.role === "sidebar-footer") return true;
+  return node.children?.some(child => (node.type !== "stack" || !node.active || child.id === node.active) && hasSidebarSettings(child)) ?? false;
+}
 
 /**
  * Per-agent usage for the last 7 days and the last 30 days, estimated at API list prices.
@@ -220,7 +227,7 @@ export default class UsageStats {
       .when(this.compact, el => el.child(this.bars(t, days, [provider], 22, missing ? "tokens" : "cost", from, `usage-spark-${provider}`)));
   }
 
-  header(t, range) {
+  header(t, range, fallback) {
     const refresh = hoverHint(t, "usage-refresh", this.button(t, "usage-refresh", svg("mods/sessions-plus/refresh.svg").id("usage-refresh-icon").size(14).flex_none().when(this.loading, el => el.spin(850)), false, cx => this.load(cx, true), this.loading)
       .size(24).p(0).rounded(4).flex().items_center().justify_center().accessibility_label("Refresh usage"), this.loading ? "Reading local logs…" : `Refresh local usage · Account totals update at most once every ${statsMinutes(StatsSettings.values().intervalMinutes)} min`);
     const updated = this.loadedAt ? new Date(this.loadedAt) : null;
@@ -230,6 +237,7 @@ export default class UsageStats {
       .child(div().flex_1())
       .when(Boolean(updated), el => el.child(div().text_size(TYPE.xs).text_color(t.dim).mr(4).child(`Updated ${String(updated.getHours()).padStart(2, "0")}:${String(updated.getMinutes()).padStart(2, "0")}`)))
       .when(this.compact, el => el.child(hoverHint(t, "usage-details", this.button(t, "usage-details", "Details", false, cx => this.openDetails(cx)), "Daily chart, models, projects and sessions")))
+      .when(Boolean(fallback), el => el.child(fallback))
       .child(refresh);
   }
 
@@ -254,11 +262,14 @@ export default class UsageStats {
     const t = theme(), range = this.range(), view = this.data?.ranges?.[range], days = this.data?.days ?? [];
     const content = v_flex().id(this.compact ? "usage-stats-compact" : "usage-stats").when(this.compact, el => el.w_full().flex_initial()).when(!this.compact, el => el.size_full()).min_h(0).when(this.compact, el => el.pl(8).pt(7).pb(8)).when(!this.compact, el => el.p(14)).gap(8).bg(this.compact && t.glass_side ? "#00000000" : t.surface).text_color(t.foreground).text_size(TYPE.md)
       .when(!this.compact, el => el.track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } }));
+    // Standalone layouts without the sidebar sliders still need one way in.
+    const fallback = !this.compact && !hasSidebarSettings(layout()) ?
+      this.button(t, "usage-settings", "Workspace settings", false, () => { closeOverlay(this.p.overlay); StatsSettings.open(); }) : null;
     if (!providers.length) return content.items_center().justify_center()
       .child(div().text_size(TYPE.lg).font_semibold().child(options.usage_stats ? "No CLI selected for usage stats" : "Usage stats are off"))
-      .child(div().text_color(t.muted).child("Enable Usage stats and select a CLI."))
-      .child(this.button(t, "usage-settings", "Open Settings", true, () => { closeOverlay(this.p.overlay); StatsSettings.open(); }));
-    content.child(this.header(t, range))
+      .child(div().text_color(t.muted).child(fallback ? "Enable Usage stats and select a CLI." : "Use the sliders in the lower-left sidebar to enable Usage stats and select a CLI."))
+      .when(Boolean(fallback), el => el.child(fallback));
+    content.child(this.header(t, range, fallback))
       // In the popover the right edge belongs to the scrollbar, as on the Quota page.
       .when(Boolean(this.error), el => el.child(div().flex_none().when(this.compact, el => el.pr(8)).text_size(TYPE.sm).text_color(t.blocked || t.ansi1).child(this.error)))
       .when(Boolean(this.data?.warnings?.length), el => el.child(div().flex_none().when(this.compact, el => el.pr(8)).text_size(TYPE.xs).text_color(t.ansi3).child(this.data.warnings.join("\n"))));

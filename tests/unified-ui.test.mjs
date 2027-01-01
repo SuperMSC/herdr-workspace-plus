@@ -616,6 +616,7 @@ test("screen summaries and Git exceptions are bounded and scoped to the current 
  const s=projectModel.screenSummary("• Running npm test\nsecret=abcd\n❯ input");
  assert.equal(s.operation,"Running tests");assert(!s.text.includes("abcd"));assert(!s.text.includes("input"));
  assert.equal(projectModel.screenSummary("ordinary output").operation,"");
+ for(const [line,op] of [["• Ran npm test","Running tests"],["• Explored","Reading files"],["Analyzed file","Reading files"],["Edited app.js","Editing files"]]) assert.equal(projectModel.screenSummary(line).operation,op);
  // Claude Code draws your next message between two rules and writes the session's name into the upper one. The hints and
  // the status line below it are not what the agent wrote.
  const rule="─".repeat(130),box=["● Done.",rule+" My session ──","❯ next","  second line",rule,"  Opus 5.6 · 87%","  ? for shortcuts"].join("\n");

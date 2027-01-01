@@ -119,7 +119,11 @@ test("in-process rows are folded with their parent, keep rank, and focus only th
 
 test("Agents Plus ignores malformed records and bounds rows per live terminal", () => {
   const f = recordFixture();
-  const bad = { absent: null, scalar: 7, array: [], other: { app: "codex", state: "done" }, " ": record("done") };
+  for (const app of ["codex", "agy", "antigravity"]) {
+    const records = { task: { app, state: "done", title: "Review" } };
+    assert.equal(f.view.tree([{ ...f.raw, records }], "t1").length, 1);
+  }
+  const bad = { absent: null, scalar: 7, array: [], other: { app: "other", state: "done" }, " ": record("done") };
   for (const records of [undefined, "bad", [], bad]) assert.deepEqual(f.view.tree([{ ...f.raw, records }], "t1"), []);
   const many = Object.fromEntries(Array.from({ length: 25 }, (_, n) => [`id-${n}`, record("idle", { malformed: true })]));
   const rows = f.view.tree([{ ...f.raw, records: { ...bad, ...many } }], "t1");

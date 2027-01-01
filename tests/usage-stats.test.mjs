@@ -261,6 +261,7 @@ function uiFixture(data = sample()) {
   globalThis.window = { viewport_size: () => ({ width: 1200, height: 900 }) };
   const deps = { ...usageModel, StatsSettings: { values: () => ({ status_stats: true, usage_stats: true, stats_claude: true, stats_codex: true }) }, div: element, svg: element, h_flex: element, v_flex: element, Popover: { new: id => element().id(id) },
     theme: () => ({ surface: "surface", selected: "selected", foreground: "white", muted: "muted", dim: "dim", accent: "accent", ansi3: "yellow", border: "border", raised: "raised", hover: "hover" }),
+    layout: () => ({ children: [{ content: { mod: "sessions-plus", props: { role: "sidebar-footer" } } }] }),
     window: () => ({ platform: "macos" }), appHome: () => "/fixture/herdr", settings: () => ({ zoom: 1 }),
     shared: key => state[key], setShared: (key, value) => { state[key] = value; }, USAGE_RANGE_KEY: "sessions-plus.usage-range",
     openOverlay: value => overlays.push(value), closeOverlay: value => overlays.push({ closed: value }),
@@ -414,9 +415,23 @@ test("usage is opt-in for the popover and the full dialog, including queued read
   assert.equal(bar.page, "quota"); assert.equal(f.calls.length, 0);
   const Stats = view("usage-stats", f.deps), dialog = new Stats();
   dialog.init({}, f.cx);
-  assert(find(dialog.render(f.cx), "usage-settings"));
+  assert.equal(find(dialog.render(f.cx), "usage-settings"), undefined);
+  assert.match(text(dialog.render(f.cx)), /sliders/);
+  const sidebar = { id: "sidebar", ...f.deps.layout() };
+  let layout = { children: [] };
+  const Standalone = view("usage-stats", { ...f.deps, layout: () => layout });
+  const standalone = new Standalone();
+  standalone.init({}, f.cx);
+  for (layout of [{ children: [] }, { ...sidebar, size: { px: 44 } }, { hidden: true, children: [sidebar] },
+      { type: "stack", active: "other", children: [sidebar] }]) {
+    assert(find(standalone.render(f.cx), "usage-settings"));
+  }
+  layout = { ...sidebar, size: { px: 160 } };
+  assert.equal(find(standalone.render(f.cx), "usage-settings"), undefined);
   dialog.load(f.cx, true); assert.equal(f.calls.length, 0);
   options.usage_stats = true; options.stats_claude = true; options.stats_codex = false;
+  layout = { ...sidebar, hidden: true };
+  assert(find(standalone.render(f.cx), "usage-settings"));
   assert(find(bar.render(f.cx), "quota-popover-page-stats"));
   bar.showPage("stats", f.cx); await f.settle();
   assert.deepEqual(JSON.parse(f.calls[0].args[1]).providers, ["claude"]);
@@ -443,7 +458,8 @@ test("a disabled or replaced dialog read cannot repopulate usage from a previous
   const Stats = view("usage-stats", f.deps), stats = new Stats();
   stats.init({}, f.cx);
   options.usage_stats = false;
-  assert(find(stats.render(f.cx), "usage-settings"));
+  assert.equal(find(stats.render(f.cx), "usage-settings"), undefined);
+  assert.match(text(stats.render(f.cx)), /Usage stats are off/);
   finish({ code: 0, stdout: JSON.stringify(sample()) }); await f.settle();
   assert.equal(stats.data, null); assert.equal(stats.loading, false);
   assert.equal(find(stats.render(f.cx), "usage-card-codex"), undefined);

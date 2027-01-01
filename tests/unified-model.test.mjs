@@ -23,12 +23,16 @@ test("in-process records are read-only children that preserve the parent's statu
   const f = fixture({ as: [agent("t1", "s1", "tab1", "p1", { status: "idle" })] });
   const parent = f.terminals[0], original = byAddress(all(f, { view: "status" }), "t1");
   parent.records = {
-    bad: [], wrongApp: { app: "codex", state: "working" }, null: null,
+    bad: [], wrongApp: { app: "other", state: "working" }, null: null,
     block: { app: "claude-code", state: "error", title: "Blocked task" },
     completed: { app: "claude-code", state: "done", title: "Completed task" },
     fallback: { app: "claude-code", state: { unknown: true }, title: null },
     ...Object.fromEntries(Array.from({ length: 50 }, (_, n) => [`extra-${n}`, { app: "claude-code", state: "working", title: "Extra" }])),
   };
+  for (const app of ["codex", "agy", "antigravity", "antigravity-cli"]) {
+    const records = { sub: { app, state: "working", title: "Review" } };
+    assert.deepEqual(subagentRecords({ ...parent, records }), [{ id: "sub", title: "Review", status: "working" }]);
+  }
   const result = all(f, { view: "status" }), current = byAddress(result, "t1");
   const records = result.rows.filter(row => row.kind === "record");
   assert.equal(records.length, 20);

@@ -8,9 +8,10 @@ import { INBOX_SETTLED } from "./inbox-model.js";
 import { INBOX_STATE, inboxSnapshot } from "./inbox-state.js";
 import { requestClose } from "./close-guard.js";
 import StatusBar from "./statusbar.js";
-import StatsSettings from "./stats-settings.js";
 import Resources from "./resources.js";
 import Ports from "./ports.js";
+import { sameLiveTitle } from "./cache-note.js";
+import { launchEffort } from "./live-model.js";
 import { argvIdentity, liveKey, NAMES } from "./model.js";
 import { privacyEnabled } from "./privacy.js";
 import { hn, namesHidden, namesToggle } from "./names.js";
@@ -34,7 +35,8 @@ function liveCandidates(items, stores) {
       !Number.isSafeInteger(term.pid) || term.pid <= 0 || !Number.isSafeInteger(term.foreground?.pid) || term.foreground.pid <= 0) continue;
     const identity = argvIdentity(term);
     if (!identity) continue;
-    candidates.set(liveKey(term), { provider: identity.provider, pid: term.foreground.pid, root: term.pid, argvId: identity.id, store: identity.store ?? stores?.[identity.provider] ?? null,
+    const effort = launchEffort(term, identity);
+    candidates.set(liveKey(term), { provider: identity.provider, pid: term.foreground.pid, root: term.pid, ...(effort ? { effort } : {}), argvId: identity.id, store: identity.store ?? stores?.[identity.provider] ?? null,
       title: (identity.provider === "claude" || !identity.id) && typeof term.title === "string" && term.title.length <= 1000 ? term.title : undefined,
       ...(identity.provider === "claude" ? { cwd: term.foreground.cwd || term.cwd || undefined } : {}) });
   }
@@ -45,7 +47,7 @@ const sameProcess = (a, b) => a && b && a.root === b.root && a.pid === b.pid && 
 // How long a claude process has gone without a record of its own before that means anything.
 const VIEWER_AGE = 10000;
 // One claude process can switch to another background session, and its title is the only sign of it.
-const sameShown = (entry, a, b) => !entry?.inferred || a.title === b.title;
+const sameShown = (entry, a, b) => !entry?.inferred || sameLiveTitle(entry.provider, a.title, b.title);
 
 class LiveSessions {
   constructor(onTick, observeInbox) { this.onTick = onTick; this.observeInbox = observeInbox; }
@@ -93,7 +95,7 @@ class LiveSessions {
           if (entry.searched) this.searched.add(entry.id);
           if (!entry.id || !entry.store || !sameShown(entry, terminal, current.get(key))) continue;
           // Readers compare this with the terminal's title, which can change between two probes.
-          if (entry.inferred) entry.shown = terminal.title;
+          if (entry.inferred) entry.shown = current.get(key).title;
           const previous = sameProcess(old?.terminal, terminal) && old.entry.id === entry.id && old.entry.store === entry.store ? old.entry : null;
           if (entry.unchanged && previous) {
             entry.context = previous.context;
@@ -206,7 +208,6 @@ export default class Footer {
         }
         if (command === "workbench") openOverlay({ mod: "files-plus", kind: "dialog", width: 850, height: 680, props: { role: "workbench" } });
         if (command === "launcher") this.launcher();
-        if (command === "stats-settings") StatsSettings.open();
         if (command === "open-with") this.openWith();
         if (command === "hide-names") namesToggle();
         if (["close-tab", "close-pane", "quit"].includes(command)) requestClose(command);

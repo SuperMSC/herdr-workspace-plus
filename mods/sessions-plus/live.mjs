@@ -7,10 +7,13 @@ import { spawnSync } from "node:child_process";
 import { cleanTitle, codexOrigin, UUID } from "./model.js";
 import { promptText } from "./history.mjs";
 import { agyReading } from "./agy-usage.mjs";
-import { claudeWindow, LIVE_LIMITS } from "./live-model.js";
+import { claudeWindow, LIVE_LIMITS, replyTokens } from "./live-model.js";
+import { effortLevel } from "./cache-note.js";
+import { info as snapshotInfo, withSnapshot } from "./sqlite-snapshot.mjs";
 
 const HEAD = 256 * 1024, TAIL = HEAD * 2, CLAUDE_RETRY = TAIL * 4;
 const CODEX_HEAD_PROBE = 16 * 1024;
+const EFFORT_REFRESH = 60000;
 const MAX_ENTRIES = 6000, MAX_PID_FILE = 16 * 1024, MAX_PID_FILES = 200;
 const SEARCH = 1024 * 1024, MAX_BOUNDARY = 32 * 1024;
 const LIMIT = Symbol("live read limit");
@@ -93,7 +96,9 @@ function claudeContext(values, id) {
     const used = usage.input_tokens + cached + created;
     if (!safeCount(used)) continue;
     const cacheMs = cacheLifetime(values, index, id);
-    return { used, window: claudeWindow(model), model, asOf, ...(cacheMs ? { cacheMs } : {}) };
+    const effort = effortLevel(message.output_config?.effort ?? message.effort ?? record.effortLevel ?? record.effort);
+    return { used, window: claudeWindow(model), model, asOf, ...(cacheMs ? { cacheMs } : {}), ...(effort ? { effort } : {}),
+      ...replyTokens(cached, usage.output_tokens, usage.reasoning_output_tokens) };
   }
   return null;
 }
@@ -111,22 +116,72 @@ function claudeCompact(values, id, current) {
 }
 
 function codexContext(values) {
-  let model = "", context = null;
+  let model = "", effort = null, turn = null, context = null;
   for (const record of values) {
     const payload = record.payload;
-    if (record.type === "turn_context") model = cleanTitle(payload?.model);
-    if (record.type === "event_msg" && payload?.type === "thread_settings_applied" && payload.thread_settings?.model) model = cleanTitle(payload.thread_settings.model);
+    const settings = record.type === "event_msg" && payload?.type === "thread_settings_applied" ? payload.thread_settings : null;
+    if (record.type === "turn_context") {
+      model = cleanTitle(payload?.model);
+      effort = effortLevel(payload?.effort ?? payload?.reasoning_effort);
+      turn = payload?.turn_id;
+    } else if (settings) {
+      // Settings events can be deltas, for example a service tier change alone.
+      const next = cleanTitle(settings.model) || model;
+      if (next !== model || settings.turn_id && turn && settings.turn_id !== turn) effort = null;
+      if (Object.hasOwn(settings, "reasoning_effort") || Object.hasOwn(settings, "effort")) {
+        effort = effortLevel(settings.reasoning_effort ?? settings.effort);
+        turn = settings.turn_id;
+      }
+      model = next;
+      turn = settings.turn_id ?? turn;
+    }
     const perRequest = record.type === "token_usage_record";
     if (!perRequest && (record.type !== "event_msg" || payload?.type !== "token_count")) continue;
     // A long turn can push turn_context out of the tail. Newer Codex builds
     // repeat the model on every request, shortly before the next token_count.
-    if (perRequest && typeof payload?.model === "string" && payload.model) model = cleanTitle(payload.model);
+    if (perRequest) {
+      const current = typeof payload?.model === "string" && payload.model ? cleanTitle(payload.model) : model;
+      if (current !== model || turn && payload?.turn_id && turn !== payload.turn_id) effort = null;
+      model = current;
+      turn = payload?.turn_id ?? turn;
+      effort = effortLevel(payload?.reasoning_effort ?? payload?.effort) ?? effort;
+    }
     const usage = perRequest ? payload?.usage : payload.info?.last_token_usage, asOf = time(record.timestamp);
     const window = payload?.info?.model_context_window ?? (model && context?.model === model ? context.window : null);
     const used = usage?.total_tokens ?? (safeCount(usage?.input_tokens) && safeCount(usage?.output_tokens) ? usage.input_tokens + usage.output_tokens : null);
-    if (safeCount(used) && Number.isFinite(asOf)) context = { used, window: safeCount(window) && window > 0 ? window : null, model, asOf };
+    if (safeCount(used) && Number.isFinite(asOf)) context = { used, window: safeCount(window) && window > 0 ? window : null, model, asOf,
+      ...(effort ? { effort } : {}), ...replyTokens(usage.cached_input_tokens, usage.output_tokens, usage.reasoning_output_tokens) };
   }
   return context;
+}
+
+// Long turns can put the effort far outside the tail. Read only the matching
+// thread setting, once per store, without opening the live SQLite file.
+function codexEfforts(results, check) {
+  const stores = new Map();
+  for (const entry of Object.values(results)) {
+    if (entry.provider !== "codex" || !entry.context?.model || entry.context.effort || !entry.stamp) continue;
+    if (!stores.has(entry.store)) stores.set(entry.store, []);
+    stores.get(entry.store).push(entry);
+  }
+  for (const [store, entries] of stores) {
+    try {
+      check();
+      const source = snapshotInfo(join(store, "state_5.sqlite"));
+      if (!source) continue;
+      withSnapshot(source, snapshotInfo(source.path + "-wal"), { live: true, check }, db => {
+        const query = db.prepare("SELECT reasoning_effort FROM threads WHERE id=? AND rollout_path=? AND model=?");
+        for (const { id, stamp, context } of entries) {
+          check();
+          const effort = effortLevel(query.get(id, stamp.path, context.model)?.reasoning_effort);
+          if (effort) context.effort = effort;
+        }
+      });
+    } catch {
+      // A busy WAL may settle before the next poll, even if the transcript stays idle.
+      for (const { stamp } of entries) stamp.effortCheck = 0;
+    }
+  }
 }
 
 function sessionTitle(provider, values) {
@@ -241,7 +296,8 @@ export function readLive(request, { home = homedir(), openFiles = writers } = {}
         const name = typeof data.name === "string" ? cleanTitle(data.name) : "";
         if (data.pid !== Number(entry.name.slice(0, -5)) || !UUID.test(data.sessionId ?? "") || typeof data.procStart !== "string" ||
           !name || typeof data.cwd !== "string" || !isAbsolute(data.cwd)) continue;
-        found.push({ path, stamp: session.stamp, id: data.sessionId, pid: data.pid, procStart: data.procStart.trim(), name, cwd: resolve(data.cwd) });
+        found.push({ path, stamp: session.stamp, id: data.sessionId, pid: data.pid, procStart: data.procStart.trim(), name, cwd: resolve(data.cwd),
+          effort: effortLevel(data.effortLevel ?? data.effort) });
       }
     } finally { entries.closeSync(); }
     const value = { named: found, running: complete ? [...running] : null };
@@ -310,7 +366,7 @@ export function readLive(request, { home = homedir(), openFiles = writers } = {}
     if (typeof requested !== "string" || !isAbsolute(requested) || requested.length > 1024) continue;
     const store = resolve(requested);
     try { if (!safePath(store, true)) continue; } catch { continue; }
-    let id = argvId, pidFile, pidStamp, name, running = null, inferred = false, path;
+    let id = argvId, pidFile, pidStamp, pidEffort, name, running = null, inferred = false, path;
     if (provider === "claude") {
       pidFile = join(store, "sessions", pid + ".json");
       let session, shown;
@@ -335,10 +391,11 @@ export function readLive(request, { home = homedir(), openFiles = writers } = {}
         }
       } catch { continue; }
       if (shown) {
-        ({ id, name, path: pidFile, stamp: pidStamp } = shown);
+        ({ id, name, path: pidFile, stamp: pidStamp, effort: pidEffort } = shown);
         inferred = true;
       } else {
         id = session.data.sessionId;
+        pidEffort = effortLevel(session.data.effortLevel ?? session.data.effort);
         const { name: pidName, nameSource } = session.data;
         if (typeof pidName === "string" && typeof nameSource === "string" && nameSource !== "derived") name = cleanTitle(pidName);
         pidStamp = session.stamp;
@@ -372,12 +429,21 @@ export function readLive(request, { home = homedir(), openFiles = writers } = {}
       }
       if (path) reading = file(path, (fd, stat) => {
         const info = stamp(path, stat);
-        if (sameStamp(info, prev)) {
+        if (pidEffort) info.pidEffort = pidEffort;
+        if (provider === "claude" && !pidEffort) {
+          try {
+            const config = snapshotInfo(join(store, "settings.json"));
+            if (config) info.settings = JSON.stringify([config.ino, config.size, config.ctime, config.mtime]);
+          } catch { /* A missing or unsafe config cannot supply a default. */ }
+        }
+        const due = provider === "codex" && Number.isFinite(prev?.effortCheck) && Date.now() - prev.effortCheck >= EFFORT_REFRESH;
+        if (!due && sameStamp(info, prev) && info.pidEffort === prev.pidEffort && info.settings === prev.settings) {
           if (provider === "codex") {
             const headID = size => codexID(records(read(fd, size, 0), { cutEnd: size < stat.size }));
             const size = Math.min(CODEX_HEAD_PROBE, stat.size);
             const found = headID(size) ?? (size < stat.size ? headID(Math.min(HEAD, stat.size)) : null);
             if (found !== id) return null;
+            if (Number.isFinite(prev.effortCheck)) info.effortCheck = prev.effortCheck;
           }
           return { stamp: info, unchanged: true };
         }
@@ -401,6 +467,7 @@ export function readLive(request, { home = homedir(), openFiles = writers } = {}
           if (codexID(values) !== id) return null;
           if (inferred && codexOrigin(values[0]?.payload?.source) !== "main") return null;
           if (context && !context.model) context.model = cleanTitle(head.findLast(r => r.type === "turn_context")?.payload?.model);
+          if (context?.model && !context.effort) info.effortCheck = Date.now();
         } else if (values.some(record => !record.isSidechain && typeof record.sessionId === "string" && record.sessionId !== id)) return null;
         return { stamp: info, context, transcriptTitle: sessionTitle(provider, values), ...(compact ? { compact } : {}) };
       }, { appendOnly: true });
@@ -408,6 +475,19 @@ export function readLive(request, { home = homedir(), openFiles = writers } = {}
       if (error === LIMIT) value.deferred = true;
     }
     if (provider === "codex" && !reading) continue;
+    if (provider === "claude" && reading?.context && !reading.context.effort) {
+      const context = reading.context, explicit = pidEffort || (!inferred && effortLevel(agent.effort));
+      if (explicit) context.effort = explicit;
+      else {
+        // A configured model default can differ from a temporary session override.
+        try {
+          const settings = file(join(store, "settings.json"), (fd, stat) =>
+            stat.size <= HEAD ? json(read(fd, stat.size, 0).toString("utf8")) : null);
+          const effort = effortLevel(settings?.modelSettings?.[context.model]?.effortLevel ?? settings?.effortLevel);
+          if (effort) Object.assign(context, { effort, defaultEffort: true });
+        } catch { /* Settings are optional. */ }
+      }
+    }
     if (pidFile) {
       try { if (!sameStamp(pidStamp, stamp(pidFile, safePath(pidFile)))) continue; } catch { continue; }
     }
@@ -433,6 +513,12 @@ export function readLive(request, { home = homedir(), openFiles = writers } = {}
       }, { appendOnly: true });
       if (compact) entry.compact = compact;
     } catch { /* Without `searched`, a later poll tries again. */ }
+  }
+  codexEfforts(results, check);
+  for (const agent of requests) {
+    const entry = results[agent?.key], effort = effortLevel(agent?.effort);
+    if (effort && entry?.pid === agent.pid && entry?.provider === agent.provider &&
+      entry?.context && entry.provider !== "claude" && !entry.context.effort) entry.context.effort = effort;
   }
   return results;
 }

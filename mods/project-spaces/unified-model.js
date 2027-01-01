@@ -26,7 +26,7 @@ export function subagentRecords(terminal) {
     if (++inspected > 100 || rows.length >= 20) break;
     if (!Object.hasOwn(records, id) || !id || id.length > 256 || /[\s\x00-\x1f\x7f]/.test(id)) continue;
     const record = records[id];
-    if (!record || typeof record !== "object" || Array.isArray(record) || record.app !== "claude-code") continue;
+    if (!record || typeof record !== "object" || Array.isArray(record) || !["claude-code", "codex", "agy", "antigravity", "antigravity-cli"].includes(record.app)) continue;
     const title = typeof record.title === "string" ? clip(record.title, 500).replace(/[\x00-\x1f\x7f]/g, " ").trim() : "";
     const status = record.state === "error" ? "blocked" : ["working", "blocked", "done"].includes(record.state) ? record.state : null;
     rows.push({ id, title: title || id, status });

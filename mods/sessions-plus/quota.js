@@ -129,7 +129,6 @@ export default class Quota {
       .child(h_flex().px(8).py(7).gap(3).flex_none()
         .child(button("quota-remaining", "Remaining", mode === "remaining", () => setShared("sessions-plus.quota-mode", "remaining")))
         .child(button("quota-used", "Used", mode === "used", () => setShared("sessions-plus.quota-mode", "used")))
-        .when(managed, el => el.child(hoverHint(t, "quota-settings", button("quota-settings", "Settings", false, () => StatsSettings.open()), "Choose CLIs and usage stats")))
         .child(div().flex_1()).child(hoverHint(t, "quota-refresh", button("quota-refresh", svg("mods/sessions-plus/refresh.svg").id("quota-refresh-icon").size(14).flex_none().when(loading, el => el.spin(850)), false, (_e, cx) => { if (!refreshDisabled) this.refresh(cx); })
           .size(24).p(0).rounded(4).flex().items_center().justify_center().flex_none().text_color(loading ? t.accent : t.muted).disabled(refreshDisabled)
           .when(refreshDisabled, el => el.cursor_default().opacity(loading ? 1 : 0.45)).accessibility_label("Refresh quota"), refreshHint)))

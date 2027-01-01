@@ -42,7 +42,7 @@ function fixture(state = {}, chrome = "#111214", options = {}) {
     },
   } };
   const dependencies = {
-    statusProviders, usageProviders, StatsSettings: { values: () => options, open: () => { state.settingsOpened = true; } },
+    statusProviders, usageProviders, StatsSettings: { values: () => options },
     div: element, svg: element, h_flex: element, v_flex: element,
     Popover: { new: id => element().id(id) },
     theme: () => ({ chrome, dim: "dim", muted: "muted", surface: "surface", selected: "selected", ansi1: "red", ansi3: "yellow", foreground: "white" }),
@@ -84,7 +84,8 @@ test("the icon panel controls the strip, popover and polling together and restor
   assert.deepEqual(f.calls.map(c => c.provider), ["codex"]);
   assert(find(f.render(), "quota-status-codex")); assert(find(f.render(), "quota-card-codex"));
   for (const id of ["quota-agents", "quota-popover-page-stats", "quota-card-claude"]) assert.equal(find(f.render(), id), undefined);
-  f.click("quota-settings"); assert.equal(f.state.settingsOpened, true);
+  assert.equal(find(f.render(), "quota-settings"), undefined);
+  for (const id of ["quota-remaining", "quota-used", "quota-refresh"]) assert(find(f.render(), id));
   options.usage_stats = true;
   assert(find(f.render(), "quota-popover-page-stats"));
   options.stats_agy = true; f.render(); f.tick(0); await f.finish();

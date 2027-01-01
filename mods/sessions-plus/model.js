@@ -1,5 +1,6 @@
 // Session identities, launch commands and shared operation coordination.
 import { contextLabel, LIVE_MAX_AGE } from "./live-model.js";
+import { sameLiveTitle } from "./cache-note.js";
 import { unwrapArgv } from "./revive-model.js";
 import { clip } from "./text-safe.js";
 export { LIVE_KEY, TERMINAL_SESSIONS_KEY, interruptedSessions } from "./live-model.js";
@@ -46,7 +47,7 @@ export function liveIdentity(terminal, identities, argv = argvIdentity(terminal)
   return entry?.pid === terminal.foreground.pid && entry.provider === argv?.provider &&
     (!argv.store || argv.store === entry.store) && (entry.provider === "claude" || entry.id === argv.id ||
       !argv.id && entry.inferred && UUID.test(entry.id) && Number.isFinite(entry.at) && Date.now() - entry.at <= LIVE_MAX_AGE) &&
-    (!entry.inferred || (entry.shown ?? null) === (terminal.title ?? null)) ? entry : null;
+    (!entry.inferred || sameLiveTitle(entry.provider, entry.shown, terminal.title)) ? entry : null;
 }
 
 export function sessionIdentity(terminal, identities) {

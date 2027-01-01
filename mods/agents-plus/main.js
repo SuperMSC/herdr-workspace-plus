@@ -3,7 +3,7 @@ import { TYPE } from "./type-scale.js";
 import { privacyGuard } from "./privacy.js";
 import { hn } from "./names.js";
 import { clip } from "./text-safe.js";
-import { cacheNote, contextUse } from "./cache-note.js";
+import { liveContext } from "./cache-note.js";
 // Agents Plus: Herdr's Agents sidebar (Apache-2.0) with a choice of where pinned agents go:
 // together at the top (Herdr's way), split by space at the top, or at the top of their own
 // group. Parents take their most urgent sub-agent's place. A viewed done agent stays in Done
@@ -13,21 +13,6 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { checking, agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, closeOverlay, props, window, layout } from "herdr";
 import { RANK, SORTS, PIN_MODES, SORT_KEY, PIN_KEY, sortOf, pinModeOf, buildGroups, groupOrder, dropNested, countByTab } from "./model.js";
-
-// Shared registry contract. Mods each keep their own formatter because imports are local.
-function liveContext(entry, terminal, now) {
-  if (!terminal || terminal.state !== "live" || terminal.address.includes("/") || !Number.isSafeInteger(terminal.foreground?.pid) ||
-    entry?.pid !== terminal.foreground.pid || !Number.isFinite(entry.used) || entry.used < 0 || !Number.isFinite(entry.at) || now - entry.at > 120000 ||
-    entry.inferred && entry.shown !== terminal.title) return null;
-  const window = entry.window, { percent, limit } = contextUse(entry);
-  const tokens = n => n >= 1000000 ? `${+(n / 1000000).toFixed(2)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
-  const s = Math.max(0, Math.floor((now - entry.asOf) / 1000));
-  const ago = s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`;
-  const cache = cacheNote(entry, now);
-  const tooltip = [`Context ${tokens(entry.used)}${window ? ` of ${tokens(window)}` : ""} tokens`, limit ? `compacts near ${tokens(limit)}` : "", entry.model || "Unknown model",
-    Number.isFinite(entry.asOf) ? `as of ${ago}` : "", cache?.tooltip, "window table 2026-11-03"].filter(Boolean).join(" · ");
-  return { label: percent === null ? tokens(entry.used) : `${percent}%`, tooltip, level: percent >= 90 ? "strong" : percent >= 80 ? "warn" : null, cache };
-}
 
 const usageBadge = (id, usage, t) => hoverDetails(t, id, div().id(id).flex_none().text_size(TYPE.xs)
   .text_color(usage.level === "strong" ? t.blocked : usage.level === "warn" ? t.ansi3 : t.muted).child(usage.label), usage.tooltip, "top_right", null, "row");
@@ -88,7 +73,7 @@ function subagentRecords(terminal) {
     if (++inspected > 100 || rows.length >= 20) break;
     if (!Object.hasOwn(records, id) || !id || id.length > 256 || /[\s\x00-\x1f\x7f]/.test(id)) continue;
     const record = records[id];
-    if (!record || typeof record !== "object" || Array.isArray(record) || record.app !== "claude-code") continue;
+    if (!record || typeof record !== "object" || Array.isArray(record) || !["claude-code", "codex", "agy", "antigravity", "antigravity-cli"].includes(record.app)) continue;
     const title = typeof record.title === "string" ? clip(record.title, 500).replace(/[\x00-\x1f\x7f]/g, " ").trim() : "";
     const status = record.state === "error" ? "blocked" : ["working", "blocked", "done"].includes(record.state) ? record.state : null;
     rows.push({ id, title: title || id, status });

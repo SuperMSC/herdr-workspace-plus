@@ -7,8 +7,8 @@ import * as inboxState from "../../mods/sessions-plus/inbox-state.js";
 import { TYPE } from "../../mods/files-plus/type-scale.js";
 import { DOCK_BADGE_KEY, KEEP_AWAKE_KEY } from "../../mods/sessions-plus/desk-model.js";
 import * as switcher from "../../mods/sessions-plus/switcher-model.js";
-import { cacheNote, contextUse } from "../../mods/sessions-plus/cache-note.js";
-import { COMPACT_KEY, updateCompactPoints } from "../../mods/sessions-plus/live-model.js";
+import { cacheNote, contextUse, liveContext, sameLiveTitle } from "../../mods/sessions-plus/cache-note.js";
+import { COMPACT_KEY, updateCompactPoints, launchEffort } from "../../mods/sessions-plus/live-model.js";
 import { fileIconPath } from "../../mods/files-plus/icon-model.js";
 import { clip, tail, wellFormed } from "../../mods/sessions-plus/text-safe.js";
 
@@ -61,7 +61,7 @@ export function rowListFixture(div) {
 export function uiFunction(...parameters) {
   const defaults = { workspaceDialog: () => false, DEFAULT_STATS_MINUTES, MAX_STATS_MINUTES, statsMinutes, quotaRefresh, TYPE, dialogScroll, ...glassFixture(), ScrollHandle: { new: () => ({ scroll_to_item() {} }) }, layoutOptions: () => ({}), checking: () => false, markedAgents, UNREAD_KEY, reconcileUnread, VisitHistory, INBOX_SETTLED, settledAgent,
     // The footer's own helpers; tests of the Dock badge and staying awake pass the real Desk.
-    Desk: class { tick() {} close() {} }, DOCK_BADGE_KEY, KEEP_AWAKE_KEY, ...switcher, ...inboxState, fileIconPath, cacheNote, contextUse, COMPACT_KEY, updateCompactPoints, iconTabs() {},
+    Desk: class { tick() {} close() {} }, DOCK_BADGE_KEY, KEEP_AWAKE_KEY, ...switcher, ...inboxState, fileIconPath, cacheNote, contextUse, liveContext, sameLiveTitle, launchEffort, COMPACT_KEY, updateCompactPoints, iconTabs() {},
     settings: () => ({}), hn: namesOff.hn, namesHidden: namesOff.namesHidden, namesToggle: namesOff.namesToggle, HIDE_NAMES_KEY: namesOff.HIDE_NAMES_KEY };
   // These draw elements of their own, which must be the test's just like the row around them.
   const surfaces = ["hoverHint", "hoverDetails", "measureRow", "rowDetails", "raised", "pill", "keycap", "iconTile", "iconPair", "programIcon", "tick", "segments", "emptyState", "switchTrack", "toastSurface"].filter(name => !parameters.includes(name) && (parameters.at(-1).includes(name + "(") || parameters.at(-1).includes("refreshButton(")));

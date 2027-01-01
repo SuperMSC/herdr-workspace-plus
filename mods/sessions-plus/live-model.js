@@ -1,13 +1,39 @@
 import { observedFlags, storedFlags } from "./revive-model.js";
 import { clip } from "./text-safe.js";
-import { cacheNote, contextUse } from "./cache-note.js";
+import { contextDisplay, effortLevel } from "./cache-note.js";
+export { LIVE_MAX_AGE, WINDOW_TABLE_DATE } from "./cache-note.js";
 export { REVIVE_LIMITS, launchFlags, observedFlags, storedFlags, shellName, shellQuote, shellLine, hereTarget } from "./revive-model.js";
 export const LIVE_KEY = "sessions-plus.live.v1";
 export const COMPACT_KEY = "sessions-plus.compact-points.v1";
-export const WINDOW_TABLE_DATE = "2026-11-03";
 export const LIVE_LIMITS = { agents: 40, bytes: 8 * 1024 * 1024, deadline: 8000 };
-export const LIVE_MAX_AGE = 120000;
 const LIVE_PUBLISH_INTERVAL = 60000;
+
+// Only a validated level crosses the process boundary, never the rest of argv.
+export function launchEffort(terminal, identity) {
+  const flags = observedFlags({ ...terminal, identity }) ?? [];
+  let effort = null;
+  for (let i = 0; i < flags.length; i++) {
+    const flag = flags[i];
+    if (identity.provider === "codex") {
+      const setting = flag === "-c" || flag === "--config" ? flags[++i] : flag.startsWith("--config=") ? flag.slice(9) : "";
+      const match = /^model_reasoning_effort\s*=\s*["']?([a-z]+)["']?$/i.exec(setting);
+      if (match) effort = effortLevel(match[1]);
+    } else if (flag === "--effort" || flag.startsWith("--effort=")) {
+      effort = effortLevel(flag === "--effort" ? flags[++i] : flag.slice(9));
+    }
+  }
+  return effort;
+}
+
+// These are parts of the last response, never additions to the context or usage totals.
+export function replyTokens(cached, output, reasoning) {
+  const result = {};
+  for (const [name, value] of Object.entries({ cached, output, reasoning })) {
+    if (Number.isSafeInteger(value) && value > 0) result[name] = value;
+  }
+  return result;
+}
+
 export const TERMINAL_SESSIONS_KEY = "sessions-plus.terminal-sessions.v1";
 export const TERMINAL_SESSION_AGE = 7 * 86400000;
 const TERMINAL_SESSION_INTERVAL = 3600000;
@@ -276,15 +302,10 @@ export function updateCompactPoints(previous, results, now = Date.now()) {
 }
 
 export function contextLabel(entry, now = Date.now()) {
-  if (!Number.isFinite(entry?.used) || entry.used < 0 || !Number.isFinite(entry.at) || now - entry.at > LIVE_MAX_AGE) return null;
-  const { percent, limit } = contextUse(entry);
-  const tokens = count => count >= 1000000 ? `${+(count / 1000000).toFixed(2)}M` : count >= 1000 ? `${Math.round(count / 1000)}K` : String(count);
-  const seconds = Math.max(0, Math.floor((now - entry.asOf) / 1000));
-  const ago = seconds < 60 ? `${seconds}s ago` : seconds < 3600 ? `${Math.floor(seconds / 60)}m ago` : seconds < 86400 ? `${Math.floor(seconds / 3600)}h ago` : `${Math.floor(seconds / 86400)}d ago`;
-  const cache = cacheNote(entry, now);
-  const tooltip = [`Context ${tokens(entry.used)}${entry.window ? ` of ${tokens(entry.window)}` : ""} tokens`, limit ? `compacts near ${tokens(limit)}` : "", entry.model || "Unknown model",
-    Number.isFinite(entry.asOf) ? `as of ${ago}` : "", cache?.tooltip, `window table ${WINDOW_TABLE_DATE}`].filter(Boolean).join(" · ");
-  return { label: percent === null ? tokens(entry.used) : `${percent}%`, tooltip, level: percent >= 90 ? "strong" : percent >= 80 ? "warn" : null };
+  const display = contextDisplay(entry, now);
+  if (!display) return null;
+  const { label, tooltip, level } = display;
+  return { label, tooltip, level };
 }
 
 export function updateLive(previous, results, now = Date.now(), points = null) {
@@ -305,7 +326,8 @@ export function updateLive(previous, results, now = Date.now(), points = null) {
       if (context.used <= window && used > window) used = Math.floor(window / 1000) * 1000;
     }
     const point = provider === "claude" ? points?.[compactKey(store, context?.model)]?.tokens : null;
-    const value = { provider, id, store, pid, title: title || null, used, window, limit: point ? Math.round(point / 1000) * 1000 : null, model: context?.model || null, asOf: context?.asOf ?? null, cacheMs: context?.cacheMs ?? null, ...inferred };
+    const value = { provider, id, store, pid, title: title || null, used, window, limit: point ? Math.round(point / 1000) * 1000 : null, model: context?.model || null, asOf: context?.asOf ?? null, cacheMs: context?.cacheMs ?? null,
+      effort: effortLevel(context?.effort), defaultEffort: context?.defaultEffort === true, cached: context?.cached ?? null, output: context?.output ?? null, reasoning: context?.reasoning ?? null, ...inferred };
     if (old && Number.isFinite(old.at) && sameSource && Object.keys(value).every(field => value[field] === old[field])) {
       next[key] = old;
       if (now - old.at >= LIVE_PUBLISH_INTERVAL) due.push(key);

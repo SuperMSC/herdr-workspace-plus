@@ -112,7 +112,7 @@ test("agy live uses a unique presence lock or writable conversation and validate
   assert.equal(live([lock, path, path + "-wal"]).id, id);
   const reading = live([path + "-wal"]);
   assert.equal(reading.inferred, true);
-  assert.deepEqual(reading.context, { asOf: at, model: "gemini-4-neon", used: 17000, window: 256000 });
+  assert.deepEqual(reading.context, { asOf: at, model: "gemini-4-neon", used: 17000, window: 256000, effort: "high", cached: 800, output: 50, reasoning: 30 });
   assert.equal(live([lock], { prev: reading.stamp }).unchanged, true);
   assert.deepEqual(live([], { argvId: id }).context, reading.context);
   db.prepare("UPDATE trajectory_meta SET cascade_id=?").run(other);
@@ -148,7 +148,12 @@ test("agy tolerates malformed metadata, rejects links, and reads only one transc
   const reading = agyReading(store, id);
   assert.equal(reading.events.length, 1); assert.equal(reading.events[0].m, "gemini-4-neon");
   assert(reading.partial);
-  assert.deepEqual(agyReading(store, id, { live: true }).context, { asOf: at, used: 910, model: "gemini-4-neon", window: null });
+  assert.deepEqual(agyReading(store, id, { live: true }).context, { asOf: at, used: 910, model: "gemini-4-neon", window: null, cached: 800, output: 50, reasoning: 30 });
+  writeFileSync(short, line(4, at, { model: "gemini-4-neon-xhigh" }));
+  assert.equal(agyReading(store, id, { live: true }).context.effort, "xhigh");
+  assert.equal(agyReading(store, id).events[0].m, "gemini-4-neon-xhigh");
+  writeFileSync(short, line(5, at, { model: "gemini-4-neon", thinking_level: "LOW" }));
+  assert.equal(agyReading(store, id, { live: true }).context.effort, "low");
   rmSync(short); symlinkSync(log, short);
   const result = collectUsage(options);
   assert(result.warnings.length); assert.equal(result.ranges["7d"].providers.agy.requests, 0);
