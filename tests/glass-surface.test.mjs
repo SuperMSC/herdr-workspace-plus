@@ -107,10 +107,48 @@ test("a menu has the color of the glass where it opens, and changes across like 
   for (const other of [right, middle]) { assert(other.sheet); assert(Math.abs(light(low.fill) - light(other.fill)) < 25); }
   // In the corner it gets lighter to the left and up, so the sheet runs that way and the fill is its middle.
   const [angle, from, to] = corner.sheet; assert(angle > 270 && angle < 360, String(angle)); assert(light(from) < light(corner.fill) && light(corner.fill) < light(to));
-  // Without the frost nothing gray shows through the picture, nor through the menu.
-  assert(light(menu(900, 500, { frosted: "off" }).fill) < light(middle.fill) - 20);
+  // On the soft preset the darker center should gain only a couple of steps per channel.
+  const gain = light(middle.fill) - light(menu(900, 500, { frosted: "off" }).fill);
+  assert(gain >= 3 && gain <= 9, String(gain));
   // Over cards and over a picture of your own the solid color stays.
   assert.deepEqual(menu(20, 60, { theme: CARDS }), { fill: "#0e131b", sheet: undefined }); assert.deepEqual(menu(20, 60, { image: "/pictures/mine.jpg" }), { fill: "#1a1f29", sheet: undefined });
+});
+
+test("the two-row Agent menu keeps the dark sidebar color under both highlights", t => {
+  const draw = (image, framed = false) => {
+    const workspaceAt = { x: 150, y: 550, width: 196, height: 74 };
+    const { menuSurface, hoverHint, paths } = surfaces(t, true, { layout: screen(image),
+      props: () => ({ overlay: "o1", role: "agent-menu", workspaceAt }) });
+    const fill = last(menuSurface(FROSTED, element(), framed), "bg");
+    const hint = hoverHint(FROSTED, "agent-option-preview", element(), "Unavailable");
+    assert.equal(last(hint.hoverContent, "bg"), fill);
+    const highlights = paths.filter(p => p.fill[1]?.startsWith(FROSTED.accent));
+    assert.equal(highlights.length, 2);
+    const alpha = highlights.reduce((a, p) => a + (1 - a) * parseInt(p.fill[1].slice(-2), 16) / 255, 0);
+    assert(alpha > 0 && alpha <= .09, "combined accent opacity " + alpha);
+    return rgb(fill);
+  };
+  const opaque = draw(), current = draw("data/agent-workspace-glass/deep-blue-18.webp");
+  const clear = draw("data/agent-workspace-glass/deep-blue-100.webp", true);
+  for (let i = 0; i < 3; i++) {
+    assert(current[i] > opaque[i] && current[i] <= opaque[i] + 6);
+    assert(clear[i] > current[i] && clear[i] <= opaque[i] + 11);
+  }
+});
+
+test("a popup opened from a dialog dims its own centered fill and hint without dimming the dialog", t => {
+  const layout = screen("data/agent-workspace-glass/deep-blue-18.webp");
+  const { menuSurface, glassDialog, hoverHint, paths } = surfaces(t, true, { layout,
+    props: () => ({ overlay: "o1", workspaceFrame: "popup" }) });
+  const menu = last(menuSurface(FROSTED, element()), "bg");
+  assert.equal(last(hoverHint(FROSTED, "disabled", element(), "Unavailable").hoverContent, "bg"), menu);
+  assert.equal(filled(paths), undefined);
+  const wash = () => paths.find(p => p.fill[1]?.startsWith(FROSTED.accent)).fill[1];
+  assert.equal(wash(), FROSTED.accent + "0e");
+  paths.length = 0;
+  const dialog = last(glassDialog({ workspaceFrame: "dialog" }, element()), "bg");
+  assert(light(dialog) > light(menu));
+  assert.equal(wash(), FROSTED.accent + "38");
 });
 
 test("the accent reflection mirrors across the window and dims over bright glass without changing the outline", t => {

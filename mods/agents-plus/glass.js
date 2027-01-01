@@ -217,10 +217,10 @@ function transmission(u, v, level) {
 }
 
 /** Approximate the local diffuse light without reading the desktop or sampling terminal text. */
-function glassAt(x, y, { width, height, level }) {
+function glassAt(x, y, { width, height, level, illumination = 1 }) {
   const scale = Math.max(width / 16, height / 9), within = (value, most) => Math.min(Math.max(value, 0), most);
   const u = (x - width / 2) / (16 * scale) + .5, v = (y - height / 2) / (9 * scale) + .5;
-  const column = within(u * 12 - .5, 11), row = within(v * 7 - .5, 6), trace = transmission(u, v, level);
+  const column = within(u * 12 - .5, 11), row = within(v * 7 - .5, 6), trace = transmission(u, v, level) * illumination;
   const left = Math.min(Math.floor(column), 10), top = Math.min(Math.floor(row), 5), a = column - left, b = row - top;
   const part = (r, c, i) => parseInt(PICTURE[r].slice(c * 6 + i * 2, c * 6 + i * 2 + 2), 16);
   return [0, 1, 2].map(i => ((part(top, left, i) * (1 - a) + part(top, left + 1, i) * a) * (1 - b)
@@ -269,9 +269,11 @@ function glassOver(area, { x, y, width, height }) {
   return { fill: hex(center), from: hex(center.map((v, i) => v - half[i])), to: hex(center.map((v, i) => v + half[i])),
     angle: (Math.round(angle * 180 / Math.PI) + 360) % 360, right: x + width / 2 > area.width / 2, width: width / zoom, height: height / zoom };
 }
-/** The fill of the menu being drawn, or null on any other background. */
-function menuGlass(t, size) {
-  const area = glassArea(t), at = area && menuPlace(size);
+// Menus sit against the undimmed window. Reduce the simulated daylight and both
+// highlights together, leaving the picture, rim and text at their original strength.
+const menuArea = area => area && { ...area, illumination: .25 };
+function menuGlass(area, size) {
+  const at = area && menuPlace(size);
   return at ? glassOver(area, at) : null;
 }
 
@@ -280,8 +282,10 @@ const centerColor = area => hex(glassAt(area.width / 2, area.height / 2, area));
 function floating(t, point) {
   const area = glassArea(t);
   if (!area) return t;
-  const float = props()?.overlay ? menuGlass(t)?.fill ?? centerColor(area) : hex(glassAt(...point(area, Number(settings().zoom) || 1), area));
-  return float ? { ...t, float } : t;
+  const { overlay, workspaceFrame } = props() ?? {};
+  if (!overlay) return { ...t, float: hex(glassAt(...point(area, Number(settings().zoom) || 1), area)) };
+  const menu = menuArea(area);
+  return { ...t, float: menuGlass(menu)?.fill ?? centerColor(workspaceFrame === "popup" ? menu : area) };
 }
 
 const sheets = new Map();
@@ -313,16 +317,16 @@ function shine(t, glass) {
   const brightness = color => [1, 3, 5].reduce((sum, i, j) => sum + parseInt(color.slice(i, i + 2), 16) * [.21, .72, .07][j], 0);
   const base = Math.max(brightness(glass.from), brightness(glass.to));
   const lift = brightness(t.accent || t.glass_rim) - base;
-  const amount = Math.min(1, Math.max(0, (82 - base) / Math.max(1, .32 * lift)));
-  return max => Math.round(amount * max).toString(16).padStart(2, "0");
+  return Math.min(1, Math.max(0, (82 - base) / Math.max(1, .32 * lift)));
 }
 
 // Keep underlying text out of the card, even at maximum window transparency.
 // Native terminal menus and notifications already have a frame, even on a glass layout.
-function floatingCard(t, body, dialog, framed, glass = null) {
+function floatingCard(t, body, { dialog = false, framed = false, glass, area = glassArea(t) }) {
   const r = framed ? 7 : 14;
-  const area = glassArea(t), highlight = glass && shine(t, glass);
-  const wash = highlight ? highlight(34) : area ? "38" : "16";
+  const strength = (area?.illumination ?? 1) * (glass ? shine(t, glass) : 1);
+  const highlight = max => Math.round(strength * max).toString(16).padStart(2, "0");
+  const wash = highlight(glass ? 34 : area ? 56 : 22);
   body.relative().rounded(r).bg(glass?.fill || t.float || (area ? centerColor(area) : t.background.slice(0, 7)));
   if (!framed) body.shadow_xl();
   return body.when(Boolean(globalThis.window?.paint_path), el => el
@@ -400,18 +404,19 @@ export function glassDialog(p, body) {
   const area = glassArea(t), size = p.workspaceSize && zoomed(p.workspaceSize);
   const glass = area && size && glassOver(area, { ...size, x: (area.width - size.width) / 2, y: (area.height - size.height) / 2 });
   // Paint behind the existing root, preserving focus and all child scroll indexes.
-  return floatingCard(t, div().size_full().min_h(0).min_w(0), true, false, glass).child(body.bg("#00000000"));
+  return floatingCard(t, div().size_full().min_h(0).min_w(0), { dialog: true, glass, area }).child(body.bg("#00000000"));
 }
 
 /** `size` is that of a menu which nobody tells its place: see `menuPlace`. */
 export function menuSurface(t, body, framed = false, size = null) {
   if (!t.glass_side || !t.glass_rim) return body.bg(t.popover || t.surface);
-  return floatingCard(t, body, false, framed, menuGlass(t, size)).p(5);
+  const area = menuArea(glassArea(t));
+  return floatingCard(t, body, { framed, glass: menuGlass(area, size), area }).p(5);
 }
 
 export function popoverSurface(t, body, radius = 8, fill = t.popover || t.surface, glass = null) {
   if (!t.glass_side || !t.glass_rim) return body.border_1().border_color(t.border).rounded(radius).bg(fill);
-  return floatingCard(t, body, false, false, glass);
+  return floatingCard(t, body, { glass });
 }
 
 /** Herdr draws the toast's outer border and shadow. Follow its inside corners, even for auto-height text. */
@@ -419,7 +424,7 @@ export function toastSurface(t, body) {
   if (!onGlass(t)) return body.rounded(7).bg(t.popover || t.surface);
   const area = glassArea(t), zoom = Number(settings().zoom) || 1;
   const float = area && hex(glassAt(area.width - 186 * zoom, area.height - 51 * zoom, area));
-  return floatingCard(float ? { ...t, float } : t, body, false, true);
+  return floatingCard(float ? { ...t, float } : t, body, { framed: true, area });
 }
 
 /**

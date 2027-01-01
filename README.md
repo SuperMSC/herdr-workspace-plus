@@ -24,7 +24,7 @@ Run `node update.mjs`, `node configure-toolbar.mjs` and `node configure-launcher
 
 **Workspace switches** follow the current theme across Agent Inbox, Workspace tools, CLI statistics, the standalone quota picker, Files and the project sidebar. Click the switch or its label. The thumb moves right when enabled and left when disabled. Switching themes keeps your choices.
 
-**Floating surfaces** pick up the colors of the bundled background where they open. Right-click menus and Agent cards reflect the theme accent from the nearer side. Brighter areas get a weaker highlight. The inset terminal preview uses the theme background.
+**Floating surfaces** pick up the colors of the bundled background where they open. Right-click menus and Agent cards reflect the theme accent from the nearer side. Brighter areas get a weaker highlight. Menus use a darker fill and softer reflections so they stay close to the glass beneath them. The inset terminal preview uses the theme background.
 
 **Glass details** give Inbox and Recap a clearer selected card and reply field. Empty lists show a centered hint. Notifications such as **Terminal reference copied** now follow the corners of Herdr's own frame.
 
