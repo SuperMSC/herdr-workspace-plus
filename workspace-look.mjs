@@ -4,13 +4,11 @@
 import { spawnSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { alignLists, SHEET_FOOTER_HEIGHT } from "./workspace-layout.mjs";
+import { frostAmount, frostImage } from "./mods/sessions-plus/frost-model.js";
 
-const files = "mods/files-plus/glass/", PICTURE = files + "deep-blue.jpg";
-// The same picture painted see-through, so that the blurred window behind shows a little (8% at the sides, 3% under the
-// terminals) or more (16% and 6.5%). Herdr keeps a picture by its path, so one that changes needs a new name.
-const FROST = { soft: files + "deep-blue-soft.webp", clear: files + "deep-blue-clear.webp" };
-/** Every picture the present look may show. */
-export const PICTURES = [PICTURE, ...Object.values(FROST)];
+const files = "mods/files-plus/glass/", PICTURE = frostImage(0);
+/** Pictures installed by the pack. Other percentages live with layout data. */
+export const PICTURES = [0, 8, 16].map(frostImage);
 
 const colors = {
   // Nothing may paint between the picture and the cards.
@@ -91,16 +89,12 @@ function joinPanes(layout) {
 /** Whether a layout has the glass look. The mods' glass.js goes by the same color. */
 export const isGlass = layout => Boolean(layout.colors?.glass_side);
 
-/** Let the window show what is behind it, with a choice of how much in Settings > Look. */
-function frost(layout, platform) {
+/** The picture carries the exact setting, including across a layout rebuild. */
+function frost(layout, platform, image) {
   // Only macOS and Windows blur every window. Without the blur, text behind the window would show through this one.
   layout.window_blur ??= true;
-  layout.options.frosted = {
-    kind: "choice", label: "Frosted window", description: "Show a blurred trace of what is behind the window.",
-    default: layout.window_blur && ["darwin", "win32"].includes(platform) ? "soft" : "off",
-    choices: [{ value: "off", label: "Off" }, { value: "soft", label: "Soft" }, { value: "clear", label: "Clear" }],
-    set: Object.fromEntries(Object.entries(FROST).map(([value, image]) => [value, { [layout.id]: { background: { ...layout.background, image } } }])),
-  };
+  const initial = layout.window_blur && ["darwin", "win32"].includes(platform) ? 8 : 0;
+  layout.background.image = frostImage(frostAmount(image) ?? initial);
 }
 
 /**
@@ -109,7 +103,7 @@ function frost(layout, platform) {
  */
 export function glassLayout(original, { kept = original.background?.image ? original.background : null, platform = process.platform } = {}) {
   const layout = structuredClone(original), gaps = layout.options?.pane_gaps, known = gaps?.set?.["4"];
-  const own = kept && ![...PICTURES, CARDS.picture, GRAY.picture].includes(kept.image), look = own ? CARDS : FROSTED;
+  const own = kept && frostAmount(kept.image) === null && ![CARDS.picture, GRAY.picture].includes(kept.image), look = own ? CARDS : FROSTED;
   const header = find(layout, "main")?.content?.pane?.header;
   if (!layout.id || header?.content?.mod !== "files-plus" || known?.sheet?.gap !== 4 || !known.main?.content?.pane?.corners || !known.panel?.corners) return null;
   // "Off" joins the panes into one opaque sheet, which has no cards to make glass. Herdr rejects an option with one choice.
@@ -136,7 +130,7 @@ export function glassLayout(original, { kept = original.background?.image ? orig
   // What is under a pane shows through its terminal instead of being painted a second time.
   layout.terminal_opacity = 0;
   layout.options.motion = { kind: "switch", label: "Motion", description: "Slide the selected tab, and pulse agents that need you.", default: true };
-  if (!own) { joinPanes(layout); fade(layout); frost(layout, platform); }
+  if (!own) { joinPanes(layout); fade(layout); frost(layout, platform, kept?.image); }
 
   if ([32, 36].includes(header.height)) header.height = 28;
   // Keep custom grid padding. The stock sheet used 18pt and the first compact version used 4pt.

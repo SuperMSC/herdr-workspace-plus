@@ -3,8 +3,9 @@ import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Popover } from "gpui-base";
 import { appHome, home, checking, exec, shared, setShared, focused, spaces, agents, terminals, panes, machines, theme, run, window, keys, nextCommand, closeOverlay, layout } from "herdr";
-import { VisitHistory, UNREAD_KEY, reconcileUnread, markedAgents } from "./workspace-model.js";
-import { INBOX_SETTLED, settledAgent } from "./inbox-model.js";
+import { VisitHistory, UNREAD_KEY, reconcileUnread } from "./workspace-model.js";
+import { INBOX_SETTLED } from "./inbox-model.js";
+import { INBOX_STATE, inboxSnapshot } from "./inbox-state.js";
 import { requestClose } from "./close-guard.js";
 import StatusBar from "./statusbar.js";
 import StatsSettings from "./stats-settings.js";
@@ -47,7 +48,7 @@ const VIEWER_AGE = 10000;
 const sameShown = (entry, a, b) => !entry?.inferred || a.title === b.title;
 
 class LiveSessions {
-  constructor(onTick) { this.onTick = onTick; }
+  constructor(onTick, observeInbox) { this.onTick = onTick; this.observeInbox = observeInbox; }
 
   init(p, cx) {
     if (this.closed || checking()) return;
@@ -59,6 +60,7 @@ class LiveSessions {
   tick(cx) {
     if (this.closed || this.pending || !this.p || !window()?.active) return;
     const items = terminals(), captured = liveCandidates(items, this.p.stores);
+    this.observeInbox?.(items);
     const requests = [...captured].slice(0, LIVE_LIMITS.agents).map(([key, terminal]) => {
       const old = this.cache.get(key), { root, ...input } = terminal;
       return { key, ...input, prev: sameProcess(old?.terminal, terminal) ? old.entry.stamp : undefined,
@@ -146,7 +148,12 @@ export default class Footer {
     this.resources.init(p, cx);
     this.ports = typeof Ports === "function" ? new Ports() : null;
     this.ports?.init(p, cx);
-    this.live = new LiveSessions((items, identities, uncertain) => this.updateWorkspaces(items, identities, uncertain));
+    this.live = new LiveSessions((items, identities, uncertain) => this.updateWorkspaces(items, identities, uncertain), items => {
+      // Reuse the active window's 20-second check. Never read a screen here.
+      if (this.disposed || privacyEnabled()) return;
+      const saved = shared(INBOX_STATE), { state } = this.inboxData(agents(), items, saved);
+      if (state !== saved) setShared(INBOX_STATE, state);
+    });
     cx.spawn(async cx => this.live.init(p, cx));
     cx.spawn(async cx => {
       if (!this.disposed && !checking()) cx.timer.every(ZEN_INTERVAL, cx => {
@@ -368,21 +375,15 @@ export default class Footer {
       .trigger(trigger).content(menu);
   }
 
+  inboxData(list, all, saved, projects = spaces()) {
+    return inboxSnapshot({ agents: list, terminals: all, spaces: projects, saved, marks: shared(UNREAD_KEY), settled: shared(INBOX_SETTLED) });
+  }
+
   render(cx) {
-    const t = theme(), space = spaces().find(item => item.active), list = agents();
-    const all = terminals(), live = new Map(all.map(item => [item.address, item]));
-    const seen = new Set();
-    let blocked = 0, done = 0, settled = 0;
-    const marks = shared(INBOX_SETTLED);
-    for (const item of markedAgents(list, all, shared(UNREAD_KEY))) {
-      if (!item.address || seen.has(item.address)) continue;
-      const state = live.get(item.address)?.state;
-      if (state && state !== "live") continue;
-      seen.add(item.address);
-      if (item.status === "blocked" || item.status === "error") blocked++;
-      if (item.status === "done") done++;
-      if (marks && settledAgent(marks, item, live.get(item.address)?.created_ms)) settled++;
-    }
+    const t = theme(), projects = spaces(), space = projects.find(item => item.active), list = agents();
+    const { cards, snapshot } = this.inboxData(list, terminals(), shared(INBOX_STATE), projects);
+    const unread = cards.filter(item => !item.settled && item.bucket === "unread");
+    const blocked = unread.filter(item => !item.closed && item.status === "blocked").length;
     const label = (id, icon, text) => h_flex().id(id).h(24).line_height("16px").gap(6).items_center().flex_none()
       .child(svg(`mods/workspace-chrome/${icon}.svg`).size(13))
       .child(div().max_w(160).truncate().child(text));
@@ -406,11 +407,11 @@ export default class Footer {
             .child(menuRow(t, h_flex().id("workspace-agents-menu-inbox").h(31).px(8).gap(8).items_center(), false)
               .on_click((_e, cx) => { this.agentsMenuOpen = false; cx?.notify?.(); this.showRecap(true); })
               .child(div().flex_1().child("Agent inbox"))
-              .child(hoverHint(t, "agents-count", div().text_size(TYPE.xs).text_color(blocked ? t.blocked : t.dim).child(String(blocked + done - settled)), settled ? `${settled} settled not counted` : "Waiting, errored and completed agents")))
+              .child(hoverHint(t, "agents-count", div().text_size(TYPE.xs).text_color(blocked ? t.blocked : t.dim).child(String(unread.length)), "Unread across all spaces")))
             .child(menuRow(t, h_flex().id("workspace-agents-menu-recap").h(31).px(8).gap(8).items_center(), false)
               .on_click((_e, cx) => { this.agentsMenuOpen = false; cx?.notify?.(); this.showRecap(); })
               .child(div().flex_1().child("Recap"))
-              .when(blocked > 0, el => el.child(div().text_size(TYPE.xs).text_color(t.blocked).child(`${blocked} needs you`))))
+              .when(snapshot.counts.blocked > 0, el => el.child(div().text_size(TYPE.xs).text_color(t.blocked).child(`${snapshot.counts.blocked} needs you`))))
             .child(menuRow(t, h_flex().id("workspace-agents-menu-agents").h(31).px(8).gap(8).items_center(), false)
               .on_click((_e, cx) => { this.agentsMenuOpen = false; cx?.notify?.(); this.showAgents(); })
               .child(div().flex_1().child("Agents"))
@@ -422,7 +423,11 @@ export default class Footer {
       .child(h_flex().id("workspace-status-context").h(24).line_height("16px").gap(16).items_center().flex_none()
         .when(hasPopover && Boolean(space?.tabs?.length), el => el.child(this.navigation(t)))
         .when(Boolean(space?.branch), el => el.child(label("workspace-branch", "branch", hn.branch(space.branch))))
-        .child(agentsControl))
+        .child(agentsControl)
+        .when(unread.length > 0, el => el.child(hoverHint(t, "workspace-inbox", h_flex().id("workspace-inbox").h(21).px(7).gap(5).flex_none().items_center()
+          .rounded(6).bg(t.selected).text_color(t.foreground).cursor_pointer().hover(h => h.bg(t.hover))
+          .on_click(() => this.showRecap(true))
+          .child(div().size(6).rounded(3).bg(blocked ? t.blocked : t.accent)).child(`Inbox ${unread.length}`), "Open unread agent updates"))))
       .child(div().id("workspace-quota-inline").flex_1().min_w(0).h_full().flex().items_center().child(this.status.render(cx)))
       .when(Boolean(this.ports), el => el.child(div().id("workspace-ports").h(24).line_height("16px").flex_none().flex().items_center().child(this.ports.render())))
       .child(div().id("workspace-resources").h(24).line_height("16px").flex_none().flex().items_center().child(this.resources.render()))

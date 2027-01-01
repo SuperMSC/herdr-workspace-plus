@@ -60,6 +60,8 @@ function liveContext(entry, terminal, now) {
 
 /** The hover card of an agent or terminal on glass: its tile, state and facts, and an agent's last lines on a small screen. */
 function terminalCard(t, { program, title, state, color, screen, details, facts }) {
+  const screenTint = (t.background || "#000000").slice(0, 7);
+  const screenRim = (t.accent || t.glass_rim).slice(0, 7);
   return v_flex().w_full().min_w(0).p(12).gap(10)
     .child(h_flex().min_w(0).gap(10).items_start().child(iconTile(t, program, { size: 24 }).mt(state ? 6 : 0))
       .child(v_flex().flex_1().min_w(0).gap(1).when(!state, el => el.min_h(24).justify_center())
@@ -67,7 +69,8 @@ function terminalCard(t, { program, title, state, color, screen, details, facts 
         .when(Boolean(state), el => el.child(h_flex().h(17).min_w(0).gap(6).items_center().text_size(TYPE.sm)
           .when(Boolean(color), el => el.child(div().size(7).flex_none().rounded(4).bg(color)))
           .child(div().min_w(0).truncate().text_color(color || t.muted).child(state))))))
-    .when(Boolean(screen), el => el.child(v_flex().min_w(0).px(10).py(8).rounded(9).bg(hasCards(t) ? "#0000006b" : "#0000003d").border_1().border_color("#ffffff12")
+    .when(Boolean(screen), el => el.child(v_flex().min_w(0).px(10).py(8).rounded(9)
+      .bg(screenTint + (hasCards(t) ? "91" : "78")).border_1().border_color(screenRim + "32")
       .font_family(settings().font_family || "JetBrains Mono").text_size(TYPE.xs).line_height("16px").text_color(t.muted)
       .children(screen.split("\n").map(line => div().h(16).min_w(0).truncate().child(line)))))
     .when(!screen && Boolean(details), el => el.child(div().min_w(0).max_h(170).overflow_hidden().whitespace_normal()

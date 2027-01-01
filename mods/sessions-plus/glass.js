@@ -17,7 +17,14 @@ export const headerRule = t => hasCards(t) ? t.border : "#00000000";
 /** Whether the layout has the pack's glass look. */
 export const onGlass = t => Boolean(t.glass_side && t.glass_rim);
 
-const tint = (color, alpha) => color.slice(0, 7) + alpha;
+export const tint = (color, alpha) => color.slice(0, 7) + alpha;
+
+/** The whole labelled row handles the change. Draw the same track at any zoom and in any palette. */
+export function switchTrack(t, on) {
+  return h_flex().w(36).h(20).flex_none().p(2).rounded(10).items_center()
+    .bg(on ? t.accent : t.border).when(on, el => el.justify_end())
+    .child(div().size(16).flex_none().rounded(8).bg(on ? t.accent_foreground : t.muted));
+}
 
 let bar; // One rectangle for every strip, drawn like the overflow fade in Herdr's tab bar.
 function strip(angle, from, to) {
@@ -39,25 +46,27 @@ function corner(r, place, color) {
   if (!arcs.has(key)) arcs.set(key, ({
     "top left": () => path().move_to(at(0.5), "100%").cubic_bezier_to("100%", at(0.5), at(0.5), at(r - bend), at(r - bend), at(0.5)),
     "top right": () => path().move_to("0%", at(0.5)).cubic_bezier_to(at(far), "100%", at(bend), at(0.5), at(far), at(r - bend)),
+    "bottom left": () => path().move_to(at(0.5), "0%").cubic_bezier_to("100%", at(far), at(0.5), at(bend), at(r - bend), at(far)),
     "bottom right": () => path().move_to(at(far), "0%").cubic_bezier_to("0%", at(far), at(far), at(bend), at(bend), at(far)),
   })[place]().build());
   return div().absolute().size(r).child(globalThis.window.paint_path(arcs.get(key), color).absolute().top(0).left(0).size_full());
 }
 
 /**
- * Light falling on a whole glass card from the top left: that corner is lit, the light runs out along both of its sides,
+ * Light falling on a whole glass card from an upper corner: the light runs out along both of its sides,
  * and the far corner returns some of it. `r` is the corner radius of the line, one less inside a 1px border.
  */
-export function edges(t, r = 13) {
+export function edges(t, r = 13, right = false) {
   const near = t.glass_rim, far = tint(near, Math.round(parseInt(near.slice(7) || "ff", 16) * 0.45).toString(16).padStart(2, "0"));
   const clear = tint(near, "00"), side = () => div().absolute().top(r).bottom(r).w(1), end = () => div().absolute().left(r).right(r).h(1);
+  const start = right ? "right" : "left", finish = right ? "left" : "right", across = right ? 270 : 90;
   return div().absolute().top(0).left(0).size_full()
-    .child(corner(r, "top left", near).top(0).left(0))
-    .child(end().top(0).child(strip(90, near, clear).top(0).left(0).h_full().w("75%")))
-    .child(side().left(0).child(strip(180, near, clear).top(0).left(0).w_full().h("42%")))
-    .child(corner(r, "bottom right", far).bottom(0).right(0))
-    .child(end().bottom(0).child(strip(90, clear, far).top(0).right(0).h_full().w("50%")))
-    .child(side().right(0).child(strip(180, clear, far).bottom(0).left(0).w_full().h("30%")));
+    .child(corner(r, "top " + start, near).top(0)[start](0))
+    .child(end().top(0).child(strip(across, near, clear).top(0)[start](0).h_full().w("75%")))
+    .child(side()[start](0).child(strip(180, near, clear).top(0).left(0).w_full().h("42%")))
+    .child(corner(r, "bottom " + finish, far).bottom(0)[finish](0))
+    .child(end().bottom(0).child(strip(across, clear, far).top(0)[finish](0).h_full().w("50%")))
+    .child(side()[finish](0).child(strip(180, clear, far).bottom(0).left(0).w_full().h("30%")));
 }
 
 /** The light on the right panel's card, whose corners a layout may round differently. */
@@ -173,12 +182,12 @@ export function programIcon(t, program, size = 18, bare = size, ink = null) {
 // GPUI clips children to a rectangle. Round the light itself so it cannot
 // paint little square corners outside the card.
 const sheens = new Map();
-function light(t, height, r = 14) {
+function light(t, height, r = 14, alpha = "16") {
   const arc = height === 168 || r < 14 ? 3 : 6, key = arc + "," + r;
   if (!sheens.has(key)) sheens.set(key, PathBuilder.fill().move_to(0, r).curve_to(arc + "%", 0, 0, 0)
     .line_to(100 - arc + "%", 0).curve_to("100%", r, "100%", 0).line_to("100%", "100%").line_to(0, "100%").close().build());
   const accent = t.accent || t.glass_rim;
-  const wash = Background.linear_gradient(180, tint(accent, "16"), tint(accent, "00"));
+  const wash = Background.linear_gradient(180, tint(accent, alpha), tint(accent, "00"));
   return div().absolute().top(0).left(0).right(0).h(height).max_h("100%")
     .child(globalThis.window.paint_path(sheens.get(key), wash).absolute().top(0).left(0).size_full());
 }
@@ -196,14 +205,26 @@ const PICTURE = [
   "0d1b2d0c18280b16260b15240b16250d18290e1b2d101e3212213713233a172b451b3250",
 ];
 
-/** The glass at a point of the window, as [r, g, b]: the picture, which covers the window, under the gray that shows through it. */
-function glassAt(x, y, { width, height, trace }) {
+// Match the alpha mask in frost-background.mjs after scaling the picture to cover
+// the viewport. Keep the tint bounded so even 100% leaves labels readable.
+function transmission(u, v, level) {
+  const ramp = (value, start, end) => {
+    const t = Math.min(1, Math.max(0, (Math.min(value, 1 - value) - start) / (end - start)));
+    return t * t * (3 - 2 * t);
+  };
+  const local = level * (1 - ramp(u, .06, .2) * (.06 + .54 * ramp(v, 0, .19)));
+  return .76 * local / (local + 14);
+}
+
+/** Approximate the local diffuse light without reading the desktop or sampling terminal text. */
+function glassAt(x, y, { width, height, level }) {
   const scale = Math.max(width / 16, height / 9), within = (value, most) => Math.min(Math.max(value, 0), most);
-  const column = within(((x - width / 2) / (16 * scale) + 0.5) * 12 - 0.5, 11), row = within(((y - height / 2) / (9 * scale) + 0.5) * 7 - 0.5, 6);
+  const u = (x - width / 2) / (16 * scale) + .5, v = (y - height / 2) / (9 * scale) + .5;
+  const column = within(u * 12 - .5, 11), row = within(v * 7 - .5, 6), trace = transmission(u, v, level);
   const left = Math.min(Math.floor(column), 10), top = Math.min(Math.floor(row), 5), a = column - left, b = row - top;
   const part = (r, c, i) => parseInt(PICTURE[r].slice(c * 6 + i * 2, c * 6 + i * 2 + 2), 16);
   return [0, 1, 2].map(i => ((part(top, left, i) * (1 - a) + part(top, left + 1, i) * a) * (1 - b)
-    + (part(top + 1, left, i) * (1 - a) + part(top + 1, left + 1, i) * a) * b) * (1 - trace) + 55 * trace);
+    + (part(top + 1, left, i) * (1 - a) + part(top + 1, left + 1, i) * a) * b) * (1 - .45 * trace) + 61 * trace);
 }
 const hex = color => "#" + color.map(value => Math.round(Math.min(Math.max(value, 0), 255)).toString(16).padStart(2, "0")).join("");
 const zoomed = ({ width, height }) => { const zoom = Number(settings().zoom) || 1; return { width: width * zoom, height: height * zoom }; };
@@ -218,12 +239,19 @@ function glassArea(t) {
 }
 function measureGlass(t) {
   const size = globalThis.window?.viewport_size?.(), root = onGlass(t) && !hasCards(t) && size ? layout() : null;
-  if (!root || root.background?.image && !root.background.image.includes("/glass/deep-blue")) return null;
-  return { ...size, trace: layoutOptions().frosted === "off" ? 0 : 0.28 };
+  if (!root) return null;
+  const image = root.background?.image ?? "";
+  const custom = /^data\/agent-workspace-glass\/deep-blue-([1-9]\d?|100)\.webp$/.exec(image);
+  if (image && !custom && !/^mods\/files-plus\/glass\/deep-blue(?:\.jpg|-(?:clear|soft)\.webp)$/.test(image)) return null;
+  // An old layout still chooses its picture via Settings. New ones name it directly.
+  const preset = layoutOptions().frosted;
+  const level = custom ? Number(custom[1]) : preset === "off" ? 0 : preset === "clear" ? 16 : preset === "soft" ? 8
+    : image.endsWith("-clear.webp") ? 16 : image.endsWith("-soft.webp") ? 8 : 0;
+  return { ...size, level };
 }
 
 // `openOverlay` tells a menu where it lies. Those of the terminals, the tab bar and the machines are opened by others, so they
-// give their size and go by the pointer when they are first drawn. An overlay without a place is a dialog, over a dimmed window.
+// give their size and go by the pointer when they are first drawn. Other dialogs open in the middle.
 let own = {};
 function menuPlace(size = null) {
   const { overlay, workspaceAt } = props() ?? {};
@@ -238,7 +266,8 @@ function glassOver(area, { x, y, width, height }) {
   const across = nw.map((v, i) => (ne[i] + se[i] - v - sw[i]) / 2), down = nw.map((v, i) => (sw[i] + se[i] - v - ne[i]) / 2);
   const sum = color => color.reduce((all, v) => all + v, 0), angle = Math.atan2(sum(across), -sum(down)), center = nw.map((v, i) => (v + ne[i] + sw[i] + se[i]) / 4);
   const half = across.map((v, i) => (v * Math.sin(angle) - down[i] * Math.cos(angle)) / 2);
-  return { fill: hex(center), from: hex(center.map((v, i) => v - half[i])), to: hex(center.map((v, i) => v + half[i])), angle: (Math.round(angle * 180 / Math.PI) + 360) % 360, width: width / zoom, height: height / zoom };
+  return { fill: hex(center), from: hex(center.map((v, i) => v - half[i])), to: hex(center.map((v, i) => v + half[i])),
+    angle: (Math.round(angle * 180 / Math.PI) + 360) % 360, right: x + width / 2 > area.width / 2, width: width / zoom, height: height / zoom };
 }
 /** The fill of the menu being drawn, or null on any other background. */
 function menuGlass(t, size) {
@@ -246,11 +275,12 @@ function menuGlass(t, size) {
   return at ? glassOver(area, at) : null;
 }
 
-/** The theme for what floats over a point of the window. In a menu that is the menu's own color, and in a dialog the theme's. */
+const centerColor = area => hex(glassAt(area.width / 2, area.height / 2, area));
+/** Hints within an overlay take its colour wherever the pointer goes. */
 function floating(t, point) {
   const area = glassArea(t);
   if (!area) return t;
-  const float = props()?.overlay ? menuGlass(t)?.fill : hex(glassAt(...point(area, Number(settings().zoom) || 1), area));
+  const float = props()?.overlay ? menuGlass(t)?.fill ?? centerColor(area) : hex(glassAt(...point(area, Number(settings().zoom) || 1), area));
   return float ? { ...t, float } : t;
 }
 
@@ -266,17 +296,40 @@ function sheet(width, height, r) {
   return sheets.get(key);
 }
 
-// Floating cards are solid. Herdr cannot blur what is behind them, and on cards this dark even a faint trace of text
-// shows. They are lit like everything else that is raised from the glass, only without letting it through.
-// A native terminal menu already has a frame, even on a glass layout.
+// Paint the local colour first, then reflect the theme accent from the nearest
+// side. Both layers use the same contour so no light escapes at the corners.
+function reflection(t, el, glass, r, alpha) {
+  const shape = sheet(glass.width, glass.height, r);
+  const layer = (angle, from, to) => globalThis.window.paint_path(shape, Background.linear_gradient(angle, from, to))
+    .absolute().top(0).left(0).size_full();
+  const accent = t.accent || t.glass_rim;
+  return el.child(layer(glass.angle, glass.from, glass.to))
+    .child(layer(glass.right ? 222 : 138, tint(accent, alpha), tint(accent, "00")));
+}
+
+// On a bright patch the two highlights can add up to 32% accent. Reduce
+// both before they wash out a shortcut or the second line of a menu row.
+function shine(t, glass) {
+  const brightness = color => [1, 3, 5].reduce((sum, i, j) => sum + parseInt(color.slice(i, i + 2), 16) * [.21, .72, .07][j], 0);
+  const base = Math.max(brightness(glass.from), brightness(glass.to));
+  const lift = brightness(t.accent || t.glass_rim) - base;
+  const amount = Math.min(1, Math.max(0, (82 - base) / Math.max(1, .32 * lift)));
+  return max => Math.round(amount * max).toString(16).padStart(2, "0");
+}
+
+// Keep underlying text out of the card, even at maximum window transparency.
+// Native terminal menus and notifications already have a frame, even on a glass layout.
 function floatingCard(t, body, dialog, framed, glass = null) {
   const r = framed ? 7 : 14;
-  body.relative().rounded(r).bg(glass?.fill || t.float || t.background.slice(0, 7));
+  const area = glassArea(t), highlight = glass && shine(t, glass);
+  const wash = highlight ? highlight(34) : area ? "38" : "16";
+  body.relative().rounded(r).bg(glass?.fill || t.float || (area ? centerColor(area) : t.background.slice(0, 7)));
   if (!framed) body.shadow_xl();
   return body.when(Boolean(globalThis.window?.paint_path), el => el
-    .when(Boolean(glass), el => el.child(globalThis.window.paint_path(sheet(glass.width, glass.height, r), Background.linear_gradient(glass.angle, glass.from, glass.to)).absolute().top(0).left(0).size_full()))
-    .child(light(t, dialog ? 168 : 100, r))
-    .when(!framed, el => crown(t, el.child(ring(t, 14, "18")), 14, "38")));
+    .when(Boolean(glass), el => reflection(t, el, glass, r, highlight(52)))
+    .child(light(t, dialog ? 168 : 100, r, wash))
+    .when(!framed && Boolean(area), el => el.child(ring(t, r, "21")).child(edges({ glass_rim: glow(t, "62") }, r, glass?.right)))
+    .when(!framed && !area, el => crown(t, el.child(ring(t, r, "18")), r, "38")));
 }
 
 // The frame choice belongs to the opener. Never remove Herdr's frame from a
@@ -285,7 +338,10 @@ export function openOverlay(spec) {
   const t = theme();
   if (!t.glass_side || !t.glass_rim || spec.frame || !["dialog", "popup"].includes(spec.kind) ||
       !["files-plus", "sessions-plus", "project-spaces", "agents-plus"].includes(spec.mod)) return showOverlay(spec);
-  const place = spec.kind === "popup" && glassArea(t) && (!props()?.overlay || menuPlace()) ? { workspaceAt: placeOf(spec) } : {};
+  const area = glassArea(t);
+  const place = spec.kind === "popup" && area && (!props()?.overlay || menuPlace()) ? { workspaceAt: placeOf(spec) } : {};
+  if (spec.kind === "dialog" && area && spec.width > 1 && spec.height > 1)
+    place.workspaceSize = { width: spec.width, height: spec.height };
   return showOverlay({ ...spec, frame: "none", props: { ...spec.props, ...place, workspaceFrame: spec.kind } });
 }
 
@@ -341,8 +397,10 @@ export function glassDialog(p, body) {
   if (p?.workspaceFrame !== "dialog") return body;
   const t = theme();
   if (!t.glass_side || !t.glass_rim) return body;
+  const area = glassArea(t), size = p.workspaceSize && zoomed(p.workspaceSize);
+  const glass = area && size && glassOver(area, { ...size, x: (area.width - size.width) / 2, y: (area.height - size.height) / 2 });
   // Paint behind the existing root, preserving focus and all child scroll indexes.
-  return floatingCard(t, div().size_full().min_h(0).min_w(0), true, false).child(body.bg("#00000000"));
+  return floatingCard(t, div().size_full().min_h(0).min_w(0), true, false, glass).child(body.bg("#00000000"));
 }
 
 /** `size` is that of a menu which nobody tells its place: see `menuPlace`. */
@@ -354,6 +412,14 @@ export function menuSurface(t, body, framed = false, size = null) {
 export function popoverSurface(t, body, radius = 8, fill = t.popover || t.surface, glass = null) {
   if (!t.glass_side || !t.glass_rim) return body.border_1().border_color(t.border).rounded(radius).bg(fill);
   return floatingCard(t, body, false, false, glass);
+}
+
+/** Herdr draws the toast's outer border and shadow. Follow its inside corners, even for auto-height text. */
+export function toastSurface(t, body) {
+  if (!onGlass(t)) return body.rounded(7).bg(t.popover || t.surface);
+  const area = glassArea(t), zoom = Number(settings().zoom) || 1;
+  const float = area && hex(glassAt(area.width - 186 * zoom, area.height - 51 * zoom, area));
+  return floatingCard(float ? { ...t, float } : t, body, false, true);
 }
 
 /**

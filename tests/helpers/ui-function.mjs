@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { markedAgents, UNREAD_KEY, reconcileUnread, VisitHistory } from "../../mods/sessions-plus/workspace-model.js";
 import { dialogScroll } from "../../mods/sessions-plus/dialog-scroll.js";
 import { INBOX_SETTLED, settledAgent } from "../../mods/sessions-plus/inbox-model.js";
+import * as inboxState from "../../mods/sessions-plus/inbox-state.js";
 import { TYPE } from "../../mods/files-plus/type-scale.js";
 import { DOCK_BADGE_KEY, KEEP_AWAKE_KEY } from "../../mods/sessions-plus/desk-model.js";
 import * as switcher from "../../mods/sessions-plus/switcher-model.js";
@@ -37,7 +38,7 @@ export function glassFixture(div, PathBuilder, Background, v_flex = div, setting
     return node;
   } };
   return new Function("div", "PathBuilder", "Background", "v_flex", "HoverCard", "TYPE", "settings", "h_flex", "svg", "image", "checking", "layout", "layoutOptions", "props", "theme", "showOverlay",
-    glassSource + "\nreturn { cardFill, hasCards, headerRule, onGlass, rim, edges, panelEdges, raised, pill, keycap, iconTile, iconPair, programIcon, glassDialog, menuSurface, popoverSurface, menuRow, stepRow, tick, fits, field, segments, emptyState, onSide, aboveFooter, withRetry, hoverDetails, hoverHint, measureRow, rowDetails, ROW_DETAILS_DELAY, glassOverlay: openOverlay };")(
+    glassSource + "\nreturn { cardFill, hasCards, headerRule, onGlass, tint, switchTrack, rim, edges, panelEdges, raised, pill, keycap, iconTile, iconPair, programIcon, glassDialog, menuSurface, popoverSurface, toastSurface, menuRow, stepRow, tick, fits, field, segments, emptyState, onSide, aboveFooter, withRetry, hoverDetails, hoverHint, measureRow, rowDetails, ROW_DETAILS_DELAY, glassOverlay: openOverlay };")(
     div, PathBuilder, Background, v_flex, HoverCard, TYPE, settings, h_flex, svg, image, checking, layout, layoutOptions, props, theme, openOverlay);
 }
 
@@ -60,10 +61,10 @@ export function rowListFixture(div) {
 export function uiFunction(...parameters) {
   const defaults = { workspaceDialog: () => false, DEFAULT_STATS_MINUTES, MAX_STATS_MINUTES, statsMinutes, quotaRefresh, TYPE, dialogScroll, ...glassFixture(), ScrollHandle: { new: () => ({ scroll_to_item() {} }) }, layoutOptions: () => ({}), checking: () => false, markedAgents, UNREAD_KEY, reconcileUnread, VisitHistory, INBOX_SETTLED, settledAgent,
     // The footer's own helpers; tests of the Dock badge and staying awake pass the real Desk.
-    Desk: class { tick() {} close() {} }, DOCK_BADGE_KEY, KEEP_AWAKE_KEY, ...switcher, fileIconPath, cacheNote, contextUse, COMPACT_KEY, updateCompactPoints, iconTabs() {},
+    Desk: class { tick() {} close() {} }, DOCK_BADGE_KEY, KEEP_AWAKE_KEY, ...switcher, ...inboxState, fileIconPath, cacheNote, contextUse, COMPACT_KEY, updateCompactPoints, iconTabs() {},
     settings: () => ({}), hn: namesOff.hn, namesHidden: namesOff.namesHidden, namesToggle: namesOff.namesToggle, HIDE_NAMES_KEY: namesOff.HIDE_NAMES_KEY };
   // These draw elements of their own, which must be the test's just like the row around them.
-  const surfaces = ["hoverHint", "hoverDetails", "measureRow", "rowDetails", "raised", "pill", "keycap", "iconTile", "iconPair", "programIcon", "tick", "segments", "emptyState"].filter(name => !parameters.includes(name) && (parameters.at(-1).includes(name + "(") || parameters.at(-1).includes("refreshButton(")));
+  const surfaces = ["hoverHint", "hoverDetails", "measureRow", "rowDetails", "raised", "pill", "keycap", "iconTile", "iconPair", "programIcon", "tick", "segments", "emptyState", "switchTrack", "toastSurface"].filter(name => !parameters.includes(name) && (parameters.at(-1).includes(name + "(") || parameters.at(-1).includes("refreshButton(")));
   if (parameters.includes("div") && surfaces.length) {
     for (const name of surfaces) delete defaults[name];
     defaults.glassFixture = glassFixture;

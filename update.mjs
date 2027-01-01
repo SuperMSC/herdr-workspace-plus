@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { cloneLayout } from "./install.mjs";
-import { hasTabs, withGlass } from "./configure-toolbar.mjs";
+import { hasTabs, withGlass, upgradeFrost } from "./configure-toolbar.mjs";
 import { useProjectSpaces, useAgentsPlus, useUnifiedSidebar, hasUnifiedSidebar, alignLists } from "./workspace-layout.mjs";
 import { isGlass } from "./workspace-look.mjs";
 import { DISPLAY_NAME, installedLayoutName } from "./layout-name.mjs";
@@ -129,6 +129,7 @@ export function update({
     if (current.toast !== undefined) cloned.toast = current.toast;
     const themed = current.theme !== undefined && !Object.hasOwn(cloned, "theme") ? { ...cloned, theme: current.theme } : cloned;
     // The look goes by the picture, so it has to be known from the start.
+    upgradeFrost(home, current);
     const kept = current.background && (isGlass(current) || current.background.image) ? structuredClone(current.background) : undefined;
     const next = sessions ? withGlass(home, themed, notes, kept) : null;
     if (next) return next;

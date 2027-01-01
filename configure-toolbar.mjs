@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { installedLayoutName } from "./layout-name.mjs";
+import { migrateFrost } from "./mods/sessions-plus/frost-model.js";
 import { removeStatsOptions, WORKSPACE_TABS } from "./workspace-layout.mjs";
 import { glassLayout, glassTabs, hasRoundedTabs, isGlass, levelRow, PICTURES, renewGlass, UnsupportedTabs, useSidebarTop } from "./workspace-look.mjs";
 
@@ -198,14 +199,22 @@ export function withGlass(home, layout, notes = [], kept = undefined) {
   const image = glass.background?.image;
   if (renewGlass(glass)) {
     notes.push("Changed the pack's earlier picture and colors to the frosted window. Colors you had edited stay. " +
-      "Settings > Look > Frosted window sets how much shows through. Pane gaps is gone, because the terminals have no cards any more.");
+      "Adjust window transparency in Workspace settings. Pane gaps is gone, because the terminals have no cards any more.");
     if (!/^#[\da-f]{6}00$/i.test(glass.colors.background)) notes.push("Your own background color hides what is behind the window. An alpha of 00 lets it show.");
-  } else if (glass.options?.frosted && image && !PICTURES.includes(image)) notes.push("Settings > Look > Frosted window covers your own picture unless it is off. " +
+  } else if (upgradeFrost(home, glass)) notes.push("Moved the current transparency to Workspace settings.");
+  else if (glass.options?.frosted && image && !PICTURES.includes(image)) notes.push("Settings > Look > Frosted window covers your own picture unless it is off. " +
     "node update.mjs --rebuild-layout puts the lists on cards, which keep them readable over it.");
   tabs.content.mod = WORKSPACE_TABS;
   if (useSidebarTop(glass) && isGlass(layout)) notes.push("The sidebar's Fold button now goes to the narrowest rail.");
   levelRow(glass, hasTrack(bar.code));
   return glass;
+}
+
+export function upgradeFrost(home, layout) {
+  if (!layout.options?.frosted) return false;
+  const file = join(home, "settings.json"), name = installedLayoutName(join(home, "layouts"));
+  const saved = info(file) ? JSON.parse(readFileSync(file, "utf8")).layouts?.[name]?.frosted : undefined;
+  return migrateFrost(layout, saved);
 }
 
 // An older copy of these mods would paint its solid background over the glass. Before 0.26.0 Sessions Plus also drew

@@ -45,13 +45,13 @@ test("hunk controls capture the checkout and exact selected patch, with history/
   assert.equal(overlays.length, 1);
 });
 
-async function dialogFixture() {
+async function dialogFixture(overrides = {}) {
   const calls = [], tasks = [], closed = [], writes = [];
   let finish;
   const gate = new Promise(resolve => { finish = resolve; });
   const cx = { notify() {}, stop_propagation() {}, focus_handle: () => ({ focus() {} }), spawn: task => tasks.push(task(cx)) };
   const Dialog = await load("hunk-dialog", { div: element, v_flex: element, h_flex: element, theme: () => ({}), window: () => ({ platform: "macos" }), appHome: () => "/fixture-home", CHANGE_KEY: "change", shared: () => ({ revision: 2 }), setShared: (...args) => writes.push(args), closeOverlay: value => closed.push(value), exec: async (...args) => { calls.push(args); return gate; } });
-  const view = new Dialog(), props = { overlay: "dialog-1", request: request() }; view.init(props, cx);
+  const view = new Dialog(), props = { overlay: "dialog-1", request: { ...request(), ...overrides } }; view.init(props, cx);
   return { view, props, cx, calls, closed, writes, finish, async settle() { await Promise.all(tasks); } };
 }
 
@@ -69,4 +69,24 @@ test("hunk dialog starts once, keeps the captured target, blocks busy Escape and
 test("failed or ambiguous hunk results preserve the dialog and never automatically retry", async () => {
   const f = await dialogFixture(); f.finish({ code: 0, stdout: JSON.stringify({ ok: true, path: "wrong", action: "stage" }) }); await f.settle();
   assert.equal(f.view.busy, false); assert.match(f.view.error, /not confirmed/); assert.equal(f.calls.length, 1); assert.deepEqual(f.closed, []); assert.deepEqual(f.writes, []);
+});
+
+test("line actions require acknowledgement of the exact range before notifying Changes", async () => {
+  const range = { side: "after", start: 1, end: 2, onlySide: false };
+  const input = { action: "unstage-lines", file: { ...request().file, section: "staged" }, range };
+  for (const ack of [undefined, { ...range, end: 3 }, { ...range, onlySide: true }, range]) {
+    const f = await dialogFixture(input);
+    assert.deepEqual(JSON.parse(f.calls[0][1][1]).range, range);
+    f.view.render();
+    f.finish({ code: 0, stdout: JSON.stringify({ ok: true, action: input.action, path: input.file.path, header: request().hunk.header, range: ack }) });
+    await f.settle();
+    assert.equal(f.calls.length, 1);
+    if (ack === range) {
+      assert.equal(f.writes[0][1].action, "unstage");
+      assert.deepEqual(f.closed, ["dialog-1"]);
+    } else {
+      assert.match(f.view.error, /not confirmed/);
+      assert.deepEqual(f.writes, []); assert.deepEqual(f.closed, []);
+    }
+  }
 });

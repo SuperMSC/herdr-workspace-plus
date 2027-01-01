@@ -95,9 +95,12 @@ test("hidden files default off across nested folders and enabling includes dot n
   assert(f.rows().includes("file-.env")); assert(f.rows().includes("file-.git")); assert(f.rows().includes("file-src/.secret"));
   const next = f.menu({ target });
   assert.equal(next.items.find(item => item.id === "toggleHidden").checked, true);
-  const checked = nodes(find(next.render(), "files-plus-toggleHidden")).filter(node => node.attrs.size === 13);
-  assert.equal(checked.length, 2, "the mark and its place");
-  assert.equal(nodes(find(menu.render(), "files-plus-toggleHidden")).some(node => node.attrs.size === 13), false);
+  for (const [view, on] of [[next, true], [menu, false]]) {
+    const row = find(view.render(), "files-plus-toggleHidden");
+    const track = nodes(row).find(node => node.attrs.w === 36 && node.attrs.h === 20);
+    assert.equal(Object.hasOwn(track.attrs, "justify_end"), on);
+    assert.equal(row.attrs.accessibility_label, "Show Hidden Files, " + (on ? "on" : "off"));
+  }
   assert.equal(model.targetFor(root, ".env", false, null, "macos").path, `${root}/.env`);
   assert(!menu.items.some(item => ["rename", "trash"].includes(item.id)));
 });

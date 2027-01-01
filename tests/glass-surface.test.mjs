@@ -37,6 +37,33 @@ test("the lists have cards unless the layout leaves them clear, and only a card 
   panelEdges(FROSTED); assert.equal(paths.length, 0);
 });
 
+test("a notification follows Herdr's inner corners without a second rim or shadow", t => {
+  const { toastSurface, paths } = surfaces(t);
+  for (const theme of [FROSTED, CARDS, { popover: "#f8f8fa" }]) {
+    const toast = toastSurface(theme, element());
+    assert.equal(last(toast, "rounded"), 7);
+    assert.equal(last(toast, "bg"), theme.background?.slice(0, 7) ?? theme.popover);
+    assert.ok(!all(toast).some(el => el.calls.some(([name]) => /^(shadow|border)/.test(name))));
+  }
+  assert.equal(paths.length, 2, "only a wash of light on each glass toast");
+});
+
+test("switch geometry stays fixed as the current palette and state change", t => {
+  const { switchTrack } = surfaces(t);
+  const palettes = [
+    { ...FROSTED, accent_foreground: "#101216", border: "#364152", muted: "#adbed1" },
+    { accent: "#681794", accent_foreground: "#ffffff", border: "#dfdae1", muted: "#625567" },
+  ];
+  for (const palette of palettes) for (const on of [true, false]) {
+    const track = switchTrack(palette, on), [thumb] = track.kids;
+    assert.deepEqual(["w", "h", "p", "rounded"].map(key => last(track, key)), [36, 20, 2, 10]);
+    assert.deepEqual(["size", "rounded"].map(key => last(thumb, key)), [16, 8]);
+    assert.equal(track.calls.some(([name]) => name === "justify_end"), on);
+    assert.equal(last(track, "bg"), on ? palette.accent : palette.border);
+    assert.equal(last(thumb, "bg"), on ? palette.accent_foreground : palette.muted);
+  }
+});
+
 test("menus, dialogs and hover cards stay solid over a window that lets everything through", t => {
   const { menuSurface, popoverSurface, glassDialog, hoverDetails } = surfaces(t), body = () => element();
   for (const surface of [menuSurface(FROSTED, body()), menuSurface(FROSTED, body(), true), popoverSurface(FROSTED, body())]) assert.equal(last(surface, "bg"), "#1a1f29");
@@ -50,6 +77,25 @@ test("menus, dialogs and hover cards stay solid over a window that lets everythi
 const screen = (image = "mods/files-plus/glass/deep-blue.jpg") => () => ({ background: { image } });
 const rgb = color => [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)), light = color => rgb(color).reduce((a, b) => a + b);
 const filled = paths => paths.find(({ fill }) => fill[1].length === 7);
+
+test("menus, hover cards, centered dialogs and framed toasts respond to the percentage at their own location", t => {
+  const draw = image => {
+    const { hoverDetails, glassDialog, toastSurface, menuSurface } = surfaces(t, true, {
+      layout: screen(image), pointer: { x: 70, y: 46 },
+    });
+    return [last(hoverDetails(FROSTED, "agent", element(), "Agent\nWorking").hoverContent, "bg"),
+      last(glassDialog({ workspaceFrame: "dialog" }, element()), "bg"),
+      last(toastSurface(FROSTED, element()), "bg"), last(menuSurface(FROSTED, element()), "bg")];
+  };
+  const soft = draw("mods/files-plus/glass/deep-blue-soft.webp");
+  const clear = draw("mods/files-plus/glass/deep-blue-clear.webp");
+  const custom = draw("data/agent-workspace-glass/deep-blue-42.webp");
+  for (const i of [0, 1, 2, 3]) {
+    assert.notEqual(soft[i], clear[i]);
+    assert.notEqual(clear[i], custom[i]);
+  }
+  assert.notEqual(custom[0], custom[1]); assert.notEqual(custom[2], custom[1]);
+});
 
 test("a menu has the color of the glass where it opens, and changes across like the glass", t => {
   const menu = (x, y, options = {}) => { const { menuSurface, paths } = surfaces(t, true, { layout: screen(options.image), layoutOptions: () => ({ frosted: options.frosted ?? "soft" }), props: () => ({ overlay: "o1", workspaceAt: { x, y, width: 200, height: 300 } }) });
@@ -67,6 +113,36 @@ test("a menu has the color of the glass where it opens, and changes across like 
   assert.deepEqual(menu(20, 60, { theme: CARDS }), { fill: "#0e131b", sheet: undefined }); assert.deepEqual(menu(20, 60, { image: "/pictures/mine.jpg" }), { fill: "#1a1f29", sheet: undefined });
 });
 
+test("the accent reflection mirrors across the window and dims over bright glass without changing the outline", t => {
+  const draw = (x, level, framed = false) => {
+    const { menuSurface, paths } = surfaces(t, true, { layout: screen("data/agent-workspace-glass/deep-blue-" + level + ".webp"),
+      props: () => ({ overlay: "o1", workspaceAt: { x, y: 0, width: 200, height: 180 } }) });
+    const card = menuSurface(FROSTED, element(), framed);
+    const base = filled(paths), light = paths.find(p => p !== base && p.path === base.path);
+    assert.ok(light);
+    assert.equal(light.fill[1].slice(0, 7), FROSTED.accent);
+    assert.equal(light.fill[2], FROSTED.accent + "00");
+    assert.equal(last(card, "rounded"), framed ? 7 : 14);
+    return { direction: light.fill[0], intensity: parseInt(light.fill[1].slice(-2), 16) };
+  };
+  const left = draw(0, 2), right = draw(1800, 2, true);
+  assert(left.direction < 180 && right.direction > 180);
+  assert.equal(left.direction + right.direction, 360);
+  assert(draw(0, 100).intensity < left.intensity);
+});
+
+test("a centered dialog passes its size through the opener and paints behind the existing root at any zoom", t => {
+  let spec;
+  const { glassOverlay, glassDialog, paths } = surfaces(t, true, { layout: screen(), settings: () => ({ zoom: 1.5 }), opened: s => { spec = s; } });
+  glassOverlay({ kind: "dialog", mod: "sessions-plus", width: 400, height: 280, props: { role: "stats-settings" } });
+  assert.deepEqual(spec.props.workspaceSize, { width: 400, height: 280 });
+  assert.equal(spec.props.workspaceAt, undefined);
+  const content = element(), panel = glassDialog(spec.props, content), backdrop = filled(paths);
+  assert(panel.kids.includes(content));
+  assert.deepEqual(backdrop.path.ops[0], ["move_to", "3.50%", "0%"]);
+  assert.equal(paths.filter(item => item.path === backdrop.path).length, 2);
+});
+
 test("a menu that was opened by others goes by its size and the pointer it opened at", t => {
   let pointer = { x: 20, y: 60 }, overlay = "o1", zoom = 1;
   const draw = framed => { const { menuSurface, paths } = tool; paths.length = 0; const body = menuSurface(FROSTED, element(), framed, { width: 200, height: 100 }); return { fill: last(body, "bg"), rounded: last(body, "rounded"), ops: filled(paths).path.ops }; };
@@ -78,15 +154,16 @@ test("a menu that was opened by others goes by its size and the pointer it opene
   assert.deepEqual(tool.paths.map(({ path }) => path.ops[0]).find(op => op[1] === 0), ["move_to", 0, 7]);
 });
 
-test("lists, cards and hints take the glass where they open, and a dialog's keep its color", t => {
+test("lists, cards and hints follow their position, with a centered sample inside dialogs", t => {
   const at = (pointer, options = {}) => { const { onSide, aboveFooter, popoverSurface, hoverDetails } = surfaces(t, true, { layout: screen(), pointer, props: () => options.props ?? {} }), theme = options.theme ?? FROSTED;
     const hover = text => last(hoverDetails(theme, "x", element(), text).hoverContent, "bg"), list = t => last(popoverSurface(t, element()), "bg");
     return { left: list(onSide(theme, "left")), middle: list(onSide(theme, "middle")), card: hover("Title\nmore"), hint: hover("One line"), footer: list(aboveFooter(theme, -360)) }; };
   const top = at({ x: 40, y: 40 }), low = at({ x: 900, y: 600 });
   assert.equal(top.card, top.hint); assert(light(top.card) > light(low.card) + 30); assert.equal(top.left, low.left, "A list stays put while the pointer moves");
   assert(light(top.left) > light(top.middle)); assert.notEqual(top.footer, "#1a1f29");
-  const solid = { left: "#1a1f29", middle: "#1a1f29", card: "#1a1f29", hint: "#28303c", footer: "#1a1f29" };
-  assert.deepEqual(at({ x: 40, y: 40 }, { props: { overlay: "o1" } }), solid);
+  const dialog = at({ x: 40, y: 40 }, { props: { overlay: "o1" } });
+  assert.equal(new Set(Object.values(dialog)).size, 1);
+  assert.notEqual(dialog.card, top.card);
   assert.deepEqual(at({ x: 40, y: 40 }, { theme: CARDS }), { left: "#0e131b", middle: "#0e131b", card: "#0e131b", hint: "#28303c", footer: "#0e131b" });
   // What a menu shows has the menu's own color, wherever the pointer is.
   const menu = at({ x: 900, y: 600 }, { props: { overlay: "o1", workspaceAt: { x: 0, y: 0, width: 200, height: 100 } } }); assert.equal(menu.hint, menu.left); assert(light(menu.hint) > light(low.hint) + 30);

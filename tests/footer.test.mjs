@@ -1,9 +1,10 @@
 import { uiFunction, namesFixture } from "./helpers/ui-function.mjs";
-import { AUTO_TITLES_KEY, writtenAlias } from "../mods/sessions-plus/live-model.js";
+import { AUTO_TITLES_KEY, writtenAlias, LIVE_LIMITS } from "../mods/sessions-plus/live-model.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { FILTER_KEY } from "../mods/project-spaces/model.js";
+import { INBOX_STATE, inboxSnapshot, updateInbox } from "../mods/sessions-plus/inbox-state.js";
 import * as perf from "../mods/sessions-plus/perf-model.js";
 
 function element() {
@@ -99,6 +100,39 @@ test("the footer keeps its zero-agent context without an active space", () => {
   const f = fixture(), context = text(find(f.render(), "workspace-status-context"));
   assert.match(context, /0 agents/);
   assert.doesNotMatch(context, /needs you|undefined|null/);
+});
+
+test("footer Inbox shortcut follows unread events and the existing live tick only writes on transitions", () => {
+  const agents = [{ address: "t0", status: "done", since: 100 }, { address: "t1", status: "blocked", since: 110 }];
+  const terminals = agents.map((item, i) => ({ address: item.address, created_ms: i + 1, state: "live" }));
+  let saved, writes = 0, active = true;
+  const f = fixture({ agents, navigation: true, extra: {
+    terminals: () => terminals, window: () => ({ active }), privacyEnabled: () => false,
+    shared: key => key === INBOX_STATE ? saved : undefined,
+    setShared: (key, value) => { assert.equal(key, INBOX_STATE); saved = value; writes++; },
+    argvIdentity: () => null, liveKey: () => "", LIVE_LIMITS,
+  } });
+  const timers = [];
+  const service = f.footer.live;
+  service.publish = () => {}; service.onTick = () => {};
+  service.init({}, { timer: { every: (ms, fn) => timers.push([ms, fn]) } });
+  assert.deepEqual(timers.map(([ms]) => ms), [20000]);
+  assert.equal(writes, 1);
+  const tree = f.render();
+  assert.equal(text(find(tree, "workspace-inbox")).trim(), "Inbox 2");
+  find(tree, "workspace-inbox").events.on_click();
+  assert.equal(f.calls[0][1].props.inbox, true);
+  timers[0][1]();
+  assert.equal(writes, 1, "stable renders and polls are read only");
+  const data = inboxSnapshot({ agents, terminals, saved });
+  saved = updateInbox(data, "1h", data.cards);
+  assert.equal(find(f.render(), "workspace-inbox"), undefined);
+  assert.doesNotMatch(text(find(f.render(), "workspace-agents")), /needs you/);
+  assert.match(text(find(f.render(), "workspace-agents-menu-inbox")), /Agent inbox 0/);
+  agents[1].since++;
+  active = false; timers[0][1](); assert.equal(writes, 1);
+  active = true; timers[0][1](); assert.equal(writes, 2);
+  assert.match(text(find(f.render(), "workspace-inbox")), /Inbox 1/);
 });
 
 test("the branch follows the active space while blocked-agent counts remain visible, and the sidebar foot names the machine", () => {

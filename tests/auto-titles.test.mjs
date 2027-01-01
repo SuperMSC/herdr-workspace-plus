@@ -130,15 +130,15 @@ test("the footer avoids steady-state registry writes and resets native titles on
 test("Tools shows On before the first click and reads the current preference on each render", () => {
   const state = new Map(), writes = [], rendered = [];
   const element = () => new Proxy({}, { get: (_target, prop, self) => value => {
-    if (prop === "child" && typeof value === "string" && value.startsWith("Auto tab titles")) rendered.push(value);
+    if (prop === "accessibility_label" && value.startsWith("Auto tab titles")) rendered.push(value);
     return self;
   } });
-  const Tool = view("tools", { AUTO_TITLES_ENABLED, theme: () => ({}), div: element, h_flex: element, v_flex: element,
+  const Tool = view("tools", { AUTO_TITLES_ENABLED, theme: () => ({}), privacyEnabled: () => false, div: element, h_flex: element, v_flex: element,
     shared: key => state.get(key), setShared: (key, value) => { writes.push(key); state.set(key, value); } });
   const tool = new Tool(); tool.p = {};
   tool.render();
   tool.open("auto-titles"); tool.render(); assert.equal(state.get(AUTO_TITLES_ENABLED), false);
   tool.open("auto-titles"); tool.render(); assert.equal(state.get(AUTO_TITLES_ENABLED), true);
-  assert.deepEqual(rendered, ["Auto tab titles · On", "Auto tab titles · Off", "Auto tab titles · On"]);
+  assert.deepEqual(rendered, ["Auto tab titles, on", "Auto tab titles, off", "Auto tab titles, on"]);
   assert.deepEqual(writes, [AUTO_TITLES_ENABLED, AUTO_TITLES_ENABLED]);
 });

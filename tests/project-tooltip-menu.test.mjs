@@ -129,6 +129,17 @@ test("capped project menus put all rows inside a keyboard-tracked scroller", t =
   assert.deepEqual(selected, [menu.items().length - 1]);
 });
 
+test("the project display menu separates switches from single-choice settings", () => {
+  const f = fixture();
+  f.openMenu("view-menu", { unified: true });
+  const menu = f.mount(), list = menu.render();
+  const switches = nodes(list).filter(item => item.attrs.w === 36 && item.attrs.h === 20);
+  assert.equal(switches.length, 3, "only the three independent preferences use switches");
+  const icons = nodes(list).find(item => item.attrs.accessibility_label === "Project icons, on");
+  icons.events.on_click({}, f.cx);
+  assert(nodes(menu.render()).some(item => item.attrs.accessibility_label === "Project icons, off"));
+});
+
 test("a tall window fits the full directory menu without the old 460px cutoff or painted bar", t => {
   const previous = globalThis.window;
   t.after(() => { globalThis.window = previous; });

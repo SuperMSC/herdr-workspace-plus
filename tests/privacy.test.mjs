@@ -41,10 +41,11 @@ test("privacy suppresses sensitive role content across all four owned mods witho
 
 test("Tools places every feature in a bounded scrolling list without launching an operation", () => {
   let toggled=0;const overlays=[];
-  const deps={globalThis:{window:{viewport_size:()=>({width:1200,height:900})}},div:element,h_flex:element,v_flex:element,theme:()=>({}),openOverlay:s=>overlays.push(s),closeOverlay(){},settings:()=>({zoom:1}),privacyToggle:()=>toggled++,shared:()=>undefined,AUTO_TITLES_ENABLED:"titles"};
+  const deps={globalThis:{window:{viewport_size:()=>({width:1200,height:900})}},div:element,h_flex:element,v_flex:element,theme:()=>({}),openOverlay:s=>overlays.push(s),closeOverlay(){},settings:()=>({zoom:1}),privacyEnabled:()=>false,privacyToggle:()=>toggled++,shared:()=>undefined,AUTO_TITLES_ENABLED:"titles"};
   const source=readFileSync(new URL("../mods/sessions-plus/tools.js",import.meta.url),"utf8").replace(/^import .*;\n/gm,"").replace("export default class","return class");
   const Tools=uiFunction(...Object.keys(deps),source)(...Object.values(deps)),view=new Tools();view.init({}, {focus_handle:()=>({focus(){}})});
   const tree=view.render(),nodes=flat(tree).filter(node=>typeof node==="object");
+  assert.equal(nodes.filter(node => node.attrs.w === 36 && node.attrs.h === 20).length, 6);
   const scroll=nodes.find(node=>Object.hasOwn(node.attrs,"overflow_y_scrollbar"));assert(scroll);
   assert.deepEqual(scroll.childNodes.map(node => node.attrs.id), [
     "tool-launcher", "tool-space-finder", "tool-terminal-search", "tool-docker", "tool-git-overview", "tool-usage-stats", "tool-deliverables",
@@ -58,12 +59,12 @@ test("Tools places every feature in a bounded scrolling list without launching a
 
 test("Tools shows and flips the Mac switches, with staying awake off until it is asked for", () => {
   const values = new Map(), overlays = [];
-  const deps={globalThis:{window:{viewport_size:()=>({width:1200,height:900})}},div:element,h_flex:element,v_flex:element,theme:()=>({}),openOverlay:s=>overlays.push(s),closeOverlay(){},settings:()=>({zoom:1}),privacyToggle(){},shared:key=>values.get(key),setShared:(key,value)=>values.set(key,value),AUTO_TITLES_ENABLED:"titles"};
+  const deps={globalThis:{window:{viewport_size:()=>({width:1200,height:900})}},div:element,h_flex:element,v_flex:element,theme:()=>({}),openOverlay:s=>overlays.push(s),closeOverlay(){},settings:()=>({zoom:1}),privacyEnabled:()=>false,privacyToggle(){},shared:key=>values.get(key),setShared:(key,value)=>values.set(key,value),AUTO_TITLES_ENABLED:"titles"};
   const source=readFileSync(new URL("../mods/sessions-plus/tools.js",import.meta.url),"utf8").replace(/^import .*;\n/gm,"").replace("export default class","return class");
   const Tools=uiFunction(...Object.keys(deps),source)(...Object.values(deps)),view=new Tools();view.init({}, {focus_handle:()=>({focus(){}})});
-  const chip=id=>flat(view.render()).find(node=>typeof node==="object"&&node.attrs.id==="tool-"+id),label=id=>chip(id).childNodes[0];
-  assert.deepEqual(["keep-awake","dock-badge","terminal-links"].map(label),["Keep Mac awake · Off","Dock badge · On","Terminal paths open here · On"]);
+  const chip=id=>flat(view.render()).find(node=>typeof node==="object"&&node.attrs.id==="tool-"+id),label=id=>chip(id).attrs.accessibility_label;
+  assert.deepEqual(["keep-awake","dock-badge","terminal-links"].map(label),["Keep Mac awake, off","Dock badge, on","Terminal paths open here, on"]);
   for(const id of ["keep-awake","dock-badge","terminal-links"])chip(id).events.on_click();
   assert.deepEqual([...values],[["agent-workspace.keep-awake.v1",true],["agent-workspace.dock-badge.v1",false],["agent-workspace.terminal-links.v1",false]]);
-  assert.deepEqual(["keep-awake","dock-badge","terminal-links"].map(label),["Keep Mac awake · On","Dock badge · Off","Terminal paths open here · Off"]);assert.equal(overlays.length,0);
+  assert.deepEqual(["keep-awake","dock-badge","terminal-links"].map(label),["Keep Mac awake, on","Dock badge, off","Terminal paths open here, off"]);assert.equal(overlays.length,0);
 });

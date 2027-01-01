@@ -38,7 +38,7 @@ export default class SidebarFooter {
           .child(div().min_w(0).truncate().child(label)).child(icon("chevron-down", 13)))))
       .child(h_flex().flex_none().items_center().gap(2)
         .when(!collapsed, el => el.child(
-          button("stats-settings", "CLI statistics settings", () => StatsSettings.open(), el => el.w(26)
+          button("stats-settings", "Workspace settings", () => StatsSettings.open(), el => el.w(26)
             .child(svg("mods/sessions-plus/stats-settings.svg").size(16)))))
         .child(button("settings", "Settings", () => run("app.settings"), button => button.relative().w(collapsed ? 22 : 26).flex_none()
           .child(icon("settings", 15)).when(Boolean(pending), el => el.child(div().absolute().top(3).right(3).size(5).rounded_full().bg(t.accent))))));

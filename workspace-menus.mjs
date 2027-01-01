@@ -177,10 +177,11 @@ export function styledCompanion(name, source) {
   const root = 'return ' + (name === "toast" ? "h_flex" : "v_flex") + '()\n      .id("' + name + '")';
   const count = name === "worktree" ? 2 : 1;
   if (source.split(root).length !== count + 1 || source.split(".bg(t.popover)").length !== count + 1) return null;
-  let code = 'import { popoverSurface, workspaceDialog } from "./workspace-glass.js";\n' +
+  const surface = name === "toast" ? "toastSurface" : "popoverSurface";
+  let code = `import { ${surface}, workspaceDialog } from "./workspace-glass.js";\n` +
     'import { checking as workspaceChecking } from "herdr";\n' + source;
   // Paint behind the original content, including auto-height dialogs.
-  code = code.replaceAll(root, root.replace("return ", "return popoverSurface(t, ") + ")")
+  code = code.replaceAll(root, root.replace("return ", `return ${surface}(t, `) + ")")
     .replaceAll(".bg(t.popover)", ".text_color(t.foreground)")
     .replaceAll(".text_size(15).font_semibold()", ".text_size(14).font_semibold()")
     .replaceAll(".border_1().border_color(t.accent).bg(t.background)", ".bg(t.hover)")
@@ -191,6 +192,8 @@ export function styledCompanion(name, source) {
     code = code.replace(/\.border_1\(\)\s*\.border_color\(t\.(?:input|border|blocked \+ "40")\)/g, "");
   }
   if (name === "toast") {
+    // A translucent hover would expose the native frame behind the text. Leave the Copy button alone.
+    code = code.replace(".hover((s) => s.bg(t.hover))", ".hover((s) => s.bg(t.popover || t.surface))");
     code = hints + code.replace('div().flex_1().min_w(0).truncate().tooltip(command).text_size(12).text_color(t.muted).child(command)',
       'hoverHint(t, "login-command", div().truncate().text_size(12).text_color(t.muted).child(command), command, div().flex_1().min_w(0))');
     const picture = 'p.icon ? image(p.icon).w(18).h(18).flex_none()';

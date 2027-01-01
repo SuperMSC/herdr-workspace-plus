@@ -113,9 +113,10 @@ test("dialog bindings respect custom, disabled and swapped keys and missing priv
 
 test("private surfaces reject unfamiliar roots and only route to installed worktree copies", () => {
   assert.equal(styledCompanion("help", "function render(){}"), null);
-  const source = 'function render(t){ return h_flex()\n      .id("toast").bg(t.popover).on_click(action); }';
+  const source = 'function render(t){ return h_flex()\n      .id("toast").bg(t.popover).hover((s) => s.bg(t.hover)).on_click(action); }';
   const styled = styledCompanion("toast", source);
-  assert.match(styled, /popoverSurface/);
+  assert.match(styled, /return toastSurface\(t, h_flex\(\)/);
+  assert.doesNotMatch(styled, /popoverSurface|bg\(t.hover\)/);
   assert.match(styled, /on_click\(action\)/);
   const menu = 'openOverlay({ mod: "worktree", kind: "dialog", props: args });';
   assert.equal(connectDialogs("new-menu", menu, new Set()), menu);

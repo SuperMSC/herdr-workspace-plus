@@ -8,6 +8,7 @@ import { checking, spaces, panes, focused, exec, readTextFile, watchFolder, them
 import { CHANGE_KEY, targetFor, menuSize } from "./model.js";
 import { fileKey, fileTree, folderKey, diffRows, diffLayout, diffCounts, incomplete, treeFolders, FILE_LIMIT } from "./git-model.js";
 import { createGitReader, READ } from "./git-reader.js";
+import { planHunkLines } from "./hunk-model.js";
 import { diffView, splitHeader } from "./git-diff.js";
 import { overlappingFiles } from "./agent-changes.js";
 import { rowList } from "./row-list.js";
@@ -297,11 +298,19 @@ export default class Changes {
       const after = reader.reviewVersion ? await reader.reviewVersion(file).catch(() => null) : null;
       if (current()) {
         if (result.additions !== undefined) file.add = result.additions;
+        // A routine refresh must not turn a line selection back into a whole-hunk action.
+        const prior = this.hunkData, index = this.activeHunk, selection = this.reviewSelection, plan = this.linePlan;
         this.note = null; this.setLines(result.lines);
         this.reviewVersion = before && before === after ? after : null;
         this.reviewComplete = Boolean(this.reviewVersion && !file.binary && !result.lines.some(incomplete));
         this.reviewVersions[reviewFileKey(file)] = this.reviewVersion;
-        if (this.reviewComplete && result.hunk) { this.hunkData = result.hunk; this.activeHunk = 0; }
+        if (this.reviewComplete && result.hunk) {
+          this.hunkData = result.hunk; this.activeHunk = 0;
+          if (prior && prior.file.path === file.path && prior.file.section === file.section && prior.version === result.hunk.version &&
+              prior.hunks[index] && prior.hunks[index].patch === result.hunk.hunks[index]?.patch) {
+            this.activeHunk = index; this.reviewSelection = selection; this.linePlan = plan;
+          }
+        }
         this.hunkError = result.hunkError || null;
       }
     } catch (error) { if (current()) { this.setLines([]); this.note = `Cannot preview this diff: ${error.message ?? error}`; } }
@@ -309,7 +318,7 @@ export default class Changes {
   }
 
   setLines(lines) {
-    this.reviewSelection = null; this.reviewVersion = null; this.reviewComplete = false;
+    this.clearSelection(); this.reviewVersion = null; this.reviewComplete = false;
     this.hunkData = null; this.hunkError = null; this.activeHunk = null;
     this.rawRows = diffRows(lines); this.counts = diffCounts(this.rawRows); Object.assign(this, diffLayout(this.rawRows, this.diffMode));
   }
@@ -325,25 +334,40 @@ export default class Changes {
   reviewContext() { return { root: this.root, on: this.on ?? null }; }
   reviewDraft() { return reviewState(shared(REVIEW_KEY), this.reviewContext()); }
   saveReviewDraft(value) { setShared(REVIEW_KEY, saveReview(shared(REVIEW_KEY), this.reviewContext(), value)); }
+  clearSelection() { this.reviewSelection = null; this.linePlan = null; }
   selectReviewLine(row, side, event, cx) {
     const number = side === "before" ? row?.old : row?.next;
     if (!this.selectedFile() || !this.reviewVersion || !Number.isSafeInteger(number)) return;
     const previous = this.reviewSelection;
-    this.reviewSelection = event?.modifiers?.shift && previous?.side === side
+    const extend = event?.modifiers?.shift && previous?.side === side;
+    this.reviewSelection = extend
       ? { side, anchor: previous.anchor, start: Math.min(previous.anchor, number), end: Math.max(previous.anchor, number) }
       : { side, anchor: number, start: number, end: number };
+    if (this.hunkData) {
+      const { start, end } = this.reviewSelection;
+      const onlySide = Boolean(event?.modifiers?.alt || (extend && this.linePlan?.range?.onlySide));
+      const range = { side, start, end, onlySide };
+      const hunk = this.hunkData.hunks.find(h => side === "before"
+        ? number >= h.oldStart && number < h.oldStart + h.oldCount
+        : number >= h.nextStart && number < h.nextStart + h.nextCount);
+      if (hunk) this.activeHunk = hunk.index;
+      try {
+        const { before, after, count } = planHunkLines(hunk, range, this.section === "staged");
+        this.linePlan = { before, after, count, range };
+      } catch (error) { this.linePlan = { error: error.message }; }
+    }
     cx.notify();
   }
   /** Says of any line of the open diff what the review has on it. The draft is read once, however many lines are asked about. */
   reviewLines() {
     const file = this.selectedFile();
     if (!file || !this.reviewVersion) return () => null;
-    const key = reviewFileKey(file), draft = this.reviewDraft(), selection = this.reviewSelection, enabled = !this.diffLoading && !draft.delivery;
+    const key = reviewFileKey(file), draft = this.reviewDraft(), selection = this.reviewSelection, plan = this.linePlan, enabled = !this.diffLoading && !draft.delivery;
     const comments = (draft.comments || []).filter(comment => reviewFileKey(comment.file) === key && comment.version === this.reviewVersion);
     return (row, side) => {
       const number = side === "before" ? row?.old : row?.next;
       if (!Number.isSafeInteger(number)) return null;
-      return { selected: selection?.side === side && number >= selection.start && number <= selection.end,
+      return { selected: plan?.[side]?.has(number) || (selection?.side === side && number >= selection.start && number <= selection.end),
         commented: comments.some(comment => comment.side === side && number >= comment.start && number <= comment.end), enabled };
     };
   }
@@ -377,7 +401,7 @@ export default class Changes {
     const action = (id, label, callback, disabled = false) => div().id(id).px(7).py(4).rounded(5).text_size(TYPE.xs).flex_none().text_color(disabled ? t.dim : t.muted).when(!disabled, el => el.cursor_pointer().hover(row => row.bg(t.hover))).on_click((_event, cx) => { if (!disabled) callback(cx); }).child(label);
     return hoverHint(t, "git-review-toolbar", h_flex().w_full().min_w(0).flex_wrap().flex_none().min_h(28).px(5).gap(4).items_center()
       .child(action("git-comment", selection ? `Comment ${selection.side} ${selection.start}${selection.end === selection.start ? "" : `–${selection.end}`}` : "Comment file", cx => this.addComment(cx), !file || !this.reviewVersion || this.diffLoading || Boolean(current.delivery)))
-      .when(Boolean(selection), el => el.child(action("git-clear-selection", "×", cx => { this.reviewSelection = null; cx.notify(); })))
+      .when(Boolean(selection), el => el.child(action("git-clear-selection", "×", cx => { this.clearSelection(); cx.notify(); })))
       .child(action("git-viewed", viewed ? "☑ Viewed" : "☐ Viewed", cx => this.markViewed(cx), !file || !this.reviewComplete || this.diffLoading))
       .when(ordered.length > 0, el => el.child(action("git-next-unviewed", "Next unviewed ↓", cx => this.nextUnviewed(cx), this.diffLoading || progress.viewed >= progress.total))
         // The count gives way first. Only when the buttons alone do not fit does Review move to a second line.
@@ -388,11 +412,12 @@ export default class Changes {
   selectHunkHeader(header, cx) {
     const index = this.hunkData?.hunks?.findIndex(hunk => hunk.header === header) ?? -1;
     if (index < 0 || this.diffLoading) return false;
-    this.activeHunk = index; cx.notify(); return true;
+    this.clearSelection(); this.activeHunk = index; cx.notify(); return true;
   }
   moveHunk(step, cx) {
     const hunks = this.hunkData?.hunks || [];
     if (!hunks.length || this.diffLoading) return;
+    this.clearSelection();
     this.activeHunk = ((this.activeHunk ?? 0) + step + hunks.length) % hunks.length;
     const header = hunks[this.activeHunk].header;
     const rows = this.diffMode === "split" ? this.split : this.rows;
@@ -402,13 +427,16 @@ export default class Changes {
   }
   openHunk(cx, captured = null) {
     const file = this.selectedFile(), data = this.hunkData, selected = data?.hunks?.[this.activeHunk];
-    if (!file || !selected?.enabled || this.diffLoading || this.loading || this.busy || this.on || window()?.platform !== "macos" || this.context !== this.contextKey()) return;
+    if (this.disposed || this.page !== "changes" || !file || !selected?.enabled || this.diffLoading || this.loading || this.busy || this.on || window()?.platform !== "macos" || this.context !== this.contextKey()) return;
     if (file.path !== data.file.path || file.section !== data.file.section) return;
-    if (captured && (captured.context !== this.context || captured.root !== this.root || captured.path !== file.path || captured.section !== file.section || captured.version !== data.version || captured.index !== selected.index || captured.patch !== selected.patch)) {
+    const range = captured?.range;
+    if (captured && (captured.context !== this.context || captured.root !== this.root || captured.path !== file.path || captured.section !== file.section || captured.version !== data.version || captured.index !== selected.index || captured.patch !== selected.patch || range !== this.linePlan?.range)) {
       this.note = "The displayed hunk changed. Refresh and select it again."; cx.notify(); return;
     }
+    if (Boolean(this.reviewSelection) !== Boolean(range)) return;
+    const action = file.section === "staged" ? "unstage" : "stage";
     openOverlay({ mod: "files-plus", kind: "dialog", width: 600, height: 330,
-      props: { role: "hunk", request: { root: this.root, on: null, action: file.section === "staged" ? "unstage" : "stage", file: { ...data.file }, version: data.version, hunk: { ...selected } } } });
+      props: { role: "hunk", request: { root: this.root, on: null, action: range ? action + "-lines" : action, file: { ...data.file }, version: data.version, hunk: { ...selected }, ...(range ? { range: { ...range } } : {}) } } });
   }
   hunkToolbar(t) {
     const data = this.hunkData, hunks = data?.hunks || [], hunk = hunks[this.activeHunk], file = this.selectedFile();
@@ -416,12 +444,20 @@ export default class Changes {
     const captured = hunk && file ? { context: this.context, root: this.root, path: file.path, section: file.section, version: data.version, index: hunk.index, patch: hunk.patch } : null;
     const action = (id, text, callback, disabled = false) => div().id(id).px(7).py(4).rounded(5).flex_none().text_size(TYPE.xs).text_color(disabled ? t.dim : t.muted)
       .when(!disabled, el => el.cursor_pointer().hover(row => row.bg(t.hover))).on_click((_event, cx) => { if (!disabled) callback(cx); }).child(text);
-    const disabled = !hunk?.enabled || this.diffLoading || this.loading || this.busy || Boolean(this.on) || window()?.platform !== "macos";
-    return h_flex().flex_none().min_h(27).px(5).gap(4).items_center()
+    const disabled = !hunk?.enabled || !captured || this.diffLoading || this.loading || this.busy || Boolean(this.on) || window()?.platform !== "macos";
+    const plan = this.linePlan, verb = file?.section === "staged" ? "Unstage" : "Stage";
+    const reason = hunk?.reason || this.hunkError || plan?.error;
+    const lines = action("git-lines-apply", verb + (plan?.count === 1 ? " line" : " lines"),
+      cx => this.openHunk(cx, { ...captured, range: plan.range }), disabled || !plan?.range);
+    if (plan?.range && !disabled) lines.bg(t.selected).text_color(t.foreground);
+    return h_flex().w_full().min_w(0).flex_wrap().flex_none().min_h(27).px(5).gap(4).items_center()
       .when(Boolean(hunk), el => el.child(action("git-hunk-prev", "↑", cx => this.moveHunk(-1, cx))).child(action("git-hunk-next", "↓", cx => this.moveHunk(1, cx)))
-        .child(div().text_size(TYPE.xs).text_color(t.dim).child(`Hunk ${this.activeHunk + 1}/${hunks.length}`))
-        .child(action("git-hunk-apply", file?.section === "staged" ? "Unstage hunk" : "Stage hunk", cx => this.openHunk(cx, captured), disabled)))
-      .child(hoverHint(t, "git-hunk", div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(hunk?.reason || this.hunkError || ""), [hunk?.header, hunk?.reason || this.hunkError || "Click a @@ header to choose a hunk. Working files are kept."].filter(Boolean).join("\n"), div().flex_1().min_w(0)));
+        .child(div().flex_none().text_size(TYPE.xs).text_color(t.dim).child(`Hunk ${this.activeHunk + 1}/${hunks.length}`))
+        .child(hoverHint(t, "git-lines", lines, reason || "Click a change, Shift-click for a range in one hunk. Replacements include both sides. Option-click for one side only."))
+        .when(!this.reviewSelection, row => row.child(action("git-hunk-apply", verb + " hunk", cx => this.openHunk(cx, captured), disabled)))
+        .when(Boolean(plan?.range), row => row.child(div().text_size(TYPE.xs).text_color(t.ansi2).child("+" + plan.after.size))
+          .child(div().text_size(TYPE.xs).text_color(t.ansi1).child("−" + plan.before.size))))
+      .child(hoverHint(t, "git-hunk", div().flex_1().min_w(0).truncate().text_size(TYPE.xs).text_color(t.dim).child(reason || ""), [hunk?.header, reason || "Click a @@ header to choose a hunk. Working files are kept."].filter(Boolean).join("\n"), div().flex_1().min_w(0)));
   }
 
   pick(file, cx, force = false) {

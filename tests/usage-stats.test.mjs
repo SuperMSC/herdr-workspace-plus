@@ -334,6 +334,7 @@ test("Stats reserves space only while waiting for the first result and fits a zo
 
 function settingsFixture() {
   const f = uiFixture(), name = "Agent-Workspace";
+  f.deps.Frost = { available: () => false };
   f.state.layout = name;
   f.deps.NumberInput = { new: element };
   f.deps.InputState = { new: ({ value }) => ({
@@ -353,6 +354,7 @@ test("the icon panel and footer use only shared preferences for the active layou
   const f = settingsFixture();
   f.open(); assert.equal(f.overlays[0].props.role, "stats-settings");
   const tree = f.render();
+  assert.equal(nodes(tree).filter(node => node.attributes.w === 36 && node.attributes.h === 20).length, 5);
   for (const id of ["claude", "codex", "agy"]) {
     const tile = find(tree, "stats-setting-stats_" + id);
     assert(find(tile, "icon-" + id)); assert.match(tile.attributes.accessibility_label, /off$/);

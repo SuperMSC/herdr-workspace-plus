@@ -1,10 +1,11 @@
 // A short-lived local transaction. Git index changes are isolated until atomic publication.
 import fs from "node:fs/promises";
 import path from "node:path";
+import { isUtf8 } from "node:buffer";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { HUNK_READ, hunkPath } from "./hunk-model.js";
+import { HUNK_READ, hunkPath, planHunkLines } from "./hunk-model.js";
 import { readHunkSource } from "./hunk-reader.js";
 import { clip } from "./text-safe.js";
 const digest = value => createHash("sha256").update(value).digest("hex");
@@ -25,7 +26,11 @@ function executeGit(root, env, deadline, signal, args, input = null) {
       clearTimeout(timer);
       if (overflow) reject(new Error("Git output exceeds the hunk action limit."));
       else if (killed) reject(new Error("Hunk action was interrupted. Refresh before retrying."));
-      else resolve({ code, stdout: Buffer.concat(output).toString("utf8"), stderr: Buffer.concat(errors).toString("utf8") });
+      else {
+        const bytes = Buffer.concat(output);
+        if (args[0] === "diff" && !isUtf8(bytes)) return reject(new Error("Select a UTF-8 text file to stage a hunk or lines."));
+        resolve({ code, stdout: bytes.toString("utf8"), stderr: Buffer.concat(errors).toString("utf8") });
+      }
     });
     child.stdin.on("error", () => {});
     child.stdin.end(input === null ? undefined : input);
@@ -35,7 +40,11 @@ function executeGit(root, env, deadline, signal, args, input = null) {
 export async function applyHunk(request, { signal, execute: suppliedExecute } = {}) {
   if (process.platform !== "darwin") throw new Error("Hunk actions currently require local macOS.");
   if (!request || typeof request.root !== "string" || !path.isAbsolute(request.root) || request.root.includes("\0") || request.on) throw new Error("A captured local repository is required.");
-  if (!["stage", "unstage"].includes(request.action) || request.file?.section !== (request.action === "stage" ? "unstaged" : "staged")) throw new Error("Invalid hunk operation.");
+  // Separate verbs prevent an older helper from applying the entire hunk.
+  const lines = request.action === "stage-lines" || request.action === "unstage-lines";
+  const reverse = request.action === "unstage" || request.action === "unstage-lines";
+  if ((!lines && !["stage", "unstage"].includes(request.action)) || lines !== Object.hasOwn(request, "range") ||
+      request.file?.section !== (reverse ? "staged" : "unstaged")) throw new Error("Invalid hunk operation.");
   hunkPath(request.file?.path);
   if (typeof request.version !== "string" || !Number.isSafeInteger(request.hunk?.index) || request.hunk.index < 0 || typeof request.hunk.patch !== "string" || request.hunk.patch.length > 100000) throw new Error("Invalid captured hunk.");
   const root = await fs.realpath(request.root), deadline = Date.now() + 8000, env = { ...process.env };
@@ -68,11 +77,12 @@ export async function applyHunk(request, { signal, execute: suppliedExecute } = 
     const current = await capture();
     const selected = current.hunks[request.hunk.index];
     if (current.version !== request.version || !selected?.enabled || selected.header !== request.hunk.header || selected.patch !== request.hunk.patch) throw new Error("This hunk or its source versions changed. Refresh and select the hunk again.");
+    const patch = lines ? planHunkLines(selected, request.range, reverse).patch : selected.patch;
     scratch = await fs.mkdtemp(path.join(path.dirname(index), ".files-plus-hunk-"));
     const alternate = path.join(scratch, "index");
     await fs.writeFile(alternate, original, { flag: "wx", mode: 0o600 });
-    const flags = ["apply", "--cached", "--whitespace=nowarn", ...(request.action === "unstage" ? ["--reverse"] : [])];
-    const options = { env: { ...env, GIT_INDEX_FILE: alternate }, input: selected.patch };
+    const flags = ["apply", "--cached", "--whitespace=nowarn", ...(reverse ? ["--reverse"] : [])];
+    const options = { env: { ...env, GIT_INDEX_FILE: alternate }, input: patch };
     await git([...flags, "--check", "-"], options);
     await git([...flags, "-"], options);
     aborted(signal);
@@ -85,7 +95,7 @@ export async function applyHunk(request, { signal, execute: suppliedExecute } = 
     if (existingLock.dev !== lockIdentity.dev || existingLock.ino !== lockIdentity.ino) throw new Error("The Git lock changed. Refresh before retrying.");
     await lock.close(); lock = null;
     await fs.rename(lockPath, index); published = true;
-    return { ok: true, action: request.action, path: request.file.path, header: selected.header };
+    return { ok: true, action: request.action, path: request.file.path, header: selected.header, ...(lines ? { range: request.range } : {}) };
   } finally {
     if (lock) await lock.close().catch(() => {});
     if (!published && lockIdentity) {

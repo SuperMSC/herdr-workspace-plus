@@ -23,15 +23,15 @@ async function indexFile(root, name, env = identity) {
   const hash = (await git(root, ["hash-object", "-w", "--no-filters", "--", name])).trim();
   await git(root, ["update-index", "--add", "--cacheinfo", `100644,${hash},${name}`], { env });
 }
-async function fixture(t, name = "file.txt", noNewline = false) {
+async function fixture(t, name = "file.txt", noNewline = false, edit = null) {
   const root = await fs.mkdtemp("/private/tmp/herdr-hunk-fixture-"); t.after(() => fs.rm(root, { recursive: true, force: true }));
   await git(root, ["init", "--quiet", "--initial-branch=main"]);
-  const before = Array.from({ length: 45 }, (_, index) => `line ${index + 1}`).join("\n") + (noNewline ? "" : "\n");
+  const before = edit?.before ?? (Array.from({ length: 45 }, (_, index) => `line ${index + 1}`).join("\n") + (noNewline ? "" : "\n"));
   await fs.writeFile(path.join(root, name), before); await fs.writeFile(path.join(root, "other.txt"), "other baseline\n");
   await indexFile(root, name); await indexFile(root, "other.txt");
   const tree = (await git(root, ["write-tree"])).trim(), commit = (await git(root, ["commit-tree", tree, "-m", "Baseline"])).trim();
   await git(root, ["update-ref", "HEAD", commit]);
-  const after = before.replace("line 2\n", "first change\n").replace("line 43\n", "second change\n");
+  const after = edit?.after ?? before.replace("line 2\n", "first change\n").replace("line 43\n", "second change\n");
   await fs.writeFile(path.join(root, name), after);
   const file = { path: name, section: "unstaged", status: "M" }, read = entry => readHunkSource((_command, args) => command(root, args), { root }, entry || file);
   const request = async (action = "stage", hunkIndex = 0) => {
@@ -40,6 +40,100 @@ async function fixture(t, name = "file.txt", noNewline = false) {
   };
   return { root, name, before, after, file, read, request };
 }
+
+const range = (start, end = start, side = "after", onlySide = false) => ({ start, end, side, onlySide });
+const lineRequest = async (f, action, selection, index = 0) => ({ ...await f.request(action, index), action: action + "-lines", range: selection });
+
+test("selecting the middle replacement of a block stages the pair, leaving its neighbours and earlier staged edits alone", async t => {
+  const f = await fixture(t, "行 🧪.txt", false, { before: "pre\na\nb\nc\nend\n", after: "pre\nA\nB\nC\nend\n" });
+  await fs.writeFile(path.join(f.root, "other.txt"), "other staged\n"); await indexFile(f.root, "other.txt");
+  const selected = await lineRequest(f, "stage", range(3));
+  assert.deepEqual((await applyHunk(selected)).range, selected.range);
+  const readIndex = () => git(f.root, ["show", `:${f.name}`]);
+  assert.equal(await readIndex(), "pre\na\nB\nc\nend\n");
+  await applyHunk(await lineRequest(f, "stage", range(2, 4, "before")));
+  assert.equal(await readIndex(), f.after);
+  await applyHunk(await lineRequest(f, "unstage", range(3, 3, "before")));
+  assert.equal(await readIndex(), "pre\nA\nb\nC\nend\n");
+  assert.equal(await git(f.root, ["show", ":other.txt"]), "other staged\n");
+  assert.equal(await fs.readFile(path.join(f.root, f.name), "utf8"), f.after);
+});
+
+test("a literal one-sided selection can stage either half of a replacement and reverse just that edit", async t => {
+  for (const [side, expected] of [["before", "head\ntail\n"], ["after", "head\nold\nnew\ntail\n"]]) {
+    const f = await fixture(t, "x", false, { before: "head\nold\ntail\n", after: "head\nnew\ntail\n" });
+    await applyHunk(await lineRequest(f, "stage", range(2, 2, side, true)));
+    assert.equal(await git(f.root, ["show", ":x"]), expected);
+    await applyHunk(await lineRequest(f, "unstage", range(side === "before" ? 2 : 3, side === "before" ? 2 : 3, side)));
+    assert.equal(await git(f.root, ["show", ":x"]), f.before);
+    assert.equal(await fs.readFile(path.join(f.root, "x"), "utf8"), f.after);
+  }
+});
+
+test("insertion and deletion ranges keep blank lines, CRLFs, tabs and missing final newlines byte-for-byte", async t => {
+  const original = "header\r\nend", changed = "header\r\nother\r\n\r\n\t猫 🐈  \r\nend";
+  for (const add of [true, false]) {
+    const f = await fixture(t, "x", false, { before: add ? original : changed, after: add ? changed : original });
+    const side = add ? "after" : "before";
+    await applyHunk(await lineRequest(f, "stage", range(3, 4, side)));
+    assert.equal(await git(f.root, ["show", ":x"]), add ? "header\r\n\r\n\t猫 🐈  \r\nend" : "header\r\nother\r\nend");
+    await applyHunk(await lineRequest(f, "unstage", range(add ? 2 : 3, add ? 3 : 4, side)));
+    assert.equal(await git(f.root, ["show", ":x"]), f.before);
+    assert.equal(await fs.readFile(path.join(f.root, "x"), "utf8"), f.after);
+  }
+});
+
+test("EOF replacements keep the correct newline marker in both directions, including the empty-file boundary", async t => {
+  for (const [before, after, selected, expected] of [
+    ["a\nb", "A\nB", range(2), "a\nB"],
+    ["a\nb\n", "A\nB", range(2), "a\nB"],
+    ["a\nb", "A\nB\n", range(1), "A\nb"],
+    ["", "a\nb", range(2), "b"],
+    ["a\nb", "", range(1, 1, "before"), "b"],
+  ]) {
+    const f = await fixture(t, "x", false, { before, after });
+    await applyHunk(await lineRequest(f, "stage", selected));
+    assert.equal(await git(f.root, ["show", ":x"]), expected);
+    await applyHunk(await lineRequest(f, "unstage", before === "" ? range(1) : selected));
+    assert.equal(await git(f.root, ["show", ":x"]), before);
+  }
+});
+
+test("partial patches start at the index position even when an earlier hunk shifts repeated context", async t => {
+  const repeated = "same\n".repeat(28);
+  const f = await fixture(t, "x", false, { before: repeated, after: "extra\nextra2\n" + "same\n".repeat(17) + "X\nY\n" + "same\n".repeat(11) });
+  const staged = "same\n".repeat(17) + "Y\n" + "same\n".repeat(11);
+  await applyHunk(await lineRequest(f, "stage", range(21), 1));
+  assert.equal(await git(f.root, ["show", ":x"]), staged);
+  await indexFile(f.root, "x");
+  await applyHunk(await lineRequest(f, "unstage", range(20), 1));
+  assert.equal(await git(f.root, ["show", ":x"]), "extra\nextra2\n" + staged);
+});
+
+test("non-UTF-8 additions are refused instead of staging a replacement character", async t => {
+  const f = await fixture(t, "x", false, { before: "one\n", after: Buffer.from([0x6f, 0x6e, 0x65, 10, 255, 10]) });
+  const selected = await lineRequest(f, "stage", range(2));
+  const original = await fs.readFile(path.join(f.root, ".git/index"));
+  await assert.rejects(applyHunk(selected), /UTF-8/);
+  assert.deepEqual(await fs.readFile(path.join(f.root, ".git/index")), original);
+  assert.deepEqual(await fs.readFile(path.join(f.root, "x")), f.after);
+});
+
+test("missing, out-of-hunk, context-only, stale and unsafe EOF selections never fall back to a full hunk", async t => {
+  const f = await fixture(t, "x", false, { before: "keep\nold", after: "keep\nold\nextra\n" });
+  const request = await lineRequest(f, "stage", range(2));
+  const original = await fs.readFile(path.join(f.root, ".git/index"));
+  for (const selection of [null, range(0), range(1), range(2, 99), range(2, 1), range(2.5), range(2, 2, "both"), range(3)]) {
+    await assert.rejects(applyHunk({ ...request, range: selection }), /select|newline/i);
+  }
+  const { range: _range, ...missing } = request;
+  await assert.rejects(applyHunk(missing), /operation/);
+  await assert.rejects(applyHunk({ ...request, action: "stage" }), /operation/);
+  await fs.appendFile(path.join(f.root, "x"), "later\n");
+  await assert.rejects(applyHunk(request), /changed/i);
+  assert.deepEqual(await fs.readFile(path.join(f.root, ".git/index")), original);
+  await assert.rejects(fs.stat(path.join(f.root, ".git/index.lock")), { code: "ENOENT" });
+});
 
 test("one hunk stages and unstages without changing working content or another staged file", async t => {
   const f = await fixture(t);

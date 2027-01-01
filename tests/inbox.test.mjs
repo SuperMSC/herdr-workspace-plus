@@ -1,11 +1,97 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as inbox from "../mods/sessions-plus/inbox-model.js";
+import { inboxSnapshot, inboxView, updateInbox } from "../mods/sessions-plus/inbox-state.js";
 import { createInboxClient } from "../mods/sessions-plus/inbox-client.js";
 import { recapKey, recapView } from "../mods/sessions-plus/recap-model.js";
 
 const { INBOX_LIMITS } = inbox, NOW = 1800000000000;
 const key = n => recapKey({ address: "t" + n, created: n });
+
+function updates(saved, { status = "done", since = NOW - 1000, now = NOW, created = 1, ...other } = {}) {
+  const agents = [{ address: "t1", title: "Build", space: "A", status, since, seq: 4 }];
+  const terminals = [{ address: "t1", state: "live", created_ms: created }];
+  return inboxSnapshot({ saved, agents, terminals, now, ...other });
+}
+
+test("finished notices survive native seen, restart and renames without ongoing shared writes", () => {
+  const initial = updates(), persisted = JSON.parse(JSON.stringify(initial.state));
+  assert.equal(updates(persisted).state, persisted);
+  const idle = updates(persisted, { status: "idle" });
+  assert.equal(idle.cards[0].bucket, "unread");
+  assert.equal(idle.snapshot.items[0].status, "idle");
+  const read = updateInbox(idle, "read", idle.cards);
+  assert.equal(updates(read, { status: "idle" }).cards[0].bucket, "read");
+  assert.equal(updates(read, { status: "working" }).cards.length, 0);
+  const next = updates(read, { since: NOW });
+  assert.equal(next.cards[0].bucket, "unread");
+  assert.equal(updateInbox(next, "dismiss", initial.cards), next.state);
+  const auto = updateInbox(initial, "auto");
+  const seen = updates(auto, { status: "idle" });
+  assert.equal(seen.cards[0].bucket, "read");
+  const manual = updateInbox(seen, "unread", seen.cards);
+  assert.equal(updates(manual, { status: "idle" }).cards[0].bucket, "unread");
+});
+
+test("both snoozes expire at the selected time, including after restart, while a fresh wait breaks through", () => {
+  for (const [command, delay] of [["15m", 900000], ["1h", 3600000]]) {
+    const status = "blocked", first = updates(null, { status });
+    const saved = JSON.parse(JSON.stringify(updateInbox(first, command, first.cards)));
+    const before = updates(saved, { status, now: NOW + delay - 1 });
+    assert.equal(before.state, saved);
+    assert.equal(before.cards[0].bucket, "snoozed");
+    assert.equal(updates(saved, { status, now: NOW + delay }).cards[0].bucket, "unread");
+    assert.equal(updates(saved, { status, since: NOW + 2 }).cards[0].bucket, "unread");
+    assert.equal(updates(saved, { status: "idle" }).cards.length, 0);
+    assert.equal(updates(saved, { status: "error" }).cards[0].bucket, "unread");
+    const restored = updateInbox(before, "unread", before.cards);
+    assert.equal(updates(restored, { status }).cards[0].bucket, "unread");
+  }
+});
+
+test("saved rows are inert when closed or offline and cannot target an address reused by another terminal", () => {
+  const original = updates(), saved = updateInbox(original, "read", original.cards);
+  const reopened = updates(saved, { created: 2 });
+  assert.equal(reopened.cards[0].bucket, "unread");
+  assert.equal(reopened.cards[1].closed, true);
+  assert.equal(reopened.cards[1].bucket, "read");
+  assert.equal(reopened.cards[1].canReply, false);
+  const dismissed = updateInbox(reopened, "dismiss", [reopened.cards[1]]);
+  assert.equal(updates(dismissed, { created: 2 }).cards.length, 1);
+  const gone = { agents: [], terminals: [] };
+  const offline = updates(saved, { ...gone, machines: [{ name: null, layout: "unavailable" }] });
+  assert.equal(offline.cards[0].offline, true);
+  assert.equal(updates(saved, { ...gone, now: NOW + INBOX_LIMITS.age + 1 }).cards.length, 0);
+  assert.equal(updates(updateInbox(original, "dismiss", original.cards)).cards.length, 0);
+  assert.equal(updates(updateInbox(original, "dismiss", original.cards), { since: NOW }).cards.length, 1);
+});
+
+test("unread counts respect scope, folded groups and Settle, and only include the captured set on read all", () => {
+  const agents = ["blocked", "done", "error", "done"].map((status, i) => ({ address: "t" + (i + 1), status, since: NOW, space: i === 3 ? "B" : "A" }));
+  const terminals = agents.map(({ address }, i) => ({ address, state: "live", created_ms: i + 1 }));
+  const settled = inbox.settle({}, { address: "t3", created: 3, status: "blocked", error: true, since: NOW }, NOW);
+  const data = updates(null, { agents, terminals, settled });
+  const view = inboxView(data, { spaceId: "A", tab: "unread", folded: new Set(["blocked"]), inbox: true, settled });
+  assert.equal(view.pending, 2); assert.equal(view.elsewhere, 1);
+  assert.deepEqual(view.items.map(item => item.address), ["t2"]);
+  agents[0].since++;
+  const changed = updates(data.state, { agents, terminals, settled });
+  const after = updates(updateInbox(changed, "read", view.unread), { agents, terminals, settled });
+  assert.deepEqual(inboxView(after, { inbox: true, tab: "read", settled }).counts, { unread: 2, snoozed: 0, read: 1 });
+});
+
+test("the 100-event limit is stable across polls without saving screen output or tracking unverified identities", () => {
+  const agents = Array.from({ length: 125 }, (_, i) => ({ address: "t" + i, status: "done", since: NOW - i }));
+  const terminals = agents.map(({ address }, i) => ({ address, state: "live", created_ms: i + 1, screen: "private text" }));
+  const data = updates(null, { agents, terminals });
+  assert.equal(data.cards.length, 100);
+  assert.equal(data.limited, true);
+  const after = updates(data.state, { agents, terminals, now: NOW + 20000 });
+  assert.equal(after.state, data.state);
+  assert.equal(Object.keys(after.state.events).length, 100);
+  assert.doesNotMatch(JSON.stringify(data.state), /private text/);
+  assert.equal(updates(null, { terminals: [] }).state, null);
+});
 
 test("threads keep 20 entries per agent, the 40 most recent agents and expire after 14 days", () => {
   let state = inbox.emptyThreads();

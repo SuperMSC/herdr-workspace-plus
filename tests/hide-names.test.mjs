@@ -235,13 +235,13 @@ test("Tools lists Hide names after Screenshot mode, shows its state and toggles 
   const names = namesFixture(false, HOME), overlays = [];
   const Tools = load("sessions-plus/tools", { globalThis: { window: { viewport_size: () => ({ width: 1200, height: 900 }) } }, div: element, h_flex: element, v_flex: element, theme: () => ({}),
     openOverlay: spec => overlays.push(spec), closeOverlay() {}, settings: () => ({ zoom: 1 }), privacyToggle() {}, shared: () => undefined, setShared() {},
-    namesHidden: names.namesHidden, namesToggle: names.namesToggle, AUTO_TITLES_ENABLED: "titles" });
+    privacyEnabled: () => false, namesHidden: names.namesHidden, namesToggle: names.namesToggle, AUTO_TITLES_ENABLED: "titles" });
   const view = new Tools(); view.init({}, { focus_handle: () => ({ focus() {} }) });
   let tree = view.render();
   const row = find(tree, "tool-hide-names");
-  assert(shown(row).includes("Hide names · Off")); assert.match(row.attrs.tooltip, /not aliased; use Screenshot mode/);
+  assert(shown(row).includes("Hide names")); assert.equal(row.attrs.accessibility_label, "Hide names, off"); assert.match(row.attrs.tooltip, /not aliased; use Screenshot mode/);
   row.events.on_click(); assert.equal(names.namesHidden(), true); assert.equal(overlays.length, 0);
-  tree = view.render(); assert(shown(find(tree, "tool-hide-names")).includes("Hide names · On"));
+  tree = view.render(); assert.equal(find(tree, "tool-hide-names").attrs.accessibility_label, "Hide names, on");
 });
 
 test("Agents and the quick launcher draw aliases while activation keeps the real target", () => {

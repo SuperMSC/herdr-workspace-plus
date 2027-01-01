@@ -283,6 +283,8 @@ test("Status shows cards only after quota arrives and restores each provider's s
   assert.deepEqual(f.state["sessions-plus.quota-hidden"], ["codex"]);
   assert.equal(f.find("quota-show-codex").attributes.bg, "surface");
   assert.equal(f.find("quota-show-claude").attributes.bg, "selected");
+  assert.match(f.find("quota-show-codex").attributes.accessibility_label, /, off$/);
+  assert.match(f.find("quota-show-claude").attributes.accessibility_label, /, on$/);
   await f.finish();
   const restored = quotaFixture(f.state);
   assert.deepEqual(restored.providers(), []);

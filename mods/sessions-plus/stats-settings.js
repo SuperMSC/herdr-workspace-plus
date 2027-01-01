@@ -1,4 +1,4 @@
-import { hoverHint, openOverlay, field } from "./glass.js";
+import { hoverHint, openOverlay, field, switchTrack } from "./glass.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, NumberInput } from "gpui-base";
 import { checking, closeOverlay, setShared, settings, shared, theme } from "herdr";
@@ -7,6 +7,7 @@ import { PROVIDERS } from "./model.js";
 import { providerIcon } from "./icons.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
+import Frost from "./frost.js";
 
 const keys = ["status_stats", "usage_stats", ...Object.keys(PROVIDERS).map(id => `stats_${id}`)];
 const storageKey = layout => `sessions-plus.stats.v1:${layout}`;
@@ -16,12 +17,13 @@ export default class StatsSettings {
     const size = globalThis.window?.viewport_size?.() ?? { width: 900, height: 700 };
     const zoom = Number(settings().zoom) || 1;
     openOverlay({ mod: "sessions-plus", kind: "dialog", props: { role: "stats-settings" },
-      width: Math.min(542, size.width / zoom * .94), height: Math.min(434, size.height / zoom * .92) });
+      width: Math.min(542, size.width / zoom * .94), height: Math.min(Frost.available() ? 586 : 434, size.height / zoom * .92) });
   }
 
   init(p, cx) {
     this.p = p; this.layout = shared("layout");
     this.handle = cx.focus_handle(); this.handle.focus();
+    if (this.layout && Frost.available()) this.frost = new Frost(this.layout, p.node);
     this.interval = InputState.new({ value: String(StatsSettings.values().intervalMinutes) });
     this.interval.set_min(1); this.interval.set_max(MAX_STATS_MINUTES); this.interval.set_step(1);
     this.interval.on("submit", (_e, cx) => this.commitInterval(cx));
@@ -47,6 +49,7 @@ export default class StatsSettings {
   }
 
   close() {
+    this.frost?.close();
     this.commitInterval();
     this.interval?.release(); this.interval = null;
   }
@@ -69,23 +72,22 @@ export default class StatsSettings {
       .cursor_pointer().text_color(t.muted).hover(el => el.bg(t.hover).text_color(t.foreground))
       .accessibility_label(hint).child(symbol);
     const edit = (el, key, label) => el.id(`stats-setting-${key}`).accessibility_label(`${label}, ${active[key] ? "on" : "off"}`)
+      .when(!ready, el => el.disabled(true).opacity(.55))
       .when(ready, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click((_event, cx) => this.save(key, cx)));
     const row = (key, label, hint) => edit(h_flex().flex_none().items_center().gap(12).px(10).py(10).rounded(8), key, label)
       .child(v_flex().flex_1().min_w(0).gap(3).child(div().font_medium().child(label))
         .child(div().text_size(TYPE.sm).text_color(t.muted).child(hint)))
-      .child(h_flex().w(34).h(20).flex_none().p(2).rounded(10).items_center().bg(active[key] ? t.accent : t.border)
-        .when(active[key], el => el.justify_end()).child(div().size(16).rounded(8).bg(active[key] ? t.accent_foreground : t.muted)));
+      .child(switchTrack(t, active[key]));
     const tile = id => {
       const key = `stats_${id}`, on = active[key], label = PROVIDERS[id];
       return edit(v_flex().flex_1().min_w(114).gap(5).p(10).rounded(9)
         .bg(on ? t.selected : t.glass_side ? t.hover : t.raised), key, label)
         .child(h_flex().items_center().justify_between().mb(3).child(providerIcon(id, 24, 23))
-          .child(div().size(16).rounded(8).border_1().border_color(on ? t.accent : t.muted).flex().items_center().justify_center()
-            .when(on, el => el.bg(t.accent).text_color(t.accent_foreground).child(svg("mods/workspace-chrome/check.svg").size(12)))))
+          .child(switchTrack(t, on)))
         .child(div().font_medium().truncate().child(label))
         .child(div().text_size(TYPE.sm).text_color(t.muted).child(id === "agy" ? "Quota only" : "Quota and usage"));
     };
-    const note = !ready ? "The layout changed. Reopen CLI statistics."
+    const note = !ready ? "The layout changed. Reopen Workspace settings."
       : active.usage_stats && !enabled.some(id => id !== "agy") ? "Select Claude Code or Codex for usage."
       : active.status_stats && !enabled.length ? "Select a CLI to show its quota." : "Changes save automatically for this layout.";
     return v_flex().id("stats-settings").size_full().min_h(0).p(14).gap(10).bg(t.surface).text_size(TYPE.md).text_color(t.foreground)
@@ -93,11 +95,13 @@ export default class StatsSettings {
       .child(h_flex().flex_none().items_center().px(4).gap(9)
         .child(h_flex().size(28).rounded(8).bg(t.raised).items_center().justify_center()
           .child(svg("mods/sessions-plus/stats-settings.svg").size(17).text_color(t.accent)))
-        .child(div().flex_1().text_size(TYPE.lg).font_semibold().child("CLI statistics"))
-        .child(hoverHint(t, "stats-reset", div().id("stats-reset").px(9).py(4).rounded(6).text_size(TYPE.sm).text_color(t.muted).child("Reset all")
+        .child(div().flex_1().text_size(TYPE.lg).font_semibold().child(this.frost ? "Workspace settings" : "CLI statistics"))
+        .child(hoverHint(t, "stats-reset", div().id("stats-reset").px(9).py(4).rounded(6).text_size(TYPE.sm).text_color(t.muted).child("Reset stats")
           .when(!ready || !canReset, el => el.disabled(true).opacity(.55))
           .when(ready && canReset, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click((_e, cx) => this.save(null, cx))), "Turn off all five switches and restore the 15 min interval")))
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("stats-settings-options").flex_1().min_h(0).gap(10)
+        .when(Boolean(this.frost), el => el.child(this.frost.render(t, ready))
+          .child(div().flex_none().px(4).pt(4).font_semibold().child("CLI statistics")))
         .child(v_flex().flex_none().p(2).rounded(10).bg(t.glass_side ? t.hover : t.raised)
           .child(row("status_stats", "Status bar stats", "Show quota and reset times in the status bar."))
           .child(div().mx(10).h(1).bg(t.border))

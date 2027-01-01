@@ -1,4 +1,4 @@
-import { hoverHint, hasCompanion, workspaceDialog, menuSurface, menuRow, stepRow, tick, openOverlay, onSide } from "./glass.js";
+import { hoverHint, hasCompanion, workspaceDialog, menuSurface, menuRow, stepRow, tick, switchTrack, openOverlay, onSide } from "./glass.js";
 // Popup menus for Project Spaces: a space's menu, a project group's menu, and the view menu.
 // Each is the same mod opened as an overlay with props.role; changes go through shared state.
 
@@ -135,14 +135,14 @@ function viewItems(p) {
   const items = [{ section: "Display" }];
   for (const density of DENSITIES) items.push({ label: density.label, checked: projectDensity(shared(DENSITY_KEY)) === density.id, keep: true, act: () => setShared(DENSITY_KEY, density.id) });
   const icons = shared(ICONS_KEY) !== false;
-  items.push({ label: "Project icons", checked: icons, keep: true, act: () => setShared(ICONS_KEY, shared(ICONS_KEY) === false) });
+  items.push({ label: "Project icons", checked: icons, toggle: true, keep: true, act: () => setShared(ICONS_KEY, shared(ICONS_KEY) === false) });
   if (p.unified) {
     const limit = recentLimit(shared(RECENT_LIMIT_KEY));
     items.push({ label: "Recently closed · " + (limit || "Off") + "…", icon: "chevron-right", act: () =>
       openPrompt({ action: "recent-limit", title: "Recently closed", value: String(limit) }) });
     for (const [key, title] of [["preview", "Preview on hover"], ["follow", "Follow active agent"]]) {
       const setting = "project-spaces." + key + ".v1";
-      items.push({ label: title, checked: shared(setting) !== false, keep: true, act: () => setShared(setting, shared(setting) === false) });
+      items.push({ label: title, checked: shared(setting) !== false, toggle: true, keep: true, act: () => setShared(setting, shared(setting) === false) });
     }
   }
   items.push({ section: "Group by" });
@@ -249,9 +249,10 @@ export class Menu {
         .text_color(tint)
         .on_click((_e, cx) => this.choose(i, cx, it))
         .child(it.checked !== undefined
-          ? h_flex().size(14).flex_none().items_center().justify_center().child(tick(t, it.checked))
+          ? h_flex().size(14).flex_none().items_center().justify_center().when(!it.toggle, el => el.child(tick(t, it.checked)))
           : svg(icon(it.icon ?? "terminal")).size(14).flex_none().text_color(it.danger ? t.ansi1 : t.glass_side && i === this.at ? t.accent : t.muted))
         .child(div().flex_1().min_w(0).truncate().child(it.label))
+        .when(it.toggle, el => el.accessibility_label(`${it.label}, ${it.checked ? "on" : "off"}`).child(switchTrack(t, it.checked)))
         .when(Boolean(it.hint), el => el.child(div().flex_none().max_w(110).truncate().text_size(TYPE.sm).text_color(t.dim).child(it.hint)));
     });
     if (itemsHeight(list) + 10 <= (this.p.menuHeight ?? Infinity)) return body.children(rows);

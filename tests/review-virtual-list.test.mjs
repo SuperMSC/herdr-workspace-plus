@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import * as review from "../mods/files-plus/review-model.js";
 import * as git from "../mods/files-plus/git-model.js";
+import { patchHunks, planHunkLines } from "../mods/files-plus/hunk-model.js";
 
 async function harness(mode = "inline") {
   let renderingItems = false;
@@ -31,7 +32,7 @@ async function harness(mode = "inline") {
   const dependencies = { div: element, h_flex: element, Scrollbar: { vertical: element }, v_virtual_list };
   const source = (await readFile(new URL("../mods/files-plus/git-diff.js", import.meta.url), "utf8")).replace(/^import .+;$/gm, "").replaceAll("export function ", "function ");
   const { diffView } = uiFunction(...Object.keys(dependencies), `${source}\nreturn { diffView };`)(...Object.values(dependencies));
-  const changesDependencies = { ...git, ...review, div: element, shared: () => null, openOverlay: value => overlays.push(value) };
+  const changesDependencies = { ...git, ...review, planHunkLines, div: element, h_flex: element, window: () => ({ platform: "macos" }), shared: () => null, openOverlay: value => overlays.push(value) };
   const changesSource = (await readFile(new URL("../mods/files-plus/changes.js", import.meta.url), "utf8")).replace(/^import .+;$/gm, "").replace("export default class Changes {", "return class Changes {");
   const Changes = uiFunction(...Object.keys(changesDependencies), changesSource)(...Object.values(changesDependencies));
   const view = new Changes(), file = { path: "src/file.js", section: "unstaged" };
@@ -83,6 +84,84 @@ test("Alt-click picks Before for inline context and stale frame keys cannot redi
   f.click(1, { alt: true }); assert.equal(f.view.reviewSelection.side, "before");
   f.view.reviewSelection = null; f.view.diffRequest++;
   f.click(3); assert.equal(f.view.reviewSelection, null); assert.equal(f.overlays.length, 0);
+});
+
+const button = (node, id) => {
+  if (!node || typeof node !== "object") return;
+  if (node.attributes.id === id) return node;
+  return node.raw.children.map(child => button(child, id)).find(Boolean);
+};
+
+async function writable(mode, section = "unstaged") {
+  const f = await harness(mode), { view } = f;
+  const file = view.files[0] = { ...view.files[0], section, status: "M" };
+  const lines = ["@@ -1,2 +1,3 @@", " keep", "-old", "+new", "+extra"];
+  const path = file.path;
+  const patch = [`diff --git a/${path} b/${path}`, `index ${"1".repeat(40)}..${"2".repeat(40)} 100644`, `--- a/${path}`, `+++ b/${path}`, ...lines, ""].join("\n");
+  const source = { cwd: view.root, on: null };
+  const hunk = { file, version: "verified", hunks: patchHunks(patch) };
+  Object.assign(view, { section, source, context: JSON.stringify(source), reviewComplete: true, reviewVersions: {}, hunkData: hunk, activeHunk: 0 });
+  view.reader = () => ({ reviewVersion: async () => "verified-version", diff: async () => ({ lines, hunk }) });
+  return { ...f, action: id => button(view.hunkToolbar({}), id) };
+}
+
+test("inline and split clicks pair replacements, keep comment anchors independent and capture only the intended lines", async () => {
+  for (const mode of ["inline", "split"]) {
+    const f = await writable(mode), index = mode === "inline" ? 3 : 2;
+    const oldWhole = f.action("git-hunk-apply");
+    f.action("git-lines-apply").events.on_click({}, f.cx);
+    assert.equal(f.overlays.length, 0);
+    f.click(index);
+    assert.equal(f.view.reviewLineState({ old: 2 }, "before").selected, true);
+    assert.equal(f.view.reviewLineState({ next: 2 }, "after").selected, true);
+    assert.deepEqual(f.view.reviewSelection, { side: "after", start: 2, end: 2, anchor: 2 });
+    assert.equal(f.action("git-hunk-apply"), undefined);
+    oldWhole.events.on_click({}, f.cx);
+    const oldLine = f.action("git-lines-apply");
+    assert.deepEqual(oldLine.raw.children, ["Stage line"]);
+    f.click(index + 1, { shift: true });
+    oldLine.events.on_click({}, f.cx);
+    assert.equal(f.overlays.length, 0);
+    assert.equal(f.view.linePlan.count, 2);
+    f.action("git-lines-apply").events.on_click({}, f.cx);
+    const request = f.overlays[0].props.request;
+    assert.equal(request.action, "stage-lines");
+    assert.deepEqual(request.range, { side: "after", start: 2, end: 3, onlySide: false });
+    f.click(0);
+    assert.equal(f.view.reviewSelection, null);
+    assert.ok(f.action("git-hunk-apply"));
+    assert.equal(request.range.end, 3);
+  }
+});
+
+test("one-sided unstage, unchanged refresh, invalid selection and stale action guards", async () => {
+  const f = await writable("split", "staged"), { view, cx } = f;
+  f.click(2, { x: 50, alt: true });
+  assert.equal(view.reviewLineState({ next: 2 }, "after").selected, false);
+  const selected = f.action("git-lines-apply");
+  assert.deepEqual(selected.raw.children, ["Unstage line"]);
+  await view.load(view.open, view.context);
+  assert.equal(view.linePlan.before.size, 1);
+  for (const [field, value] of [["on", "remote"], ["page", "history"], ["diffLoading", true], ["busy", true], ["disposed", true]]) {
+    const original = view[field]; view[field] = value;
+    selected.events.on_click({}, cx);
+    view[field] = original;
+  }
+  assert.equal(f.overlays.length, 0);
+  f.action("git-lines-apply").events.on_click({}, cx);
+  assert.equal(f.overlays[0].props.request.action, "unstage-lines");
+  assert.deepEqual(f.overlays[0].props.request.range, { side: "before", start: 2, end: 2, onlySide: true });
+  view.selectReviewLine(view.rawRows[1], "after", {}, cx);
+  assert.match(view.linePlan.error, /changed line/);
+  f.action("git-lines-apply").events.on_click({}, cx);
+  assert.equal(f.action("git-hunk-apply"), undefined);
+  view.selectReviewLine(view.rawRows[3], "after", {}, cx);
+  const old = f.action("git-lines-apply");
+  view.hunkData = { ...view.hunkData, version: "stale" };
+  await view.load(view.open, view.context);
+  assert.equal(view.reviewSelection, null);
+  old.events.on_click({}, cx);
+  assert.equal(f.overlays.length, 1);
 });
 
 test("lines that changed together make one block, round where it ends and flat between red and green", async () => {

@@ -1,4 +1,4 @@
-import { hoverHint } from "./glass.js";
+import { hoverHint, switchTrack } from "./glass.js";
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -136,9 +136,13 @@ export default class Quota {
       .when(!managed, el => el.child(h_flex().px(8).pb(4).flex_none().child(button("quota-agents", `Agents ${this.showAgents ? "▴" : "▾"}`, this.showAgents, (_e, cx) => { this.showAgents = !this.showAgents; cx.notify(); }))))
       .when(!managed && this.showAgents, el => el.child(v_flex().px(8).pb(5).gap(4).flex_none()
         .child(div().text_size(TYPE.xs).text_color(t.dim).child("Show account quota for"))
-        .child(h_flex().gap(4).children(Object.keys(PROVIDERS).map(provider => button(`quota-show-${provider}`,
-          h_flex().items_center().gap(4).child(div().child(visible.includes(provider) ? "✓" : "○")).child(providerIcon(provider, 16, 14)).child(div().min_w(0).truncate().child(provider === "claude" ? "Claude" : PROVIDERS[provider])),
-          visible.includes(provider), (_e, cx) => this.toggleProvider(provider, cx)).flex_1().min_w(0))))))
+        .child(h_flex().flex_wrap().gap(4).children(Object.keys(PROVIDERS).map(provider => {
+          const on = visible.includes(provider), label = provider === "claude" ? "Claude" : PROVIDERS[provider];
+          const row = h_flex().items_center().gap(5).child(providerIcon(provider, 16, 14))
+            .child(div().flex_1().min_w(0).truncate().child(label)).child(switchTrack(t, on));
+          return button(`quota-show-${provider}`, row, on, (_e, cx) => this.toggleProvider(provider, cx))
+            .accessibility_label(`${PROVIDERS[provider]}, ${on ? "on" : "off"}`).flex_1().min_w(130);
+        })))))
       .child(v_flex().id("quota-cards").when(this.p.statusbar, el => el.flex_initial()).when(!this.p.statusbar, el => el.flex_1()).min_h(0).overflow_y_scrollbar().p(8).gap(9).pr(16).children(available.map(card))
         .when(!available.length, el => el.child(div().p(10).text_color(t.muted).child(!visible.length ? "All agents are hidden. Open Agents to show account quota." : loading ? "Reading account quota…" : "No account quota to show."))))
       .child(div().px(10).py(7).text_size(TYPE.xs).text_color(t.dim).flex_none().child(window()?.platform === "macos" ? `Local accounts · Refreshes every ${minutes} min${this.p.statusbar ? "" : " while Status is shown"}` : "Account quota currently requires macOS"));

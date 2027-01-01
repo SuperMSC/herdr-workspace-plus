@@ -74,19 +74,18 @@ test("the glass layout has a compact terminal and level footers, and keeps your 
   assert.equal(find(glassLayout(plainSheet({ projects: true, agents: true })), "sidebar-lists").padding, 0);
 });
 
-test("Look offers how much shows through the window, and starts without it where the system cannot blur it", () => {
-  for (const [platform, value] of [["darwin", "soft"], ["win32", "soft"], ["linux", "off"]]) {
-    const layout = glassLayout({ ...plainSheet(), id: "mine" }, { platform }), { frosted } = layout.options;
+test("packaged glass starts at 8% where the system blurs and keeps the percentage on rebuild", () => {
+  for (const [platform, image] of [["darwin", "deep-blue-soft.webp"], ["win32", "deep-blue-soft.webp"], ["linux", "deep-blue.jpg"]]) {
+    const layout = glassLayout({ ...plainSheet(), id: "mine" }, { platform });
     assert.equal(layout.window_blur, true);
-    assert.equal(frosted.default, value); assert.deepEqual(frosted.choices.map(choice => choice.value), ["off", "soft", "clear"]);
-    // "Off" is the solid picture the layout has by itself. The others change only that picture, on the layout's root.
-    const pictures = Object.fromEntries(Object.entries(frosted.set).map(([key, patch]) => [key, patch.mine.background]));
-    assert.deepEqual(Object.keys(pictures), ["soft", "clear"]); assert.match(layout.background.image, /deep-blue\.jpg$/);
-    for (const picture of Object.values(pictures)) {
-      assert.equal(picture.fit, "cover"); assert.notEqual(picture.image, layout.background.image);
-      assert(existsSync(join(repo, picture.image)), picture.image);
-    }
-    assert.notEqual(pictures.soft.image, pictures.clear.image);
+    assert.equal(layout.options.frosted, undefined);
+    assert.equal(layout.background.image, "mods/files-plus/glass/" + image);
+    assert(existsSync(join(repo, layout.background.image)));
+  }
+  for (const image of ["mods/files-plus/glass/deep-blue.jpg", "mods/files-plus/glass/deep-blue-clear.webp", "data/agent-workspace-glass/deep-blue-37.webp"]) {
+    const layout = glassLayout(plainSheet(), { kept: { image, fit: "contain" } });
+    assert.deepEqual(layout.background, { image, fit: "contain" });
+    assert.equal(layout.window_blur, true);
   }
 });
 
@@ -102,9 +101,9 @@ test("the glass layout keeps your own picture, with cards under the lists too, a
   // Nothing behind the window shows through, so there is nothing to choose.
   assert.equal(layout.window_blur, undefined); assert.equal(layout.options.frosted, undefined); assert(existsSync(join(repo, layout.preview)));
   const background = value => glassLayout({ ...plainSheet(), background: value }).background;
-  assert.deepEqual(background("#101014"), background("chrome")); assert.match(background("chrome").image, /deep-blue\.jpg$/);
+  assert.deepEqual(background("#101014"), background("chrome")); assert.deepEqual(background("chrome"), glassLayout(plainSheet()).background);
   // The pack's own pictures are not yours.
-  for (const image of ["graphite.jpg", "obsidian-blue.jpg", "deep-blue-soft.webp"]) assert.deepEqual(background({ image: "mods/files-plus/glass/" + image, fit: "cover" }), background("chrome"));
+  for (const image of ["graphite.jpg", "obsidian-blue.jpg"]) assert.deepEqual(background({ image: "mods/files-plus/glass/" + image, fit: "cover" }), background("chrome"));
 });
 
 test("a card is lit from its top left corner, and its far corner returns less than half of that", t => {
@@ -221,9 +220,9 @@ test("configure-toolbar turns an installed layout into glass under its own name 
     assert.deepEqual(f.backups(), [plain]); assert.equal(f.read("keys.json"), keys);
     assert.deepEqual(f.state().folders, [[".agent-workspace-backups", "Agent-Workspace.json"], ["agent-workspace-tabs", ...CARD_MODS, "sheet-tabs"].sort()]);
 
-    // From then on the layout is yours: a rerun only brings the tab bar up to date, and says why a picture does not show.
+    // From then on the layout is yours: a rerun only brings the tab bar up to date, and leaves your picture alone.
     f.save({ ...f.layout(), background: { image: "pictures/mine.jpg" }, terminal_padding: [6, 18] });
-    const edited = f.read(LAYOUT), hint = "  Settings > Look > Frosted window covers your own picture unless it is off\\. node update\\.mjs --rebuild-layout .*\\.\n$";
+    const edited = f.read(LAYOUT), hint = "$";
     assert.match(f.run(), new RegExp("^Already has the glass look: .*Agent-Workspace\\.json\n" + hint));
     f.write(BAR, TAB_BAR);
     assert.match(f.run(), new RegExp("^Already has the glass look: .*\n  Updated .*main\\.js\\.\n" + hint));
@@ -296,7 +295,6 @@ test("a layout still in an earlier look gets the present one, with a backup, and
     }
     // The choice of 4 becomes the layout's own, with what you changed in it.
     gapsOf(mine).set[4].main.content.pane.background = find(wanted, "main").content.pane.background = "#000000cc";
-    for (const patch of Object.values(wanted.options.frosted.set)) patch.root.background.fit = "contain";
     // The panes were framed in the border color, so one of your own goes on framing them.
     for (const layout of [mine, wanted]) layout.colors.border = "#ff0000";
     find(wanted, "main").content.pane.border = { width: 1, color: "border" };
@@ -313,7 +311,7 @@ test("a layout still in an earlier look gets the present one, with a backup, and
     assert.equal(find(elsewhere, "panel").background, "#101010"); assert.equal(find(elsewhere, "panel").radius, 14); assert.equal(find(elsewhere, "sheet").gap, 4);
     // Without the blur what is behind the window would be readable, so then it starts solid.
     const sharp = { ...earlierLayout(look), window_blur: false };
-    assert.equal(renewGlass(sharp, "darwin"), true); assert.equal(sharp.window_blur, false); assert.equal(sharp.options.frosted.default, "off");
+    assert.equal(renewGlass(sharp, "darwin"), true); assert.equal(sharp.window_blur, false); assert.match(sharp.background.image, /deep-blue\.jpg$/);
     assert.equal(renewGlass(mine), true); assert.deepEqual(mine, wanted);
     assert.equal(renewGlass(mine), false);
   }

@@ -4,6 +4,7 @@ import test from "node:test";
 import { uiFunction, namesFixture } from "./helpers/ui-function.mjs";
 import * as model from "../mods/sessions-plus/recap-model.js";
 import * as inboxModel from "../mods/sessions-plus/inbox-model.js";
+import { INBOX_STATE } from "../mods/sessions-plus/inbox-state.js";
 import { createInboxClient } from "../mods/sessions-plus/inbox-client.js";
 import { launcherRows } from "../mods/sessions-plus/launcher-model.js";
 import { TYPE } from "../mods/sessions-plus/type-scale.js";
@@ -95,7 +96,8 @@ function recapFixture({
         value: () => value,
         set_value(next) { value = next; },
         on(name, fn) { events[name] = fn; },
-        focus() { handleFocused = false; },
+        focus() { handleFocused = false; events.focus?.({}, cx); },
+        blur() { handleFocused = true; events.blur?.({}, cx); },
         release() { released = true; },
         isReleased: () => released,
         type(next) { value = next; events.change?.({}, cx); },
@@ -117,6 +119,7 @@ function recapFixture({
     h_flex: element,
     v_flex: element,
     Input: { new: input => element().id(`input-${input.id}`) },
+    Switch: { new: id => element().id(id) },
     InputState,
     ScrollHandle: { new: () => ({ scroll_to_item(index) { scrolledTo = index; } }) },
     shared: key => state.values.get(key),
@@ -136,6 +139,7 @@ function recapFixture({
     agents: () => state.agentsList,
     terminals: () => state.terminalsList,
     spaces: () => state.spacesList,
+    machines: () => [],
     hc: async args => {
       hcCalls.push(args);
       return hcImpl(args);
@@ -407,7 +411,7 @@ test("Recap keyboard navigation supports up/down selection, Enter to focus, and 
   assert.deepEqual(f.runCalls, [["agent.focus", { terminal: "t1" }]]);
 });
 
-test("Recap hides terminal text in Screenshot mode and skips timers during checking()", async () => {
+test("Recap hides terminal text in Screenshot mode and skips background reads and timers during checking()", async () => {
   const f = recapFixture({
     privacy: true,
     isChecking: true,
@@ -419,6 +423,7 @@ test("Recap hides terminal text in Screenshot mode and skips timers during check
   });
 
   await f.settle();
+  assert.equal(f.view.threadStore, undefined);
   assert.equal(f.timers.every.length, 0);
   assert.equal(f.hcCalls.length, 0);
 
@@ -574,6 +579,108 @@ test("changing filters during a read abandons obsolete targets and refreshes onl
   assert.equal(f.view.snippets.size, 1);
   assert.match(text(f.render()), /ready/);
   f.view.close();
+});
+
+test("a focused glass reply uses the current accent and keeps its draft on blur", async () => {
+  const palette = { accent: "#9458ac", accent_foreground: "#fffaff", border: "#364152", muted: "#adbed1",
+    glass_side: "#00000000", glass_rim: "#ffffff99", foreground: "#ffffff", background: "#111111", ansi3: "#ffaa44" };
+  const f = recapFixture({ inbox: true, agentsList: [{ address: "t1", status: "blocked", since: 12 }],
+    terminalsList: [{ address: "t1", created_ms: 1 }], extra: { theme: () => palette } });
+  await f.settle();
+  const input = f.view.inputs.get(model.recapKey({ address: "t1", created: 1 }));
+  const border = () => find(f.render(), "recap-input-box-t1").attributes.border_color;
+  const idle = border();
+  input.focus();
+  assert.equal(border(), palette.accent + "8c");
+  assert.equal(find(f.render(), "recap-row-t1").attributes.bg, palette.accent + "22");
+  assert.equal(find(f.render(), "recap-send-t1").attributes.text_color, palette.accent_foreground);
+  input.type("review first"); input.blur();
+  assert.equal(border(), idle);
+  assert.equal(input.value(), "review first");
+  assert.deepEqual(f.runCalls, []);
+});
+
+test("Inbox auto-read follows the palette and ignores a repeated native change", async () => {
+  const palette = { accent: "#749ac5", accent_foreground: "#101216", border: "#364152", muted: "#adbed1",
+    glass_side: "#00000000", glass_rim: "#ffffff99", foreground: "#ffffff", background: "#111111" };
+  const f = recapFixture({ inbox: true, extra: { theme: () => palette } });
+  await f.settle();
+  const control = () => find(f.render(), "inbox-auto"), track = () => find(control(), "inbox-auto-track");
+  assert.equal(control().attributes.accessibility_label, "Auto-read when seen");
+  assert.equal(track().attributes.bg, palette.border);
+  const change = control().events.on_change;
+  change(true, f.cx); change(true, f.cx);
+  assert.equal(control().attributes.checked, true);
+  assert.equal(track().attributes.bg, palette.accent);
+  palette.accent = "#4138c8"; palette.accent_foreground = "#fafaff";
+  assert.equal(track().attributes.bg, palette.accent);
+  assert.equal(track().nodes[0].attributes.bg, palette.accent_foreground);
+  control().events.on_change(false, f.cx);
+  assert.equal(control().attributes.checked, false);
+  assert.match(text(f.render()), /All caught up/);
+  assert.deepEqual(f.hcCalls, []);
+});
+
+test("Inbox buttons filter visible screens, preserve drafts and reopen with snoozes, read state and the auto-read setting", async () => {
+  const values = new Map(), files = new Map();
+  const options = { values, files, inbox: true, agentsList: [{ address: "t1", status: "blocked", since: 12 }, { address: "t2", status: "done", since: 15 }],
+    terminalsList: [{ address: "t1", created_ms: 1 }, { address: "t2", created_ms: 2 }] };
+  let f = recapFixture(options);
+  const click = async id => { find(f.render(), id).events.on_click({}, f.cx); await f.settle(); };
+  await f.settle();
+  assert.deepEqual(f.timers.every.map(timer => timer.ms), [5000]);
+  const key = model.recapKey({ address: "t1", created: 1 });
+  f.view.inputs.get(key).type("saved for later");
+  f.hcCalls.length = 0;
+  await click("inbox-15m-t1");
+  assert.equal(f.view.inputs.size, 0);
+  assert.ok(f.hcCalls.every(call => call.at(-1) === "t2"));
+  assert.match(text(find(f.render(), "inbox-tab-snoozed")), /Snoozed · 1/);
+  await click("inbox-read-all");
+  assert.match(text(f.render()), /All caught up/);
+  find(f.render(), "inbox-auto").events.on_change(true, f.cx);
+  await f.view.close();
+  f = recapFixture(options);
+  await f.settle();
+  assert.deepEqual(f.hcCalls, []);
+  assert.equal(find(f.render(), "inbox-auto").attributes.checked, true);
+  await click("inbox-tab-snoozed");
+  assert.match(text(f.render()), /Back in 15m/);
+  assert.equal(f.view.inputs.get(key).value(), "saved for later");
+  await click("inbox-unread-t1");
+  await click("inbox-tab-unread");
+  assert.equal(f.view.inputs.get(key).value(), "saved for later");
+  assert.equal(f.hcCalls.some(call => call[0] === "send"), false);
+  await click("inbox-tab-read");
+  await click("inbox-dismiss-t2");
+  assert.equal(f.view.snapshot().counts.read, 0);
+  assert.deepEqual(f.runCalls, []);
+  assert.ok(!JSON.stringify(values.get(INBOX_STATE)).includes("saved for later"));
+  await f.view.close();
+});
+
+test("inbox item focus marks read, stale cards and closed records cannot send or focus a replacement", async () => {
+  const f = recapFixture({ inbox: true, agentsList: [{ address: "t1", status: "blocked", since: 10 }],
+    terminalsList: [{ address: "t1", state: "live", created_ms: 1 }] });
+  await f.settle();
+  const tree = f.render(), click = (id, root = f.render()) => find(root, id).events.on_click({}, f.cx);
+  f.state.terminalsList[0].created_ms = 2;
+  f.hcCalls.length = 0;
+  f.timers.every[0].fn(f.cx); await f.settle();
+  assert.equal(f.hcCalls.length, 1, "only the new live terminal is read");
+  click("recap-row-t1", tree);
+  click("recap-send-t1", tree);
+  assert.deepEqual(f.runCalls, []);
+  assert.equal(find(f.render(), "recap-focus-closed-1-t1"), undefined);
+  click("recap-row-closed-1-t1");
+  await f.settle();
+  assert.equal(f.view.snapshot().pending, 1);
+  assert.deepEqual(f.runCalls, []);
+  click("recap-row-t1");
+  assert.equal(f.view.snapshot().pending, 0);
+  assert.deepEqual(f.runCalls, [["agent.focus", { terminal: "t1" }]]);
+  assert.deepEqual(f.closedOverlays, ["recap-overlay"]);
+  await f.view.close();
 });
 
 test("native reply inputs are reconciled on init, timer and filter events, never during render", async () => {
@@ -736,7 +843,7 @@ test("Settle folds completed and errored cards into Settled until their status c
   tree = f.render();
   assert.ok(find(tree, "recap-group-settled"));
   assert.equal(find(tree, "recap-row-done"), undefined, "Settled starts folded");
-  assert.match(text(find(tree, "recap-inbox")), /Inbox · 1/);
+  assert.match(text(find(tree, "inbox-tab-unread")), /Unread · 1/);
   find(tree, "recap-group-settled").events.on_click({}, f.cx);
   tree = f.render();
   assert.match(text(find(tree, "recap-settle-done")), /Unsettle/);

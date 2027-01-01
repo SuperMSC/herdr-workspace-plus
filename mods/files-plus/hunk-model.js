@@ -1,4 +1,6 @@
 // Canonical one-file text patches. No shell interpolation and no working-tree writes.
+import { splitRows } from "./git-model.js";
+
 export const HUNK_DIFF = ["--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0"];
 export const HUNK_READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "--literal-pathspecs"];
 export const HUNK_DIFF_LIMIT = 512000, HUNK_PATCH_LIMIT = 48000;
@@ -44,4 +46,63 @@ export function patchHunks(text) {
 export function hunkVersion(head, index, working) {
   if (!/^[a-f0-9]{40,64}$/.test(head) || !/^[a-f0-9]{40,64}$/.test(working)) throw new Error("Cannot verify complete hunk source versions.");
   return JSON.stringify([1, head, index, working]);
+}
+
+// Pair adjacent -/+ lines exactly as the split view does. Work from Git's bytes
+// (including tabs, empty lines, CRs and EOF markers), never the displayed text.
+export function planHunkLines(hunk, range, reverse) {
+  if (!hunk?.enabled || !["before", "after"].includes(range?.side) || typeof range.onlySide !== "boolean" ||
+      !Number.isSafeInteger(range.start) || !Number.isSafeInteger(range.end) || range.start < 1 || range.end < range.start)
+    throw new Error("Select a valid line or range.");
+  const left = range.side === "before", start = left ? hunk.oldStart : hunk.nextStart;
+  if (range.start < start || range.end >= start + (left ? hunk.oldCount : hunk.nextCount))
+    throw new Error("Select lines in one hunk.");
+
+  const lines = hunk.patch.slice(0, -1).split("\n"), at = lines.indexOf(hunk.header);
+  const rows = [];
+  let old = hunk.oldStart, next = hunk.nextStart;
+  for (const text of lines.slice(at + 1)) {
+    if (text === "\\ No newline at end of file") {
+      const last = rows[rows.length - 1];
+      if (!last || last.eof) throw new Error("Invalid end-of-file marker.");
+      last.eof = true;
+      continue;
+    }
+    const kind = text[0];
+    rows.push({ kind, text, old: kind === "+" ? null : old++, next: kind === "-" ? null : next++ });
+  }
+
+  const body = [], before = new Set(), after = new Set();
+  let count = 0, oldCount = 0, nextCount = 0, oldEnd = false, nextEnd = false;
+  function emit(kind, row) {
+    if (!row) return;
+    if ((kind !== "+" && oldEnd) || (kind !== "-" && nextEnd))
+      throw new Error("Include the change to the final newline in your selection.");
+    if (kind !== "+") { oldCount++; oldEnd = row.eof; }
+    if (kind !== "-") { nextCount++; nextEnd = row.eof; }
+    body.push(kind + row.text.slice(1));
+    if (row.eof) body.push("\\ No newline at end of file");
+  }
+  for (const { before: minus, after: plus } of splitRows(rows)) {
+    const number = left ? minus?.old : plus?.next;
+    if (minus === plus || !(number >= range.start && number <= range.end)) {
+      // Unselected lines stay exactly as they are in the index. For a reverse
+      // apply the index is the right side of the displayed diff.
+      emit(" ", reverse ? plus : minus);
+      continue;
+    }
+    count++;
+    if (minus && (left || !range.onlySide)) { before.add(minus.old); emit("-", minus); }
+    else if (!reverse) emit(" ", minus);
+    if (plus && (!left || !range.onlySide)) { after.add(plus.next); emit("+", plus); }
+    else if (reverse) emit(" ", plus);
+  }
+  if (!count) throw new Error("Select a changed line.");
+  // Earlier, unselected hunks may have shifted one side. Anchor both ranges
+  // to the index to avoid matching a different occurrence of repeated lines.
+  const offset = reverse ? hunk.nextStart - Number(hunk.nextCount > 0) : hunk.oldStart - Number(hunk.oldCount > 0);
+  const header = `@@ -${offset + Number(oldCount > 0)},${oldCount} +${offset + Number(nextCount > 0)},${nextCount} @@`;
+  const patch = [...lines.slice(0, at), header, ...body].join("\n") + "\n";
+  if (hunkBytes(patch) > HUNK_PATCH_LIMIT) throw new Error("The selected patch exceeds the 48 KB limit.");
+  return { before, after, count, patch };
 }

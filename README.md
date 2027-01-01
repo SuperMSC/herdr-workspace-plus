@@ -18,6 +18,20 @@ In the glass layout with **Sidebar button** set to **Fold to rail**, **Fold side
 
 Run `node update.mjs`, `node configure-toolbar.mjs` and `node configure-launcher.mjs` in order. Supported Herdr releases also get private worktree, machine setup, picker, keybind help and notification views. The launcher only remaps stock shortcuts in this layout. Custom shortcuts and custom notification views stay in place. Short hints on buttons, tabs, file paths and charts use compact cards. Multi-line hints keep the heading and details separate. Other themes use the built-in tooltip. System dialogs, Settings and prompts opened directly by Herdr retain their original appearance.
 
+## Unreleased
+
+**Window transparency** is now a percentage. Open **Workspace settings** with the sliders beside the gear, then drag or type a value from 0% to 100%. Run `node update.mjs` followed by `node configure-toolbar.mjs` to move an existing glass layout to the new control and keep its current appearance.
+
+**Workspace switches** follow the current theme across Agent Inbox, Workspace tools, CLI statistics, the standalone quota picker, Files and the project sidebar. Click the switch or its label. The thumb moves right when enabled and left when disabled. Switching themes keeps your choices.
+
+**Floating surfaces** pick up the colors of the bundled background where they open. Right-click menus and Agent cards reflect the theme accent from the nearer side. Brighter areas get a weaker highlight. The inset terminal preview uses the theme background.
+
+**Glass details** give Inbox and Recap a clearer selected card and reply field. Empty lists show a centered hint. Notifications such as **Terminal reference copied** now follow the corners of Herdr's own frame.
+
+**Agent inbox** adds Unread, Snoozed and Read. When updates are unread, click **Inbox N** in the footer. [Agent Inbox in the Herdr Gallery](https://github.com/natkyn/herdr-agent-inbox) inspired these controls.
+
+**Changes** can stage and unstage individual lines in both diff views. Click a change to see exactly which lines the action will include.
+
 ## 0.31.0
 
 For an existing installation, run `node update.mjs` and then `node configure-toolbar.mjs`.
@@ -30,7 +44,7 @@ For an existing installation, run `node update.mjs` and then `node configure-too
 
 For an existing installation, run `node update.mjs`, then `node configure-toolbar.mjs`. The second command keeps your previous layout in `layouts/.agent-workspace-backups/`.
 
-- **The window is one sheet of frosted glass.** A deep blue tint lies over a blurred trace of what is behind Herdr. The sidebar, the terminals and the right panel all lie directly on it, without cards or lines between them. In a split tab a thin outline marks the pane you are in. **Settings → Look → Frosted window** sets how much shows through. **Pane gaps** is gone from this layout, because there are no cards left to space. With a picture of your own, the picture, the colors, the cards and **Pane gaps** stay as they were, and only the tabs and the rows take their new shape.
+- **The window is one sheet of frosted glass.** A deep blue tint lies over a blurred trace of what is behind Herdr. The sidebar, the terminals and the right panel all lie directly on it, without cards or lines between them. In a split tab a thin outline marks the pane you are in. **Workspace settings → Window transparency** sets how much shows through. **Pane gaps** is gone from this layout, because there are no cards left to space. With a picture of your own, the picture, the colors, the cards and **Pane gaps** stay as they were, and only the tabs and the rows take their new shape.
 - **What is selected is raised from the glass.** Tabs lie in a groove, level with the window buttons, and the selected one stands out from it. So do the button of the open panel and the agent you are in.
 - **Program icons are one set.** Every agent and shell has a small lit tile in the color of its brand, wherever it is named: sidebar, tabs, pane headers, menus, Sessions and **Recently closed**. In the sidebar and the tabs a dot on its corner shows the state, and a split tab shows the program of its next pane behind the first. A tile or icon of your own from `programs.json` stays as it is.
 - **Details, menus, hints and text fields match.** They have the hue of the glass, a shade darker than it looks on the screen, with the same lit edge. The details of an agent show its icon, its state and its last terminal lines, with the model, the context and the prompt cache below. The lines end above the box for your next message, so its rules, hints and status line are left out. A hint that only repeats a label appears where the label may be cut.
@@ -136,7 +150,9 @@ These features adapt ideas from the [Herdr Gallery](https://herdr.dev/gallery/):
 
 ## 0.23.0
 
-- **Agent inbox** opens from the footer’s **N agents** menu or **Launch**. Recap starts on **Inbox** for waiting, errored and completed agents. **All** adds working and idle agents. Toggle **This space** to narrow the list, then use **N elsewhere** to return to the cross-space inbox. Click a group heading to fold it. Arrow keys move between visible cards and Enter focuses the selected agent. Inline replies are available only for agents waiting for input.
+- Open **N agents → Agent inbox** in the footer or search for `inbox` in **Launch**. **Inbox N** is a shortcut when there are unread updates. **All agents** opens Recap with all live statuses. **This space** limits the list and **Read all** to the active space, including folded groups. **N elsewhere** returns to all spaces.
+- **Unread** includes agents waiting for input, errors and finished tasks. Click a card or press Enter to focus the agent and mark the update read. **Read** marks it without switching. **15m** and **1h** move it to **Snoozed** until the next refresh after the deadline. **Unread** brings it back immediately. **×** dismisses only this update. A new question starts unread. Closed or offline cards cannot read screens, focus a terminal or send input.
+- **Auto-read when seen** starts off. Enable it to mark a completed task read when Herdr changes it from done to idle. The active footer reuses its 20-second check. The open dialog reuses Recap's 5-second refresh. There are no additional timers, helpers or network calls. Herdr saves up to 100 updates with names, location, terminal identity, status and reminder times in shared state. It drops absent entries older than 14 days. Arrow keys move between expanded cards. Only waiting agents offer a reply box.
 - **Project search / Workspace search → Files** accepts word initials and one-based locations. Type `ccc:12:3` to find `chat-composer.component.ts` and press Enter to preview the top result at line 12, column 3. Exact names rank ahead of prefixes, substrings, path fragments and initials. Columns count Unicode code points. **Add reference** keeps the location in a prompt draft. **Word** and regular expression mode keep their original search syntax.
 
 These features adapt ideas from the [Herdr Gallery](https://herdr.dev/gallery/), including [Agent Radar](https://github.com/enchang1017/herdr-mod/tree/main/agent-radar), [Agents Scope](https://github.com/DoHyuk-Centric/herdr-tools/tree/main/agents-scope), [Agent triage](https://github.com/jd-solanki/herdr-app-config/tree/main/apps/agent-triage), [Go to File](https://github.com/stefanoginella/herdr-powertools/tree/main/packages/go-to-file) and [Summit Go to File](https://github.com/frederikanrys/herdr-summit/tree/main/summit-go-to-file). The existing mods implement both features without additional packages, shortcuts or layout changes.
@@ -303,6 +319,8 @@ Switch between **Changes** and **History** above the list, and use the **…** a
 
 Right-click a changed file for paths, system opening, Finder reveal, **Stage / Unstage** and references. Partially staged files can offer both actions. Stage/Unstage starts immediately with progress, closes on success and offers Retry on failure. **Commit Staged** uses all staged changes plus the entered message, with the repository's usual Git hooks. In a local macOS regular tracked **M** text file, select a `@@` header or hunk arrows, then **Stage hunk / Unstage hunk**. Hunk actions update the index while retaining working files; conflicts, changed source versions, index locks and incomplete/binary diffs require refresh or whole-file actions.
 
+**Stage or unstage lines** in the same local UTF-8 text files. Click a red or green line in either diff view. **Shift-click** on the same side to select a range within one hunk. A replacement selects the old and new lines together, paired by position in the split view. **Option-click** to select just one side. Check the highlights and the green and red counts, then click **Stage line(s)** in Unstaged or **Unstage line(s)** in Staged. The button updates only the index. Selecting lines adds no polling or background jobs. Click **×** beside Comment, a `@@` header or a hunk arrow to return to whole hunks.
+
 Select a diff line, **Shift-click** a range, then **Comment selection / Comment file**. Open **Review** to edit the combined feedback and choose a live agent before sending. Comments retain their original code context and can become outdated; **Viewed** follows the content version. Review drafts are stored per machine/checkout, and uncertain delivery remains available for manual checking.
 
 **PR / CI** uses the selected machine's authenticated `gh`: up to 40 PRs, 150 checks/PR, 50 initial review threads and 64,000 displayed log characters. Refresh, read failed logs, copy summaries or add them to Pending prompts. **Graph** draws up to 200 topological commits; filter by HEAD/branch, copy a SHA or open the commit diff. The ref picker supports 500 refs and 32 graph lanes. Both tools are read only; fetching remains a separate Git action.
@@ -360,7 +378,7 @@ Separate **Agents Plus** offers native Priority / Grouped by space sorting and p
 
 ## Footer quota and resources
 
-Click the sliders beside the Settings gear, choose **CLI statistics settings** in the command palette, or click **Settings** in the quota popover. The icon panel saves its own preferences for each layout. Changes take effect immediately. **Reset all** turns off the five switches and restores the 15-minute interval.
+Click the sliders beside the Settings gear, choose **Workspace settings** in the command palette, or click **Settings** in the quota popover. The icon panel saves its own preferences for each layout. Changes take effect immediately. **Reset stats** turns off the five switches and restores the 15-minute interval. Window transparency stays as you set it.
 
 - **Refresh interval** defaults to 15 minutes. Type a whole number from 1 to 1,440 and press Enter or click away, or use − and +. Herdr recalculates the next quota check from each CLI’s last attempt. Opening Stats or Details and clicking Refresh can reread local logs. Codex account totals are queried on demand at most once per interval, separately from quota.
 - **Status bar stats** starts off. Enable it and select at least one CLI to show the strip, refresh button and popover. Turning it off stops quota polling and leaves the other footer controls in place.
@@ -377,7 +395,11 @@ The memory/terminal badge before **commands** shows Herdr resident memory and te
 
 ## Glass look
 
-The window is one sheet of dark blue glass, with the sidebar, the terminals and the right panel directly on it. **Settings → Look → Frosted window** sets how much of what is behind Herdr shows through, always blurred: up to 8% with **Soft**, up to 16% with **Clear**, nothing with **Off**. Less of it shows behind the terminals than at the sides. It starts as **Soft** on macOS and Windows, and as **Off** on Linux, where not every desktop can blur a window. In a split tab a thin outline marks the pane you are in, and the others fade. Tabs and panel buttons are 31 pt high, and each macOS tab keeps its close button on the left, before the icon. Terminals have a 28 pt header and 2 pt of vertical padding.
+The window is one sheet of dark blue glass, with the sidebar, the terminals and the right panel directly on it. Click the sliders beside the gear in the lower left to open **Workspace settings → Window transparency**. Release the slider, press Enter or leave the number field to save a whole percentage for this layout. The value sets the maximum at the edges. The center behind the terminals lets through about 40% as much light. At 0% the picture is opaque. New layouts start at 8% on macOS and Windows and 0% on Linux. The control appears only for the bundled glass background with window blur enabled.
+
+Each new custom value uses a local image of about 3.6 MiB in `data/agent-workspace-glass/`. The helper runs only when applying a custom value. The pack adjusts its menus and hover cards using the colors of the bundled picture at their position and the chosen percentage. Dialogs use the center and notifications use the lower right. All stay opaque for legibility. Herdr Mods never samples the desktop.
+
+In a split tab a thin outline marks the pane you are in, and the others fade. Tabs and panel buttons are 31 pt high, and each macOS tab keeps its close button on the left, before the icon. Terminals have a 28 pt header and 2 pt of vertical padding.
 
 `node update.mjs` does not change an installed layout. To give it this look, run:
 

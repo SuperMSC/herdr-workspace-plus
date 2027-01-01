@@ -1,10 +1,10 @@
-import { hoverHint, openOverlay } from "./glass.js";
+import { hoverHint, openOverlay, switchTrack } from "./glass.js";
 import { dialogScroll } from "./dialog-scroll.js";
 import { TYPE } from "./type-scale.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, closeOverlay, settings, shared, setShared } from "herdr";
-import { privacyToggle } from "./privacy.js";
+import { privacyEnabled, privacyToggle } from "./privacy.js";
 import { namesHidden, namesToggle } from "./names.js";
 import { DOCK_BADGE_KEY, KEEP_AWAKE_KEY } from "./desk-model.js";
 import { AUTO_TITLES_ENABLED } from "./live-model.js";
@@ -49,20 +49,31 @@ export default class WorkspaceTools {
       ["deliverables", "Deliverables", "Files and links to read, review and archive."],
       ["screen-picker", "Screen picker", "Pick paths and links from the captured terminal.", !this.p.target],
       ["presets", "Project presets", "Review and launch a saved workspace."],
-      ["privacy", "Screenshot mode", "Hide these panels; terminal text remains visible."],
-      ["hide-names", `Hide names · ${namesHidden() ? "On" : "Off"}`, "Show made-up names for projects, folders, branches, paths, machines and session titles. Content stays real."],
+      ["privacy", "Screenshot mode", "Hide these panels; terminal text remains visible.", false, privacyEnabled()],
+      ["hide-names", "Hide names", "Show made-up names for projects, folders, branches, paths, machines and session titles. Content stays real.", false, namesHidden()],
     ];
     const tooltips = { "hide-names": "Consistent aliases replace project, space, folder, branch, machine and session names in these panels and in automatic tab titles. File previews, diffs, notes, prompt text, terminal output and hover previews are not aliased; use Screenshot mode to hide them. Herdr's native tabs you named yourself and notifications keep real names." };
-    const chip = (id, tooltip, label) => hoverHint(t, "tool-" + id, div().id("tool-" + id).px(7).py(4).flex_none().rounded(5).text_size(TYPE.sm).text_color(t.muted).cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.open(id)).child(label), tooltip);
+    const stateLabel = (name, on) => `${name}, ${on ? "on" : "off"}`;
+    const setting = (id, tooltip, label, on) => hoverHint(t, "tool-" + id,
+      h_flex().id("tool-" + id).h(32).px(8).gap(8).items_center().rounded(7).text_size(TYPE.sm)
+        .text_color(on ? t.foreground : t.muted).accessibility_label(stateLabel(label, on))
+        .cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.open(id))
+        .child(switchTrack(t, on)).child(label), tooltip);
+    const toolRow = ([id, name, detail, disabled, on]) => {
+      const row = h_flex().id("tool-" + id).flex_none().p(11).gap(10).items_center().rounded(7).border_1().border_color(t.border)
+        .text_color(disabled ? t.dim : t.foreground).when(!disabled, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.open(id)))
+        .child(v_flex().flex_1().min_w(0).gap(4).child(div().font_semibold().child(name))
+          .child(div().text_size(TYPE.sm).text_color(t.muted).child(disabled ? "Focus a live terminal before opening Tools." : detail)));
+      if (on !== undefined) row.accessibility_label(stateLabel(name, on)).child(switchTrack(t, on));
+      return hoverHint(t, "tool-" + id, row, tooltips[id], div().w_full().min_w(0));
+    };
     return v_flex().id("workspace-tools").size_full().min_h(0).p(14).gap(9).bg(t.surface).text_color(t.foreground).text_size(TYPE.md)
       .track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } })
       .child(div().flex_none().text_size(TYPE.lg).font_semibold().child("Workspace tools"))
       .child(h_flex().id("tool-switches").flex_none().flex_wrap().gap(4)
-        .child(chip("auto-titles", "Toggle naming eligible tabs from their session titles.", `Auto tab titles · ${shared(AUTO_TITLES_ENABLED) === false ? "Off" : "On"}`))
-        .children(SWITCHES.map(([id, key, initial, name, tooltip]) => chip(id, tooltip, `${name} · ${shared(key) ?? initial ? "On" : "Off"}`))))
+        .child(setting("auto-titles", "Toggle naming eligible tabs from their session titles.", "Auto tab titles", shared(AUTO_TITLES_ENABLED) !== false))
+        .children(SWITCHES.map(([id, key, initial, name, tooltip]) => setting(id, tooltip, name, shared(key) ?? initial))))
       .child(div().flex_none().text_color(t.muted).child("Timeline and Images are in each session’s ⋯ menu."))
-      .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().flex_1().min_h(0).gap(9).children(rows.map(([id, name, detail, disabled]) => hoverHint(t, "tool-" + id, v_flex().id("tool-" + id).flex_none().p(11).gap(4).rounded(7).border_1().border_color(t.border)
-        .text_color(disabled ? t.dim : t.foreground).when(!disabled, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.open(id)))
-        .child(div().font_semibold().child(name)).child(div().text_size(TYPE.sm).text_color(t.muted).child(disabled ? "Focus a live terminal before opening Tools." : detail)), tooltips[id], div().w_full().min_w(0))))));
+      .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().flex_1().min_h(0).gap(9).children(rows.map(toolRow))));
   }
 }
