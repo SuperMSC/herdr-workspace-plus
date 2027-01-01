@@ -1,5 +1,5 @@
 // Session identities, launch commands and shared operation coordination.
-import { contextLabel } from "./live-model.js";
+import { contextLabel, LIVE_MAX_AGE } from "./live-model.js";
 import { unwrapArgv } from "./revive-model.js";
 import { clip } from "./text-safe.js";
 export { LIVE_KEY, TERMINAL_SESSIONS_KEY, interruptedSessions } from "./live-model.js";
@@ -33,7 +33,7 @@ export function argvIdentity(terminal) {
   if (!Object.hasOwn(PROVIDERS, provider)) return null;
   const index = provider === "codex" ? codexSessionCommand(argv) : argv.indexOf(provider === "agy" ? "--conversation" : "--resume", 1);
   const id = index >= 0 && !argv.includes("--fork-session", 1) ? argv[index + 1] : null;
-  return { provider, id: UUID.test(id ?? "") ? id : null, store: env[provider === "codex" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR"] ?? null };
+  return { provider, id: UUID.test(id ?? "") ? id : null, store: provider === "agy" ? null : env[provider === "codex" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR"] ?? null };
 }
 
 export function liveKey(terminal) {
@@ -44,8 +44,9 @@ export function liveIdentity(terminal, identities, argv = argvIdentity(terminal)
   if (terminal.state !== "live" || typeof terminal.address !== "string" || terminal.address.includes("/") || !Number.isSafeInteger(terminal.foreground?.pid)) return null;
   const entry = identities?.[liveKey(terminal)];
   return entry?.pid === terminal.foreground.pid && entry.provider === argv?.provider &&
-    (!argv.store || argv.store === entry.store) && (entry.provider === "claude" || entry.id === argv.id) &&
-    (!entry.inferred || entry.shown === terminal.title) ? entry : null;
+    (!argv.store || argv.store === entry.store) && (entry.provider === "claude" || entry.id === argv.id ||
+      !argv.id && entry.inferred && UUID.test(entry.id) && Number.isFinite(entry.at) && Date.now() - entry.at <= LIVE_MAX_AGE) &&
+    (!entry.inferred || (entry.shown ?? null) === (terminal.title ?? null)) ? entry : null;
 }
 
 export function sessionIdentity(terminal, identities) {
@@ -64,8 +65,7 @@ export function sessionRows(history, terminals, panes, names = {}, identities = 
     const reading = live?.inferred && identity?.id && identity.id !== live.id ? null : live;
     if (!identity && !terminal.program?.agent && !pane?.program?.agent) continue;
     const remote = terminal.address.includes("/");
-    // A session shown by its title runs under Claude's daemon. Its history row becomes the running one: what the row
-    // does to a session still uses the ID in history, and only the terminal it switches to rests on the title.
+    // A display-only match may join one history row. Actions still use the ID from history.
     const shown = !identity?.id && reading?.inferred ? reading : null, source = shown ?? identity;
     const match = !remote && source?.id ? history.find(row => !row.ambiguous && row.provider === source.provider && row.id === source.id &&
       (source.store ? row.store === source.store : row.defaultStore) && !(shown && used.has(row.key))) : null;

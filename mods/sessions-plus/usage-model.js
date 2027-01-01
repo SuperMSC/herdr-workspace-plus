@@ -4,8 +4,8 @@
 import { PROVIDERS, codexOrigin } from "./model.js";
 import { eventCost, priceFor } from "./usage-pricing.js";
 
-export const USAGE_PROVIDERS = ["claude", "codex"];
-export const TOKEN_PROVIDERS = ["claude", "codex"];
+export const USAGE_PROVIDERS = ["codex", "agy", "claude"];
+export const TOKEN_PROVIDERS = USAGE_PROVIDERS;
 export const RANGES = { "7d": "Last 7 days", "30d": "Last 30 days" };
 export const PLAN_PRICE_KEY = "sessions-plus.plan-price.v1";
 export const CHART_DAYS = 30;
@@ -115,7 +115,7 @@ const totalTokens = event => (event.i || 0) + (event.o || 0) + (event.r || 0) + 
  * projectOf: maps a working folder to its project (the helper uses the enclosing Git checkout).
  */
 export function summarize(files, { now = Date.now(), limited = false, warnings = [], projectOf = cwd => cwd, titles = new Map() } = {}) {
-  const starts = rangeStarts(now), sessionsMeta = new Map(), unique = { claude: new Map(), codex: new Map() };
+  const starts = rangeStarts(now), sessionsMeta = new Map(), unique = Object.fromEntries(TOKEN_PROVIDERS.map(id => [id, new Map()]));
   for (const file of files) {
     if (!unique[file.provider]) continue;
     const meta = file.meta ?? {}, id = meta.sessionId;
@@ -203,22 +203,26 @@ function localRate(totals) {
 export const RATE_SAMPLE = { minTokens: 1000000, minShare: 0.2 };
 
 export function withAccountUsage(result, accountDays, { now = result.generatedAt ?? Date.now() } = {}) {
-  const local = result.byDay?.codex ?? {}, server = new Map((accountDays ?? []).map(day => [day.date, day.tokens]));
+  const today = localDay(now), local = result.byDay?.codex ?? {};
+  const server = new Map((accountDays ?? []).filter(day => day?.date <= today && Number.isSafeInteger(day.tokens) && day.tokens >= 0)
+    .map(day => [day.date, day.tokens]));
   const through = [...server.keys()].sort().at(-1) ?? null;
   const monthRate = localRate(result.ranges["30d"].providers.codex);
-  // Take the larger daily reading to fill gaps and avoid counting the same usage twice.
+  // Account days are authoritative, including zero and a partially reported
+  // current day. Mixing daily maxima can count a turn on two different dates.
   const dayValue = date => {
     const own = local[date]?.tokens ?? 0, reported = server.get(date);
-    return Number.isFinite(reported) && reported > own ? { tokens: reported, account: true } : { tokens: own, account: false };
+    return server.has(date) ? { tokens: reported, account: true } : { tokens: own, account: false };
   };
   const ranges = {};
   for (const [range, view] of Object.entries(result.ranges)) {
     const codex = view.providers.codex;
-    let tokens = 0, accountDaysUsed = 0;
+    let tokens = 0, accountDaysUsed = 0, localDays = 0;
     for (const day = new Date(view.from); +day <= now; day.setDate(day.getDate() + 1)) {
       const value = dayValue(localDay(+day));
       tokens += value.tokens;
       if (value.account) accountDaysUsed++;
+      else if (value.tokens > 0) localDays++;
     }
     const sample = pricedTokens(codex), sampleRate = localRate(codex);
     const own = sampleRate !== null && (range === "30d" ||
@@ -226,13 +230,13 @@ export function withAccountUsage(result, accountDays, { now = result.generatedAt
     const rate = own ? sampleRate : monthRate;
     const rateRange = own ? range : monthRate !== null ? "30d" : null;
     const rateSample = rateRange === null ? 0 : rateRange === range ? sample : pricedTokens(result.ranges["30d"].providers.codex);
-    const account = { tokens, localTokens: codex.tokens.total, localCost: codex.cost, rate, rateRange, rateSample, through, accountDays: accountDaysUsed };
+    const account = { tokens, localTokens: codex.tokens.total, localCost: codex.cost, rate, rateRange, rateSample, through, accountDays: accountDaysUsed, localDays };
     const providers = { ...view.providers, codex: { ...codex, cost: rate === null ? codex.cost : tokens * rate, account } };
     ranges[range] = { ...view, providers, cost: TOKEN_PROVIDERS.reduce((sum, provider) => sum + providers[provider].cost, 0) };
   }
   const days = result.days.map(day => {
     const { tokens } = dayValue(day.date);
-    if (!tokens) return day;
+    if (!tokens && !day.providers.codex) return day;
     const cost = monthRate === null ? 0 : tokens * monthRate;
     return { ...day, providers: { ...day.providers, codex: { requests: 0, ...day.providers.codex, tokens, cost } } };
   });

@@ -69,17 +69,22 @@ export function codexUsageDays(data) {
   const days = new Map();
   for (const bucket of Array.isArray(data?.dailyUsageBuckets) ? data.dailyUsageBuckets.slice(-400) : []) {
     const date = typeof bucket?.startDate === "string" ? /^(\d{4}-\d{2}-\d{2})(?:$|T)/.exec(bucket.startDate)?.[1] : null;
-    if (date && finite(bucket.tokens) && bucket.tokens >= 0) days.set(date, Math.round(bucket.tokens));
+    if (date && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date &&
+      finite(bucket.tokens) && bucket.tokens >= 0 && Number.isSafeInteger(Math.round(bucket.tokens))) days.set(date, Math.round(bucket.tokens));
   }
   return [...days].sort(([a], [b]) => a < b ? -1 : 1).map(([date, tokens]) => ({ date, tokens }));
 }
 export function agyWindows(envelope) {
   if (envelope?.status !== "SUCCESS" || envelope.command?.name !== "usage" || !Array.isArray(envelope.command.data?.groups)) return null;
-  // Antigravity reports several quota groups: its own Gemini models first, then third-party model groups.
-  // Only the first group is kept; third-party quotas are never shown or used for warnings.
-  const group = envelope.command.data.groups[0];
-  const groupName = label(group?.name || "Antigravity");
+  // Prefer a stable group/bucket ID. Ordering and translated labels can change.
+  const gemini = value => typeof value === "string" && /^gemini(?:$|[ ._:/-])/i.test(value.trim());
+  const groups = envelope.command.data.groups.filter(group => Array.isArray(group?.buckets));
+  const group = groups.find(item => gemini(item.id) || item.buckets.some(bucket => gemini(bucket?.id))) ??
+    groups.find(item => gemini(item.name));
+  if (!group) return [];
+  const groupName = label(group.name || "Gemini");
   const rows = (Array.isArray(group?.buckets) ? group.buckets : []).flatMap(bucket => {
+    if (!bucket || typeof bucket !== "object") return [];
     const name = `${groupName}${bucket.name ? " · " + label(bucket.name) : ""}`;
     if (bucket.disabled === true) return [{ id: label(bucket.id), label: name, unlimited: true, used: null, remaining: null, resetAt: null, minutes: null }];
     const fraction = bucket.remaining_fraction;

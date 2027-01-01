@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-// Read-only usage reader for local Claude Code and Codex logs. Run by Node, never imported by the GPUI runtime.
+// Read-only usage reader for local CLI logs. Run by Node, never imported by the GPUI runtime.
 // Appended log files are read from where the previous run stopped; the private cache under
 // <Herdr home>/data/usage-stats keeps only token counts, model names, times, session IDs and folders.
 // Session titles are read fresh from the history reader and never cached.
-import { closeSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, mkdirSync, opendirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { PROVIDERS } from "./model.js";
+import { PROVIDERS, UUID } from "./model.js";
+import { agyReading } from "./agy-usage.mjs";
 import { TOKEN_PROVIDERS, claudeRecord, codexRecord, freshState, retentionStart, summarize, withAccountUsage } from "./usage-model.js";
 import { cachedStats } from "./stats-cache.mjs";
 import { codexAccountUsage } from "./quota.mjs";
@@ -131,6 +132,43 @@ function selectedProviders(options) {
   return TOKEN_PROVIDERS.filter(id => options.providers === undefined || (Array.isArray(options.providers) && options.providers.includes(id)));
 }
 
+function agyFiles(store, { state, since, deadline, cached, next, files, history }) {
+  const ids = new Set(), folders = new Map(history.filter(row => row.provider === "agy" && !row.ambiguous).map(row => [row.id, row.cwd]));
+  const check = () => { if (Date.now() > deadline) { state.limited = true; throw Error("Read deadline."); } };
+  for (const name of ["conversations", "brain"]) {
+    const path = join(store, name);
+    try {
+      if (realpathSync(path) !== path) continue;
+      const dir = opendirSync(path);
+      try {
+        for (let item; (item = dir.readSync());) {
+          check();
+          if (++state.visited > MAX_ENTRIES) { state.limited = true; break; }
+          const id = name === "brain" && item.isDirectory() ? item.name :
+            name === "conversations" && item.isFile() && item.name.endsWith(".db") ? item.name.slice(0, -3) : "";
+          if (UUID.test(id)) ids.add(id);
+        }
+      } finally { dir.closeSync(); }
+    } catch (error) { if (error.code !== "ENOENT" && !state.limited) state.warnings.add("Antigravity: some folders could not be read."); }
+  }
+  for (const id of ids) {
+    const key = join(store, "conversations", id + ".db"), prior = cached[key];
+    try {
+      check();
+      const reading = agyReading(store, id, { since, check, prev: prior?.stamp });
+      if (!reading) continue;
+      const entry = reading.unchanged ? prior : { provider: "agy", ...reading };
+      if (entry.partial) state.warnings.add("Antigravity: some metadata was unavailable. Counts or model names may be incomplete.");
+      entry.events = entry.events.filter(event => event.t >= since);
+      if (!entry.partial) next[key] = entry;
+      files.push({ provider: "agy", store, events: entry.events, meta: { sessionId: id, cwd: folders.get(id) || "" } });
+    } catch {
+      if (Date.now() > deadline) { state.limited = true; break; }
+      state.warnings.add("Antigravity: a conversation could not be read. Refresh to retry.");
+    }
+  }
+}
+
 export function collectUsage(options = {}) {
   const now = Number.isFinite(options.now) ? options.now : Date.now(), home = options.home || homedir();
   const defaults = { claude: process.env.CLAUDE_CONFIG_DIR || join(home, ".claude"), codex: process.env.CODEX_HOME || join(home, ".codex"), agy: join(home, ".gemini", "antigravity-cli") };
@@ -139,12 +177,19 @@ export function collectUsage(options = {}) {
   const providers = selectedProviders(options);
   const dir = options.cache === false || !providers.length ? null : cacheDir(options.appHome);
   const cached = loadCache(dir), next = {}, files = [];
+  let history = [];
+  try { history = scan({ home, stores, providers }).rows; }
+  catch { state.warnings.add("Session titles could not be read. Sessions are shown by ID."); }
   // Keep a disabled CLI's incremental read position without adding its events to the totals.
   for (const [path, entry] of Object.entries(cached)) {
     if (TOKEN_PROVIDERS.includes(entry?.provider) && !providers.includes(entry.provider) && entry.mtimeMs >= since) next[path] = entry;
   }
   for (const provider of providers) {
     const store = resolve(stores[provider]);
+    if (provider === "agy") {
+      agyFiles(store, { state, since, deadline, cached, next, files, history });
+      continue;
+    }
     for (const file of discover(provider, store, since, state)) {
       const prior = cached[file.path];
       let entry = prior && prior.provider === provider && prior.ino === file.ino && prior.offset <= file.size ? prior : { provider, store, ino: file.ino, offset: 0, state: freshState() };
@@ -165,9 +210,7 @@ export function collectUsage(options = {}) {
     }
   }
   saveCache(dir, next);
-  const titles = new Map();
-  try { for (const row of scan({ home, stores, providers }).rows) titles.set(`${row.provider}:${row.id}`, row.title); }
-  catch { state.warnings.add("Session titles could not be read; sessions are shown by ID."); }
+  const titles = new Map(history.map(row => [`${row.provider}:${row.id}`, row.title]));
   if (state.limited) state.warnings.add("Partial read: the time or file limit was reached. Refresh to continue from where it stopped.");
   return { ...summarize(files, { now, limited: state.limited, warnings: [...state.warnings], projectOf: projectRoots(), titles }), pricingDate: PRICING_DATE, cached: Boolean(dir) };
 }

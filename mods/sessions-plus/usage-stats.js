@@ -94,7 +94,7 @@ export default class UsageStats {
   priceLine(t, provider, totals, range) {
     const label = "Plan price (USD / month)", editor = this.priceEditor?.provider === provider ? this.priceEditor : null;
     const monthlyPrice = planPrice(shared(PLAN_PRICE_KEY)?.[provider]);
-    const partial = this.data?.limited || this.data?.warnings?.some(warning => /some log folders|a log changed while/.test(warning));
+    const partial = this.data?.limited || this.data?.warnings?.some(warning => /some log folders|a log changed while/.test(warning) || provider === "agy" && warning.startsWith("Antigravity:"));
     const multiple = totals.account?.rate === null ? null : planMultiple({ cost: totals.cost, monthlyPrice, range,
       partial: !totals.account && partial, unpricedTokens: totals.account ? 0 : totals.unpricedTokens });
     const box = field(t, div().id(`usage-plan-price-${provider}`).w(84).h(23).px(7).flex_none().flex().items_center(), Boolean(editor)).accessibility_label(label);
@@ -111,7 +111,7 @@ export default class UsageStats {
           (multiple.floor ? "\nAt least: unpriced models or an incomplete read are left out, so the real value is higher." : ""))));
   }
 
-  colors(t) { return { claude: t.accent, codex: t.ansi6 || t.done || t.muted }; }
+  colors(t) { return { claude: t.accent, codex: t.ansi6 || t.done || t.muted, agy: t.ansi3 }; }
 
   openDetails(cx) {
     const viewport = globalThis.window?.viewport_size?.() ?? { width: 1100, height: 860 }, zoom = Number(settings()?.zoom) || 1;
@@ -121,7 +121,7 @@ export default class UsageStats {
   }
 
   openSession(session) {
-    if (!session.store?.startsWith("/") || !UUID.test(session.id ?? "")) return;
+    if (session.provider === "agy" || !session.store?.startsWith("/") || !UUID.test(session.id ?? "")) return;
     const target = { provider: session.provider, store: session.store, id: session.id, title: session.title, cwd: session.cwd };
     target.key = sessionKey(target);
     const viewport = globalThis.window?.viewport_size?.() ?? { width: 1100, height: 860 }, zoom = Number(settings()?.zoom) || 1;
@@ -143,7 +143,10 @@ export default class UsageStats {
     return h_flex().id(id).h(height).w_full().min_w(0).gap(2).items_end().children(days.map(day => {
       const inRange = Date.parse(day.date + "T00:00:00") >= from - 3600000;
       const total = providers.reduce((sum, provider) => sum + value(day, provider), 0);
-      const tooltip = [day.date, ...providers.map(provider => `${PROVIDERS[provider]}: ${formatUsd(day.providers[provider]?.cost ?? 0)} · ${formatTokens(day.providers[provider]?.tokens ?? 0)} tokens · ${formatCount(day.providers[provider]?.requests ?? 0)} requests`)].join("\n");
+      const tooltip = [day.date, ...providers.map(provider => {
+        const item = day.providers[provider];
+        return `${PROVIDERS[provider]}: ${this.estimate(item)} · ${formatTokens(item?.tokens ?? 0)} tokens · ${formatCount(item?.requests ?? 0)} requests`;
+      })].join("\n");
       return hoverHint(t, `${id}-${day.date}`, v_flex().id(`${id}-${day.date}`).flex_1().min_w(0).h_full().justify_end().opacity(inRange ? 1 : 0.4)
         .when(total === 0, el => el.child(div().w_full().h(1).bg(t.border)))
         .children(total === 0 ? [] : providers.slice().reverse().filter(provider => value(day, provider) > 0).map(provider =>
@@ -157,8 +160,8 @@ export default class UsageStats {
     const account = totals.account, tokens = totals.tokens;
     return [
       hoverHint(t, `usage-account-${provider}`, div().id(`usage-account-${provider}`).text_size(TYPE.sm).text_color(t.muted).truncate()
-        .child(`${formatTokens(account.tokens)} tokens · Codex account`), "Reported by your Codex account for this range, including sessions deleted from this Mac, run with --ephemeral, or used on other devices.\n" +
-          `Account data through ${account.through ?? "—"}; later days (usually today) use local logs.`, div().min_w(0)),
+        .child(`${formatTokens(account.tokens)} tokens · Codex account${account.localDays ? " + local" : ""}`), "Codex account totals include other devices and deleted sessions. Today's total may lag.\n" +
+          `Account days: ${account.accountDays} · Last reported: ${account.through ?? "—"}\nLocal logs fill ${account.localDays} missing days with recorded usage.`, div().min_w(0)),
       hoverHint(t, `usage-fresh-${provider}`, div().id(`usage-fresh-${provider}`).text_size(TYPE.sm).text_color(t.muted).truncate()
         .child(`Local logs ${formatTokens(tokens.total)} · ${formatCount(totals.requests)} requests · ${formatCount(totals.sessions)} sessions`), "Only sessions whose logs are still on this Mac. Requests, sessions, models, projects and the token split below come from these logs.", div().min_w(0)),
       hoverHint(t, `usage-tokens-${provider}`, div().id(`usage-tokens-${provider}`).text_size(TYPE.xs).text_color(t.dim).truncate()
@@ -175,12 +178,20 @@ export default class UsageStats {
       `Local logs alone: ${formatUsd(account.localCost)}. Not what a subscription bills.`;
   }
 
+  estimate(item) {
+    return item?.tokens && !item.cost ? "Unpriced" : formatUsd(item?.cost ?? 0);
+  }
+
+  missingPrice({ account, tokens, unpricedTokens }) {
+    return account ? account.tokens > 0 && account.rate === null : tokens.total > 0 && unpricedTokens === tokens.total;
+  }
+
   card(t, provider, totals, days, from, range) {
     const name = provider === "claude" ? "Claude Code" : PROVIDERS[provider];
     const top = totals.models[0], tokens = totals.tokens, account = totals.account;
-    const missing = account ? account.tokens > 0 && account.rate === null : tokens.total > 0 && totals.unpricedTokens === tokens.total;
+    const missing = this.missingPrice(totals);
     const amount = missing ? "Unpriced" : (account?.rate != null ? "≈ " : "") + formatUsd(totals.cost);
-    let priceNote = totals.unpricedTokens > 0 ? `${formatTokens(totals.unpricedTokens)} tokens from models without a listed price` : "All models priced";
+    let priceNote = totals.unpricedTokens > 0 ? `${formatTokens(totals.unpricedTokens)} tokens from models without a listed price` : tokens.total ? "All models priced" : "No usage recorded";
     if (account) priceNote = missing ? "Token total only" : totals.unpricedTokens > 0 ? "Rate based on priced local tokens only" : "Account total · estimated at API prices";
     if (this.compact && account?.rate != null && range !== "30d") {
       // The detail chart always uses 30 days. Match the small chart to the selected total.
@@ -202,11 +213,11 @@ export default class UsageStats {
       .when(this.compact && Boolean(account), el => el.child(hoverHint(t, "usage-account-rate", div().id("usage-account-rate").text_size(TYPE.xs).text_color(t.dim).truncate().child(account.rate == null ? "No priced local sample" :
           `Blended rate · $${(account.rate * 1e6).toFixed(3)} / 1M tokens · ${account.rateRange}`), this.costTooltip(totals), div().min_w(0))))
       .when(this.compact && !account && Boolean(top), el => el.child(div().text_size(TYPE.xs).text_color(t.dim).truncate().child(`Top model ${shortModel(top.model)} · ${top.priced ? formatUsd(top.cost) : "Unpriced"}`)))
-      // Always one price line, so Claude Code and Codex cards keep the same rows.
+      // Keep the same number of rows for every provider.
       .child(div().id(`usage-priced-${provider}`).text_size(TYPE.xs).text_color(totals.unpricedTokens > 0 ? t.ansi3 : t.dim).truncate()
         .child(priceNote))
       .child(this.priceLine(t, provider, totals, range))
-      .when(this.compact, el => el.child(this.bars(t, days, [provider], 22, "cost", from, `usage-spark-${provider}`)));
+      .when(this.compact, el => el.child(this.bars(t, days, [provider], 22, missing ? "tokens" : "cost", from, `usage-spark-${provider}`)));
   }
 
   header(t, range) {
@@ -245,7 +256,7 @@ export default class UsageStats {
       .when(!this.compact, el => el.track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } }));
     if (!providers.length) return content.items_center().justify_center()
       .child(div().text_size(TYPE.lg).font_semibold().child(options.usage_stats ? "No CLI selected for usage stats" : "Usage stats are off"))
-      .child(div().text_color(t.muted).child("Enable Usage stats and select Claude Code or Codex."))
+      .child(div().text_color(t.muted).child("Enable Usage stats and select a CLI."))
       .child(this.button(t, "usage-settings", "Open Settings", true, () => { closeOverlay(this.p.overlay); StatsSettings.open(); }));
     content.child(this.header(t, range))
       // In the popover the right edge belongs to the scrollbar, as on the Quota page.
@@ -254,10 +265,11 @@ export default class UsageStats {
     if (window()?.platform !== "macos") return content.child(div().p(10).text_color(t.muted).child("Usage statistics currently require macOS."));
     if (!view) return content.child(div().p(10).text_color(t.muted).child(this.loading ? `Reading local ${this.providerNames()} logs…` : "No usage data yet."));
     const scope = providers.length === 1 ? this.providerNames() : "All agents";
+    const total = !view.cost && providers.some(id => this.missingPrice(view.providers[id])) ? "Unpriced" : formatUsd(view.cost);
     const cards = providers.map(provider => this.card(t, provider, view.providers[provider], days.filter(day => Date.parse(day.date + "T00:00:00") >= view.from - 3600000), view.from, range));
     if (this.compact) return content
       .child(v_flex().id("usage-cards").flex_initial().min_h(0).gap(9).overflow_y_scrollbar().pr(16)
-        .child(h_flex().flex_none().items_center().gap(6).px(2).child(div().flex_1().text_color(t.muted).child(`${view.label} · ${scope}`)).child(div().font_semibold().child(formatUsd(view.cost))))
+        .child(h_flex().flex_none().items_center().gap(6).px(2).child(div().flex_1().text_color(t.muted).child(`${view.label} · ${scope}`)).child(div().font_semibold().child(total)))
         .children(cards))
       .child(this.footer(t));
     const colors = this.colors(t), maxProject = Math.max(0, ...view.projects.map(project => project.cost));
@@ -266,7 +278,7 @@ export default class UsageStats {
     return content
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().id("usage-sections").flex_1().min_h(0).gap(14)
         .child(h_flex().id("usage-card-row").flex_none().items_stretch().gap(8).child(v_flex().id("usage-card-total").w(150).flex_none().p(10).gap(4).rounded(8).bg(t.raised)
-          .child(div().text_size(TYPE.sm).text_color(t.muted).child(view.label)).child(div().text_size(TYPE.lg).font_semibold().child(formatUsd(view.cost)))
+          .child(div().text_size(TYPE.sm).text_color(t.muted).child(view.label)).child(div().text_size(TYPE.lg).font_semibold().child(total))
           .child(div().text_size(TYPE.xs).text_color(t.dim).child(`${scope} · estimated`))).children(cards))
         .child(v_flex().id("usage-chart").flex_none().gap(6)
           .child(h_flex().items_center().gap(3).child(div().flex_1().font_semibold().child("Last 30 days"))
@@ -288,18 +300,18 @@ export default class UsageStats {
             .child(div().w(190).flex_none().min_w(0).truncate().child(hn.name(folderName(project.cwd))))
             .child(h_flex().flex_1().min_w(0).h(6).rounded(3).overflow_hidden().bg(t.raised)
               .children(providers.filter(provider => project.providers[provider] > 0).map(provider => div().h_full().w(`${Math.max(0.5, project.providers[provider] / (maxProject || 1) * 100)}%`).bg(colors[provider]))))
-            .child(right(80, `${formatCount(project.sessions)} sessions`)).child(right(70, formatTokens(project.tokens))).child(right(80, formatUsd(project.cost), t.foreground)), hn.path(project.cwd))),
+            .child(right(80, `${formatCount(project.sessions)} sessions`)).child(right(70, formatTokens(project.tokens))).child(right(80, this.estimate(project), t.foreground)), hn.path(project.cwd))),
           ...(view.projects.length ? [] : [div().text_color(t.dim).child("No project usage in this period.")]),
         ]))
         .child(this.table(t, "Largest sessions", [
           ...view.sessions.map(session => {
-            const openable = session.store?.startsWith("/") && UUID.test(session.id ?? "");
+            const openable = session.provider !== "agy" && session.store?.startsWith("/") && UUID.test(session.id ?? "");
             return hoverHint(t, `usage-session-${session.provider}-${session.id}`, h_flex().id(`usage-session-${session.provider}-${session.id}`).gap(8).items_center().p(6).rounded(6)
               .when(openable, el => el.cursor_pointer().hover(el => el.bg(t.hover)).on_click(() => this.openSession(session)))
               .child(providerIcon(session.provider, 18, 15).flex_none())
               .child(v_flex().flex_1().min_w(0).child(div().truncate().child(hn.title(session.title)))
                 .child(div().truncate().text_size(TYPE.xs).text_color(t.dim).child(`${hn.name(folderName(session.cwd))}${session.origin && session.origin !== "main" ? ` · ${session.origin}` : ""} · ${formatCount(session.requests)} requests`)))
-              .child(right(70, formatTokens(session.tokens))).child(right(80, formatUsd(session.cost), t.foreground)), `${hn.title(session.title)}\n${hn.path(session.cwd)}\n${session.provider} ${session.id}${openable ? "\nClick to open its work timeline" : ""}`);
+              .child(right(70, formatTokens(session.tokens))).child(right(80, this.estimate(session), t.foreground)), `${hn.title(session.title)}\n${hn.path(session.cwd)}\n${session.provider} ${session.id}${openable ? "\nClick to open its work timeline" : ""}`);
           }),
           ...(view.sessions.length ? [] : [div().text_color(t.dim).child("No sessions in this period.")]),
         ]))))

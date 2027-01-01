@@ -50,7 +50,7 @@ export default class AgentMenu {
     if (!current || current.terminal.foreground?.pid !== this.pid) return;
     const { agent, terminal, identity, key } = current;
     if (action === "preview") {
-      if (!identity?.id || !identity.store || sessionKey(identity) !== sessionKey(this.identity || {}) ||
+      if (!identity?.id || identity.provider === "agy" || !identity.store || sessionKey(identity) !== sessionKey(this.identity || {}) ||
         !Number.isFinite(identity.at) || Date.now() - identity.at > LIVE_MAX_AGE) return;
       const target = { provider: identity.provider, store: identity.store, id: identity.id, key: sessionKey(identity),
         title: agent.title || identity.title || agent.address, remote: false, cwd: terminal.cwd, live: true,
@@ -71,7 +71,7 @@ export default class AgentMenu {
   render() {
     const t = theme(), current = this.current();
     const marked = Boolean(current && shared(UNREAD_KEY)?.[current.key]);
-    const canPreview = this.identity?.id && this.identity.store && Number.isFinite(this.identity.at) && Date.now() - this.identity.at <= LIVE_MAX_AGE;
+    const canPreview = this.identity?.id && this.identity.provider !== "agy" && this.identity.store && Number.isFinite(this.identity.at) && Date.now() - this.identity.at <= LIVE_MAX_AGE;
     const option = (action, label, enabled, hint) => hoverHint(t, "agent-option-" + action, menuRow(t, div().id("agent-option-" + action).h(31).px(8), false, !enabled)
       .flex().items_center().text_color(enabled ? t.foreground : t.dim)
       .when(Boolean(t.glass_side), el => el.gap(9).child(svg("mods/workspace-chrome/" +

@@ -79,7 +79,7 @@ test("agy accepts only a command response, keeps model groups, and distinguishes
   assert.equal(agyWindows(invalid).length, 1);
 });
 
-test("agy keeps only its first quota group, 5h before weekly; third-party groups are dropped", () => {
+test("agy selects Gemini independent of group order and keeps 5h before weekly", () => {
   const envelope = {
     status: "SUCCESS",
     command: {
@@ -106,6 +106,17 @@ test("agy keeps only its first quota group, 5h before weekly; third-party groups
     },
   };
   assert.deepEqual(agyWindows(envelope).map(row => row.id), ["g-5h", "g-week", "g-off"]);
+  const reversed = structuredClone(envelope);
+  const groups = reversed.command.data.groups.reverse();
+  assert.deepEqual(agyWindows(reversed).map(row => row.id), ["g-5h", "g-week", "g-off"]);
+  groups[1].name = "模型";
+  groups[1].id = "gemini";
+  assert.equal(agyWindows(reversed)[0].id, "g-5h");
+  delete groups[1].id;
+  groups[1].buckets[0].id = "gemini-weekly";
+  assert.equal(agyWindows(reversed)[0].id, "g-5h");
+  groups.pop();
+  assert.deepEqual(agyWindows(reversed), []);
   const empty = structuredClone(envelope); empty.command.data.groups[0].buckets = [{ id: "bad", remaining_fraction: 2 }];
   assert.deepEqual(agyWindows(empty), []);
   assert.deepEqual(agyWindows({ status: "SUCCESS", command: { name: "usage", data: { groups: [] } } }), []);
@@ -456,7 +467,7 @@ test("an explicitly blocked version also pauses automatic reads when a prior rea
 test("Codex account usage keeps only valid daily dates and counts, oldest first", () => {
   assert.deepEqual(codexUsageDays({ summary: { lifetimeTokens: 99 }, dailyUsageBuckets: [
     { startDate: "2026-11-25", tokens: 760.4 }, { startDate: "2026-11-24T00:00:00Z", tokens: 524 }, { startDate: "2026-11-25", tokens: 761 },
-    { startDate: "yesterday", tokens: 5 }, { startDate: "2026-11-23", tokens: -1 }, { startDate: "2026-11-22", tokens: "7" }, null,
+    { startDate: "yesterday", tokens: 5 }, { startDate: "2026-11-23", tokens: -1 }, { startDate: "2026-11-22", tokens: "7" }, { startDate: "2026-02-30", tokens: 4 }, null,
   ] }), [{ date: "2026-11-24", tokens: 524 }, { date: "2026-11-25", tokens: 761 }]);
   assert.deepEqual(codexUsageDays({ summary: {} }), []); assert.deepEqual(codexUsageDays(null), []);
 });

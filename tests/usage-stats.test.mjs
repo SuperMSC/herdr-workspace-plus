@@ -137,7 +137,7 @@ test("ranges, daily buckets and projects; only Claude Code and Codex are reporte
   assert.equal(result.days.length, 30); assert.equal(result.days.at(-1).date, "2026-11-22");
   assert.equal(result.ranges["7d"].providers.claude.requests, 2);
   assert.equal(result.ranges["30d"].providers.claude.requests, 4);
-  assert.deepEqual(Object.keys(result.ranges["7d"].providers), ["claude", "codex"]);
+  assert.deepEqual(Object.keys(result.ranges["7d"].providers), ["codex", "agy", "claude"]);
   assert.deepEqual(result.unpriced, ["Claude Code · mystery-model"]);
   assert(result.ranges["7d"].providers.claude.unpricedTokens > 0);
   assert.equal(result.ranges["30d"].projects[0].cwd, "/work/app");
@@ -360,7 +360,7 @@ test("the icon panel and footer use only shared preferences for the active layou
   for (const id of ["codex", "agy", "claude"]) {
     const tile = find(tree, "stats-setting-stats_" + id);
     assert(find(tile, "icon-" + id)); assert.match(tile.attributes.accessibility_label, /off$/);
-    assert.match(text(tile), id === "agy" ? /Quota only/ : /Quota and usage/);
+    assert.match(text(tile), /Quota and usage/);
   }
   assert.match(text(tree), /0 of 3 selected/);
   assert.deepEqual(f.state, { layout: "Agent-Workspace" });
@@ -371,13 +371,14 @@ test("the icon panel and footer use only shared preferences for the active layou
   assert.match(text(f.render()), /Select a CLI/);
   await f.click("stats-setting-stats_agy");
   await f.click("stats-setting-usage_stats");
-  assert.deepEqual(usageModel.usageProviders(f.values()), []);
-  assert.match(text(f.render()), /Select Claude Code or Codex/);
+  assert.deepEqual(usageModel.usageProviders(f.values()), ["agy"]);
+  assert(find(bar.render(f.cx), "quota-popover-page-stats"));
+  assert.doesNotMatch(text(f.render()), /Select a CLI/);
   await f.click("stats-setting-stats_codex");
   assert.deepEqual(usageModel.statusProviders(f.values()), ["codex", "agy"]);
   assert(find(bar.render(f.cx), "quota-popover-page-stats"));
   assert.deepEqual(view("stats-settings", f.deps).values(), f.values(), "reopening restores choices");
-  assert.deepEqual(usageModel.usageProviders(f.values()), ["codex"]);
+  assert.deepEqual(usageModel.usageProviders(f.values()), ["codex", "agy"]);
   assert.match(text(f.render()), /2 of 3 selected/);
   assert.match(find(f.render(), "stats-setting-stats_codex").attributes.accessibility_label, /on$/);
   await f.click("stats-reset");
@@ -455,7 +456,7 @@ test("the quota popover gains a Stats page that reads usage once and opens the f
   find(tree, "quota-popover-page-stats").events.on_click({}, f.cx); await f.settle();
   assert.equal(f.calls.length, 1);
   assert.equal(f.calls[0].args[0], "/fixture/herdr/mods/sessions-plus/usage-stats.mjs");
-  assert.deepEqual(JSON.parse(f.calls[0].args[1]), { stores: { claude: "/c" }, appHome: "/fixture/herdr", providers: ["claude", "codex"], intervalMinutes: 15 });
+  assert.deepEqual(JSON.parse(f.calls[0].args[1]), { stores: { claude: "/c" }, appHome: "/fixture/herdr", providers: ["codex", "claude"], intervalMinutes: 15 });
   tree = bar.render(f.cx);
   assert(find(tree, "usage-stats-compact")); assert.equal(find(tree, "quota-body"), undefined);
   assert.match(text(find(tree, "usage-card-claude")), /Claude Code/);
@@ -516,6 +517,25 @@ test("both Stats presentations save optional provider prices, validate edits, an
     price().events.on_click({}, f.cx);
     stats.close();
     assert.equal(editors[2].released, true);
+  }
+});
+
+test("Antigravity has its own usage card and no unsupported timeline link", async () => {
+  const event = { k: "r", s: claudeId, t: NOW, m: "unknown", i: 1500, o: 8 };
+  const data = summarize([{ provider: "agy", store: "/agy", events: [event] }], { now: NOW });
+  for (const compact of [false, true]) {
+    const f = uiFixture(data);
+    f.deps.StatsSettings.values = () => ({ usage_stats: true, stats_agy: true });
+    const Stats = view("usage-stats", f.deps), stats = new Stats();
+    stats.init({ compact }, f.cx); await f.settle();
+    const tree = stats.render(f.cx);
+    assert.deepEqual(JSON.parse(f.calls[0].args[1]).providers, ["agy"]);
+    assert.match(text(find(tree, "usage-card-agy")), /Antigravity.*Unpriced.*1.5K tokens/);
+    if (compact) assert(find(tree, "usage-spark-agy"));
+    else {
+      assert.match(text(find(tree, "usage-card-total")), /Unpriced/);
+      assert.equal(find(tree, "usage-session-agy-" + claudeId).events.on_click, undefined);
+    }
   }
 });
 
@@ -581,16 +601,23 @@ test("Codex account days replace local tokens day by day and cost scales by the 
   const near = (actual, expected) => assert(Math.abs(actual - expected) < 1e-9, `${actual} ≉ ${expected}`);
   near(local.ranges["7d"].providers.codex.cost, 0.8);
   const week = result.ranges["7d"].providers.codex, month = result.ranges["30d"].providers.codex;
-  // 20th and 21st from the account; the 22nd keeps its larger local count; the 1st is outside the week.
-  assert.equal(week.account.tokens, 8200000); assert.equal(week.account.accountDays, 2); assert.equal(week.account.localTokens, 400000);
+  // All three reported days count, even when today's account reading is smaller.
+  assert.equal(week.account.tokens, 8100000); assert.equal(week.account.accountDays, 3); assert.equal(week.account.localTokens, 400000);
   near(week.account.rate, 2e-6); assert.equal(week.account.through, "2026-11-22");
-  near(week.cost, 16.4); near(month.cost, 36.4); assert.equal(month.account.tokens, 18200000); near(result.ranges["30d"].cost, 36.4);
+  near(week.cost, 16.2); near(month.cost, 36.2); assert.equal(month.account.tokens, 18100000); near(result.ranges["30d"].cost, 36.2);
   // Local breakdown, requests and sessions stay as read.
   assert.equal(week.requests, 2); assert.equal(week.tokens.total, 400000); assert.equal(week.sessions, 1);
   const day = date => result.days.find(row => row.date === date).providers.codex;
   assert.equal(day("2026-11-20").requests, 0); assert.equal(day("2026-11-20").tokens, 5000000); near(day("2026-11-20").cost, 10);
   assert.equal(day("2026-11-21").tokens, 3000000); assert.equal(day("2026-11-21").requests, 1);
-  assert.equal(day("2026-11-22").tokens, 200000); near(day("2026-11-22").cost, 0.4);
+  assert.equal(day("2026-11-22").tokens, 100000); near(day("2026-11-22").cost, 0.2);
+  // Zero overrides a nonzero local day. A missing day still gets its local reading.
+  const gap = withAccountUsage(local, [{ date: "2026-11-22", tokens: 0 }, { date: "2026-11-23", tokens: 10 }]);
+  const summary = gap.ranges["7d"].providers.codex.account;
+  assert.deepEqual([summary.tokens, summary.accountDays, summary.localDays, summary.through], [200000, 1, 1, "2026-11-22"]);
+  assert.equal(gap.days.at(-1).providers.codex.tokens, 0);
+  assert.equal(gap.days.at(-1).providers.codex.cost, 0);
+  assert.equal(gap.days.at(-1).providers.codex.requests, 1);
   assert.equal(result.account.codex.through, "2026-11-22"); near(result.account.codex.rate, 2e-6);
   assert.doesNotThrow(() => usageResult(result));
   // Without local Codex logs no price can be estimated: tokens still come from the account, cost stays local.
@@ -618,9 +645,9 @@ test("a Codex card with account usage shows account tokens, local logs and an ap
   const f = uiFixture(withAccountUsage(pricedCodex(), accountDays)), Stats = view("usage-stats", f.deps), stats = new Stats();
   stats.init({ compact: true }, f.cx); await f.settle();
   const tree = stats.render(f.cx);
-  assert.match(text(find(tree, "usage-account-codex")), /8\.2M tokens · Codex account/);
+  assert.match(text(find(tree, "usage-account-codex")), /8\.1M tokens · Codex account/);
   assert.match(text(find(tree, "usage-fresh-codex")), /Local logs 400K · 2 requests · 1 sessions/);
-  assert.match(text(find(tree, "usage-cost-codex")), /^≈ \$16\.40$/);
+  assert.match(text(find(tree, "usage-cost-codex")), /^≈ \$16\.20$/);
   assert.match(find(tree, "usage-cost-codex").attributes.tooltip, /\$2\.000 per 1M tokens[\s\S]*Local logs alone: \$0\.80/);
   assert.match(text(tree), /local logs \+ Codex account/);
   // Claude keeps its usual rows and plain cost.
@@ -677,6 +704,19 @@ test("missing prices leave Codex account totals visible without showing a zero p
   assert.equal(find(tree, "usage-plan-multiple-codex"), undefined);
 });
 
+test("Codex total and card agree for an account with no local prices and for a reported zero", async () => {
+  const unpriced = summarize([{ provider: "codex", events: [{ k: "a", t: NOW, i: 15, m: "unknown" }] }], { now: NOW });
+  for (const [local, tokens, expected] of [[summarize([], { now: NOW }), 120, "Unpriced"], [unpriced, 0, "$0"]]) {
+    const f = uiFixture(withAccountUsage(local, [{ date: "2026-11-22", tokens }]));
+    f.deps.StatsSettings.values = () => ({ usage_stats: true, stats_codex: true });
+    const Stats = view("usage-stats", f.deps), stats = new Stats();
+    stats.init({}, f.cx); await f.settle();
+    const tree = stats.render(f.cx);
+    assert.equal(text(find(tree, "usage-cost-codex")), expected);
+    assert(text(find(tree, "usage-card-total")).includes(expected));
+  }
+});
+
 test("a week keeps its own Codex rate only when its priced sample is large enough", () => {
   const codex = freshState();
   codexRecord({ type: "session_meta", payload: { id: codexId, cwd: "/work/api", source: "cli" } }, codex);
@@ -690,13 +730,13 @@ test("a week keeps its own Codex rate only when its priced sample is large enoug
   // 250K priced tokens this week: under both 1M and 20% of the 8.1M account total.
   let week = draw().ranges["7d"].providers.codex;
   assert.equal(week.account.rateRange, "30d");
-  // The 22nd's 2M local tokens beat the account's 100K, so the week totals 10M; 2.25M priced tokens
+  // The 22nd still contributes 100K account tokens. The 2.25M locally priced tokens
   // clear both 1M and 20% of it, and the week sets its own rate.
   add("t3", "gpt-6.3-astra", 22, 2000000, 2000000);
   const result = draw(), local = result.ranges["7d"].providers.codex;
   week = local;
   assert.equal(week.account.rateRange, "7d");
-  assert.equal(week.account.tokens, 10000000);
+  assert.equal(week.account.tokens, 8100000);
   assert.equal(week.account.rateSample, 2250000);
   assert(Math.abs(week.account.rate - week.account.localCost / 2250000) < 1e-15);
   assert(Math.abs(week.cost - week.account.tokens * week.account.rate) < 1e-9);

@@ -91,7 +91,7 @@ test("the icon panel controls the strip, popover and polling together and restor
   assert.deepEqual(f.calls.map(c => c.provider), ["codex", "agy"]);
   options.stats_codex = false;
   assert(find(f.render(), "quota-card-agy")); assert.equal(find(f.render(), "quota-card-codex"), undefined);
-  assert.equal(find(f.render(), "quota-popover-page-stats"), undefined);
+  assert(find(f.render(), "quota-popover-page-stats"));
   assert.doesNotMatch(find(f.render(), "quota-status-refresh").attributes.tooltip, /Codex/);
   f.open(true); options.stats_agy = false;
   assert.equal(find(f.render(), "quota-status-popover"), undefined);
@@ -497,13 +497,13 @@ test("every remaining clickable quota strip control shares centered 24px height 
   }
 });
 
-test("Antigravity shows only its own first quota group; third-party groups appear nowhere", async () => {
+test("Antigravity shows only Gemini quotas even when third-party groups come first", async () => {
   const f = fixture({ "sessions-plus.quota-hidden": ["codex", "claude"] });
   const future = new Date(Date.now() + 86400000).toISOString();
   const windows = agyWindows({ status: "SUCCESS", command: { name: "usage", data: { groups: [
     { name: "Gemini Models", buckets: [{ id: "g-5h", name: "5h", window: "5h", remaining_fraction: 1, reset_time: future }, { id: "g-week", name: "Weekly", window: "weekly", remaining_fraction: 0.7, reset_time: future }] },
     { name: "Claude", buckets: [{ id: "c-5h", name: "5h", window: "5h", remaining_fraction: 0.1, reset_time: future }, { id: "c-week", name: "Weekly", window: "weekly", remaining_fraction: 0.4, reset_time: future }] },
-  ] } } });
+  ].reverse() } } });
   await f.finish({ agy: { windows } });
   const item = f.bar.summaries("remaining").find(item => item.provider === "agy");
   assert.deepEqual(item.row, windows[1]); assert.equal(item.extra, 0);

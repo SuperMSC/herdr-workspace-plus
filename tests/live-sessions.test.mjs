@@ -192,7 +192,7 @@ test("Claude retries a usage-free 512 KiB tail once at 2 MiB", t => {
   assert.equal(entry.title, "First prompt");
 });
 
-test("Codex requires an exact argv ID and reads the last request rather than cumulative counts", t => {
+test("Codex verifies a resumed ID and reads the last request rather than cumulative counts", t => {
   const f = fixture(t), store = join(f.folder, "codex");
   const transcript = join(store, "sessions", "2026", "11", "24", "rollout-2026-11-24T10-34-00-" + id + ".jsonl");
   const tokenCount = used => ({ type: "event_msg", timestamp, payload: { type: "token_count", info: {
@@ -207,13 +207,62 @@ test("Codex requires an exact argv ID and reads the last request rather than cum
   const confirmed = f.read(request);
   assert.deepEqual(confirmed.context, { used: 126000, model: "gpt-fixture", window: 200000, asOf });
   assert.equal(f.read({ ...request, prev: confirmed.stamp }).unchanged, true);
-  assert.equal(f.read({ ...request, argvId: null }), undefined);
+  appendFileSync(transcript, jsonl({ type: "turn_context", payload: { model: "gpt-new" } },
+    { type: "token_usage_record", timestamp, payload: { usage: { total_tokens: 60000 } } }));
+  assert.deepEqual(f.read(request).context, { used: 60000, model: "gpt-new", window: null, asOf });
+  assert.equal(f.read({ ...request, argvId: null })?.id, undefined);
   put(transcript, jsonl({ ...session, payload: { ...session.payload, id: other } }, tokenCount(126000)));
   assert.equal(f.read(request), undefined);
   const { size, mtimeMs: mtime } = statSync(transcript);
   assert.equal(f.read({ ...request, prev: { path: transcript, size, mtime } }), undefined);
   put(transcript, jsonl(tokenCount(126000)));
   assert.equal(f.read(request), undefined);
+});
+
+test("new Codex terminals match only their own writable main rollout, ignoring reviews and readers", t => {
+  const f = fixture(t), store = join(f.folder, "codex");
+  const rollout = uuid => join(store, "sessions", "2026", "11", "24", "rollout-2026-11-24T10-34-00-" + uuid + ".jsonl");
+  const write = (uuid, source) => put(rollout(uuid), jsonl({ type: "session_meta", payload: { id: uuid, source, cwd: f.folder } },
+    { type: "turn_context", payload: { model: "gpt-example" } }, { type: "unrelated", text: "x".repeat(550000) },
+    { type: "token_usage_record", timestamp, payload: { usage: { input_tokens: 17000, output_tokens: 200 } } }));
+  write(id, "cli"); write(other, "cli");
+  const request = { ...f.request, provider: "codex", store, argvId: null };
+  const probe = (paths, changes = {}) => readLive([{ ...request, ...changes }], { openFiles: () => new Map([[process.pid, new Set(paths)]]) })[request.key];
+  assert(probe([rollout(id), rollout(other)]).unmatched);
+  const entry = probe([rollout(id)]);
+  assert.deepEqual(entry.context, { used: 17200, model: "gpt-example", window: null, asOf });
+  assert.equal(entry.inferred, true);
+  assert.equal(probe([rollout(other)], { prev: entry.stamp }).id, other);
+  assert(probe([], { prev: entry.stamp }).unmatched);
+  write(other, { subagent: "review" });
+  assert.equal(probe([rollout(other), rollout(id)]).id, id);
+  assert(probe([rollout(other)]).unmatched);
+  if (process.platform === "darwin") {
+    const reader = fs.openSync(rollout(id), "r");
+    try { assert(f.read(request).unmatched); } finally { fs.closeSync(reader); }
+    const writer = fs.openSync(rollout(id), "a");
+    try { assert.equal(f.read(request).id, id); } finally { fs.closeSync(writer); }
+  }
+});
+
+test("new Codex and agy sessions join one matching history row only for display", () => {
+  const source = readFileSync(new URL("../mods/sessions-plus/footer.js", import.meta.url), "utf8").replace(/^import .*;\n/gm, "").replace("export default class", "class");
+  const candidates = uiFunction("argvIdentity", "liveKey", source + "\nreturn liveCandidates;")(argvIdentity, liveKey);
+  for (const provider of ["codex", "agy"]) {
+    const terminal = { address: "t1", state: "live", created_ms: 100, pid: 4, foreground: { pid: 7, argv: [provider] }, title: "A" };
+    const entry = { provider, id, pid: 7, inferred: true, shown: "A", store: "/s", context: { used: 12000, asOf } };
+    const key = liveKey(terminal), history = [{ provider, id, store: "/s", key: sessionKey(entry), title: "History" }];
+    const captured = candidates([terminal, { ...terminal, address: "remote/t1" }], { [provider]: "/s" });
+    assert.deepEqual([...captured], [[key, { provider, pid: 7, root: 4, argvId: null, store: "/s", title: "A" }]]);
+    const shared = updateLive({}, { [key]: entry });
+    const rows = sessionRows(history, [terminal], [], {}, shared);
+    assert.equal(rows.length, 1); assert.equal(rows[0].key, history[0].key);
+    assert.equal(rows[0].context.label, "12K");
+    assert.equal(sessionIdentity(terminal, shared).id, null);
+    assert.equal(liveIdentity({ ...terminal, title: "B" }, shared), null);
+    assert.equal(liveIdentity({ ...terminal, foreground: { ...terminal.foreground, pid: 8 } }, shared), null);
+    assert.equal(liveIdentity(terminal, updateLive({}, { [key]: entry }, Date.now() - 121000)), null);
+  }
 });
 
 test("unchanged transcript stamps skip data reads and changed size causes a new reading", t => {

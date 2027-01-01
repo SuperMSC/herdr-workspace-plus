@@ -33,10 +33,10 @@ function liveCandidates(items, stores) {
     if (term.state !== "live" || typeof term.address !== "string" || term.address.includes("/") || !Number.isSafeInteger(term.created_ms) ||
       !Number.isSafeInteger(term.pid) || term.pid <= 0 || !Number.isSafeInteger(term.foreground?.pid) || term.foreground.pid <= 0) continue;
     const identity = argvIdentity(term);
-    if (!(identity?.provider === "claude" || identity?.provider === "codex" && identity.id)) continue;
+    if (!identity) continue;
     candidates.set(liveKey(term), { provider: identity.provider, pid: term.foreground.pid, root: term.pid, argvId: identity.id, store: identity.store ?? stores?.[identity.provider] ?? null,
-      // Only these tell which background session a claude process shows.
-      ...(identity.provider === "claude" ? { title: typeof term.title === "string" && term.title.length <= 1000 && term.title || undefined, cwd: term.foreground.cwd || term.cwd || undefined } : {}) });
+      title: (identity.provider === "claude" || !identity.id) && typeof term.title === "string" && term.title.length <= 1000 ? term.title : undefined,
+      ...(identity.provider === "claude" ? { cwd: term.foreground.cwd || term.cwd || undefined } : {}) });
   }
   return candidates;
 }
@@ -103,7 +103,7 @@ class LiveSessions {
           if (entry.deferred && previous && previous.inferred === entry.inferred) cache.set(key, old);
           else cache.set(key, { terminal, entry });
           next[key] = entry;
-          // A session found by its title is good enough to show. Restoring, closing and naming need proof.
+          // Title and open-file matches are for display only.
           if (!entry.inferred) observed[key] = entry;
         }
         const uncertain = new Map();

@@ -1,15 +1,28 @@
 // Local list prices for estimating what recorded agent usage would cost at API rates.
 // Not a bill: subscription plans are charged differently. Update PRICING_DATE with the table.
 // USD per million tokens. Claude: platform.claude.com pricing; OpenAI: developers.openai.com pricing.
-export const PRICING_DATE = "2026-12-20";
+export const PRICING_DATE = "2027-01-01";
 
 const claude = (input, output, cacheRead, write5m = input * 1.25, write1h = input * 2, extra = {}) => ({ input, output, cacheRead, write5m, write1h, ...extra });
 // OpenAI lists 30-minute and 12-hour cache writes; they fill write5m and write1h. Codex logs report one
 // cache-write count, priced at the 30-minute rate, so the 12-hour price is kept only to match the table.
 const openai = (input, cacheRead, output, write, long = null, write12h = write) => ({ input, output, cacheRead, write5m: write, write1h: write12h, ...(long ? { long } : {}) });
 
+// Gemini standard text rates, https://ai.google.dev/gemini-api/docs/pricing
+// Estimate a cache write at the input rate. Storage duration is unavailable.
+const gemini = (input, output, cacheRead) => ({ input, output, cacheRead, write5m: input, write1h: input });
+
 // Longest prefix wins, so "claude-opus-5-5" is matched before "claude-opus-5".
 export const PRICES = {
+  agy: {
+    "gemini-4-carbon": gemini(4, 20, 0.2),
+    "gemini-4-neon": gemini(3, 15, 0.15),
+    "gemini-helium": gemini(1.5, 7.5, 0.075),
+    "gemini-4-hydrogen": gemini(1.5, 7.5, 0.075),
+    "gemini-3.8-flash": gemini(1.5, 7.5, 0.15),
+    "gemini-3.1-pro-preview": { ...gemini(2, 12, 0.2), long: { threshold: 200000, ...gemini(4, 18, 0.4) } },
+    "gemini-3-flash-preview": gemini(0.5, 3, 0.05),
+  },
   claude: {
     "claude-fable-5-2": claude(8, 40, 0.2, 10, 16),
     "claude-mythos-5-2": claude(8, 40, 0.2, 10, 16),
@@ -58,9 +71,12 @@ export function normalizeModel(model) {
 
 const sorted = Object.fromEntries(Object.entries(PRICES).map(([provider, table]) => [provider, Object.keys(table).sort((a, b) => b.length - a.length)]));
 export function priceFor(provider, model) {
-  const name = normalizeModel(model), table = PRICES[provider];
+  let name = normalizeModel(model);
+  if (provider === "agy" && name.startsWith("claude-")) return priceFor("claude", name);
+  if (provider === "agy") name = name.replace(/-(?:low|medium|high|minimal|xhigh)$/, "");
+  const table = PRICES[provider];
   if (!table || !name) return null;
-  const key = sorted[provider].find(key => name === key || name.startsWith(key + "-"));
+  const key = sorted[provider].find(key => name === key || provider !== "agy" && name.startsWith(key + "-"));
   return key ? { key, ...table[key] } : null;
 }
 

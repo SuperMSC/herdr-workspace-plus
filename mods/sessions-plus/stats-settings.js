@@ -85,10 +85,10 @@ export default class StatsSettings {
         .child(h_flex().items_center().justify_between().mb(3).child(providerIcon(id, 24, 23))
           .child(switchTrack(t, on)))
         .child(div().font_medium().truncate().child(label))
-        .child(div().text_size(TYPE.sm).text_color(t.muted).child(id === "agy" ? "Quota only" : "Quota and usage"));
+        .child(div().text_size(TYPE.sm).text_color(t.muted).child("Quota and usage"));
     };
     const note = !ready ? "The layout changed. Reopen Workspace settings."
-      : active.usage_stats && !enabled.some(id => id !== "agy") ? "Select Claude Code or Codex for usage."
+      : active.usage_stats && !enabled.length ? "Select a CLI for usage."
       : active.status_stats && !enabled.length ? "Select a CLI to show its quota." : "Changes save automatically for this layout.";
     return v_flex().id("stats-settings").size_full().min_h(0).p(14).gap(10).bg(t.surface).text_size(TYPE.md).text_color(t.foreground)
       .track_focus(this.handle).on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(this.p.overlay); cx.stop_propagation(); } })

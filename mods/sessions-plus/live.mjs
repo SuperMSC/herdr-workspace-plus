@@ -4,8 +4,9 @@ import { homedir } from "node:os";
 import { isAbsolute, join, parse, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
-import { cleanTitle, UUID } from "./model.js";
+import { cleanTitle, codexOrigin, UUID } from "./model.js";
 import { promptText } from "./history.mjs";
+import { agyReading } from "./agy-usage.mjs";
 import { claudeWindow, LIVE_LIMITS } from "./live-model.js";
 
 const HEAD = 256 * 1024, TAIL = HEAD * 2, CLAUDE_RETRY = TAIL * 4;
@@ -40,6 +41,28 @@ function processStart(pid, remaining) {
   });
   // Null means ps gave no answer, which is not the same as a process that is gone.
   return result.status === 0 ? result.stdout.trim() : result.status === null ? null : "";
+}
+
+// One bounded snapshot for all foreground PIDs. A read-only viewer or a mapped
+// database is not evidence of a running conversation. NULs delimit pathnames.
+function writers(requests, remaining) {
+  const pids = [...new Set(requests.filter(a => ["codex", "agy"].includes(a?.provider) && !a.argvId &&
+    Number.isSafeInteger(a.pid) && a.pid > 0 && typeof a.key === "string" && /^[^/\s]{1,200}@\d+$/.test(a.key)).map(a => a.pid))];
+  const paths = new Map();
+  if (!pids.length || remaining < 1) return paths;
+  const result = spawnSync("/usr/sbin/lsof", ["-nP", "-p", pids.join(","), "-F0pfan"], {
+    encoding: "utf8", timeout: Math.min(2000, Math.floor(remaining)), maxBuffer: 4 * 1024 * 1024,
+  });
+  if (result.error || ![0, 1].includes(result.status)) return paths;
+  let current, writable;
+  for (const raw of result.stdout.split("\0")) {
+    const field = raw.replace(/^\n/, ""), value = field.slice(1);
+    if (field[0] === "p") { current = new Set(); paths.set(Number(value), current); writable = false; }
+    if (field[0] === "f") writable = false;
+    if (field[0] === "a") writable = value === "w" || value === "u";
+    if (field[0] === "n" && writable && isAbsolute(value)) current?.add(value);
+  }
+  return paths;
 }
 
 function records(buffer, { cutStart = false, cutEnd = false } = {}) {
@@ -92,8 +115,11 @@ function codexContext(values) {
   for (const record of values) {
     const payload = record.payload;
     if (record.type === "turn_context") model = cleanTitle(payload?.model);
-    if (record.type !== "event_msg" || payload?.type !== "token_count") continue;
-    const usage = payload.info?.last_token_usage, window = payload.info?.model_context_window, asOf = time(record.timestamp);
+    if (record.type === "event_msg" && payload?.type === "thread_settings_applied" && payload.thread_settings?.model) model = cleanTitle(payload.thread_settings.model);
+    const perRequest = record.type === "token_usage_record";
+    if (!perRequest && (record.type !== "event_msg" || payload?.type !== "token_count")) continue;
+    const usage = perRequest ? payload?.usage : payload.info?.last_token_usage, asOf = time(record.timestamp);
+    const window = payload?.info?.model_context_window ?? (model && context?.model === model ? context.window : null);
     const used = usage?.total_tokens ?? (safeCount(usage?.input_tokens) && safeCount(usage?.output_tokens) ? usage.input_tokens + usage.output_tokens : null);
     if (safeCount(used) && Number.isFinite(asOf)) context = { used, window: safeCount(window) && window > 0 ? window : null, model, asOf };
   }
@@ -116,7 +142,7 @@ function sessionTitle(provider, values) {
   return cleanTitle(title || auto || first) || null;
 }
 
-export function readLive(request, { home = homedir() } = {}) {
+export function readLive(request, { home = homedir(), openFiles = writers } = {}) {
   const deadline = performance.now() + LIVE_LIMITS.deadline;
   const results = {}, stores = new Map(), starts = new Map(), backgrounds = new Map();
   let bytes = 0, unsearched;
@@ -239,15 +265,49 @@ export function readLive(request, { home = homedir() } = {}) {
     return running.length === 1 && (only.cwd === folder || only.cwd.startsWith(folder === sep ? sep : folder + sep)) ? only : false;
   }
 
-  for (const agent of Array.isArray(request) ? request.slice(0, LIVE_LIMITS.agents) : []) {
+  // A single process can hold the main transcript plus many reviews and
+  // subagents. Require one positively identified main writer, even on cache hits.
+  function activeFile(paths, provider, store) {
+    if (!paths || paths.size > 2000) return null;
+    const matches = new Map();
+    for (const path of paths) {
+      if (!path.startsWith(store + sep)) continue;
+      const local = path.slice(store.length + 1);
+      if (provider === "agy") {
+        const lock = /^presence\/([\da-f-]{36})\.lock$/i.exec(local);
+        const db = /^conversations\/([\da-f-]{36})\.db(?:-wal)?$/i.exec(local);
+        const id = (lock ?? db)?.[1];
+        if (id && UUID.test(id) && safePath(path)) matches.set(id, { id });
+        continue;
+      }
+      const match = /^sessions\/(?:\d+\/){3}rollout-[^/]+-([\da-f-]{36})\.jsonl$/i.exec(local);
+      if (!match || !UUID.test(match[1])) continue;
+      const meta = file(path, (fd, stat) => {
+        for (const limit of [32 * 1024, HEAD]) {
+          const size = Math.min(limit, stat.size);
+          const first = records(read(fd, size, 0), { cutEnd: size < stat.size })[0];
+          if (first?.type === "session_meta") return first.payload;
+          if (size === stat.size) break;
+        }
+      }, { appendOnly: true });
+      if (meta?.id !== match[1] || codexOrigin(meta.source) === "unknown") return null;
+      if (codexOrigin(meta.source) === "main") matches.set(path, { path, id: meta.id });
+    }
+    return matches.size === 1 ? matches.values().next().value : null;
+  }
+
+  const requests = Array.isArray(request) ? request.slice(0, LIVE_LIMITS.agents) : [];
+  const opened = openFiles(requests, deadline - performance.now());
+  for (const agent of requests) {
     if (performance.now() >= deadline) break;
     const { key, provider, pid, argvId, prev } = agent ?? {};
-    if (typeof key !== "string" || !/^[^/\s]{1,200}@\d+$/.test(key) || !["claude", "codex"].includes(provider) || !Number.isSafeInteger(pid) || pid <= 0) continue;
-    const requested = agent.store ?? (provider === "claude" ? process.env.CLAUDE_CONFIG_DIR : process.env.CODEX_HOME) ?? join(home, "." + provider);
+    if (typeof key !== "string" || !/^[^/\s]{1,200}@\d+$/.test(key) || !["claude", "codex", "agy"].includes(provider) || !Number.isSafeInteger(pid) || pid <= 0) continue;
+    const requested = agent.store ?? (provider === "agy" ? join(home, ".gemini", "antigravity-cli")
+      : provider === "claude" ? process.env.CLAUDE_CONFIG_DIR : process.env.CODEX_HOME) ?? join(home, "." + provider);
     if (typeof requested !== "string" || !isAbsolute(requested) || requested.length > 1024) continue;
     const store = resolve(requested);
     try { if (!safePath(store, true)) continue; } catch { continue; }
-    let id = argvId, pidFile, pidStamp, name, running = null, inferred = false;
+    let id = argvId, pidFile, pidStamp, name, running = null, inferred = false, path;
     if (provider === "claude") {
       pidFile = join(store, "sessions", pid + ".json");
       let session, shown;
@@ -280,13 +340,33 @@ export function readLive(request, { home = homedir() } = {}) {
         if (typeof pidName === "string" && typeof nameSource === "string" && nameSource !== "derived") name = cleanTitle(pidName);
         pidStamp = session.stamp;
       }
+    } else if (id == null) {
+      if (!opened.has(pid)) continue;
+      let match;
+      try { match = activeFile(opened.get(pid), provider, store); } catch { continue; }
+      if (!match) { results[key] = { provider, pid, unmatched: true }; continue; }
+      ({ id, path } = match);
+      inferred = true;
     } else if (typeof id !== "string" || !UUID.test(id)) continue;
     const value = { provider, id, store, pid, title: name || null, context: null, ...(inferred ? { inferred } : {}), ...(running ? { running } : {}) };
-    let reading, path;
+    if (provider === "agy") {
+      try {
+        const reading = agyReading(store, id, { prev, live: true, check, consume(size) {
+          if (size > LIVE_LIMITS.bytes - bytes) throw LIMIT;
+          bytes += size;
+        } });
+        if (reading) results[key] = { ...value, ...reading };
+        else if (inferred) results[key] = { provider, pid, unmatched: true };
+      } catch { /* Retry a changing database at the next poll. */ }
+      continue;
+    }
+    let reading;
     try {
-      const paths = locate(store, provider);
-      if (!paths) throw LIMIT;
-      path = paths.get(id);
+      if (!path) {
+        const paths = locate(store, provider);
+        if (!paths) throw LIMIT;
+        path = paths.get(id);
+      }
       if (path) reading = file(path, (fd, stat) => {
         const info = stamp(path, stat);
         if (sameStamp(info, prev)) {
@@ -311,11 +391,13 @@ export function readLive(request, { home = homedir() } = {}) {
           context = claudeContext(tail, id);
         }
         const compact = provider === "claude" ? claudeCompact(tail, id, context?.model) : null;
-        const headSize = Math.min(HEAD, Math.max(0, stat.size - tailSize));
+        const headSize = provider === "codex" && stat.size > tailSize ? HEAD : Math.min(HEAD, Math.max(0, stat.size - tailSize));
         const head = headSize ? records(read(fd, headSize, 0), { cutEnd: true }) : [];
         const values = [...head, ...tail];
         if (provider === "codex") {
           if (codexID(values) !== id) return null;
+          if (inferred && codexOrigin(values[0]?.payload?.source) !== "main") return null;
+          if (context && !context.model) context.model = cleanTitle(head.findLast(r => r.type === "turn_context")?.payload?.model);
         } else if (values.some(record => !record.isSidechain && typeof record.sessionId === "string" && record.sessionId !== id)) return null;
         return { stamp: info, context, transcriptTitle: sessionTitle(provider, values), ...(compact ? { compact } : {}) };
       }, { appendOnly: true });
