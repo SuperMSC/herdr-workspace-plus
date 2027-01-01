@@ -1,8 +1,5 @@
-// Resume in place: an agent's original launch flags, the replacement shell in its pane and
-// auto-resume bookkeeping. Pure functions; the views type the command with `hc send`.
-export const AUTO_RESUME_ENABLED = "sessions-plus.auto-resume.enabled";
-export const AUTO_RESUME_KEY = "sessions-plus.auto-resume.v1";
-export const REVIVE_LIMITS = { flags: 200, flag: 1024, flagBytes: 16384, line: 16000, tried: 100, settle: 4000, age: 7 * 86400000 };
+// Validate saved launch flags and the replacement shell for a manual resume.
+export const REVIVE_LIMITS = { flags: 200, flag: 1024, flagBytes: 16384, line: 16000 };
 export const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish"]);
 const base = value => String(value ?? "").split(/[\\/]/).pop();
 const WRAPPERS = ["\"$@\"; exec \"$0\" -li", "\"$@\"; exec \"$0\" -i", "command $argv[2..]; exec $argv[1] -li", "command $argv[2..]; exec $argv[1] -i"];
@@ -125,46 +122,6 @@ export function launchFlags(provider, argv) {
   return kept;
 }
 
-const CLAUDE_SAFE_MODES = new Set(["default", "plan", "manual", "dontAsk"]);
-// Indirect: a settings file can set defaultMode, allow rules and hooks; an agent definition its
-// permissionMode; a plugin hooks that approve tools; setting sources can leave out deny rules.
-const CLAUDE_ELEVATED = new Set(["--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--allowed-tools", "--allowedTools",
-  "--settings", "--agent", "--plugin-dir", "--setting-sources"]);
-// Indirect: a profile can set approval_policy or sandbox_mode; --add-dir makes more folders writable.
-const CODEX_ELEVATED = new Set(["--dangerously-bypass-approvals-and-sandbox", "--yolo", "-p", "--profile", "--add-dir"]);
-/** Flags that lift approvals or the sandbox, directly or through a file they name. An unattended resume leaves them out. */
-function elevated(provider, name, value) {
-  if (provider === "claude") return CLAUDE_ELEVATED.has(name) || name === "--permission-mode" && !CLAUDE_SAFE_MODES.has(value);
-  if (provider === "codex") return CODEX_ELEVATED.has(name) ||
-    ["-a", "--ask-for-approval"].includes(name) && value === "never" || ["-s", "--sandbox"].includes(name) && value === "danger-full-access" ||
-    ["-c", "--config"].includes(name) && /^[^=]*(?:approval|sandbox|profile|permission|trust)/i.test(value ?? "");
-  if (provider === "agy") return name === "--dangerously-skip-permissions" || name === "--mode" && value !== "plan";
-  return false;
-}
-
-/**
- * Re-validates stored flags and splits them into what a resume passes and what it left out.
- * `auto`: an unattended resume, which drops flags that lift approvals or the sandbox. Claude Code
- * always starts with `--permission-mode default` unless a safe mode was kept, so neither the
- * session's old mode nor a settings default can apply.
- */
-export function resumeFlags(provider, stored, { auto = false } = {}) {
-  if (!SPECS[provider] || !Array.isArray(stored) || stored.length > REVIVE_LIMITS.flags || !stored.every(safeToken)) return { flags: [], dropped: [] };
-  const parsed = launchFlags(provider, [provider, ...stored]) ?? [];
-  const spec = SPECS[provider].keep, flags = [], dropped = [];
-  for (let index = 0; index < parsed.length;) {
-    const token = parsed[index], at = token.indexOf("="), name = token.startsWith("--") && at > 0 ? token.slice(0, at) : token;
-    let end = index + 1;
-    if (name === token && spec[name] === 1) end++;
-    else if (name === token && spec[name] === "+") while (end < parsed.length && !parsed[end].startsWith("-")) end++;
-    const group = parsed.slice(index, end), value = name === token ? group[1] : token.slice(at + 1);
-    (auto && elevated(provider, name, value) ? dropped : flags).push(...group);
-    index = end;
-  }
-  if (auto && provider === "claude" && !flags.includes("--permission-mode") && !flags.some(flag => flag.startsWith("--permission-mode="))) flags.push("--permission-mode", "default");
-  return { flags, dropped };
-}
-
 /** Flags observed on a live terminal whose identity is known; null when its argv does not show them. */
 export function observedFlags(term) {
   const provider = term?.identity?.provider;
@@ -184,22 +141,6 @@ export function storedFlags(provider, flags) {
   if (!Array.isArray(flags) || flags.length > REVIVE_LIMITS.flags || !flags.every(safeToken)) return undefined;
   const kept = launchFlags(provider, [provider, ...flags]) ?? [];
   return kept.length ? kept : undefined;
-}
-
-// A shell prompt usually ends with one of these; the read trims the space typed after it.
-// Prompt endings: classic sh/zsh/fish characters, plus Powerline/Nerd Font separators and chevrons
-// that themed prompts (starship, powerlevel10k, oh-my-posh) end their last line with (U+E0B0–U+E0D7, U+F054, U+F432–U+F434).
-const PROMPT_END = /[$%#>❯➜λ»›→\u{E0B0}-\u{E0D7}\u{F054}\u{F432}-\u{F434}]$/u;
-/**
- * Whether a shell's screen ends at an empty prompt: "empty" when the last non-blank line ends with a
- * prompt character, otherwise "unknown" (text typed after the prompt, a right-side prompt or an
- * unrecognized one). Auto-resume types only into "empty" so it never appends to a half-typed line.
- */
-export function promptState(text) {
-  if (typeof text !== "string") return "unknown";
-  const lines = text.replace(/\r/g, "").split("\n").map(line => line.replace(/\s+$/u, ""));
-  const last = lines.filter(line => line.length > 0).at(-1);
-  return last !== undefined && PROMPT_END.test(last) ? "empty" : "unknown";
 }
 
 /** The shell a terminal's argv[0] names (login shells start with "-"), or null. */
@@ -244,37 +185,4 @@ export function hereTarget(entry, { terminals = [], agents = [] } = {}) {
   const cwd = foreground.cwd ?? term.cwd;
   if (trimSlash(cwd) !== trimSlash(entry.cwd)) return { reason: "Its original pane is in a different folder." };
   return { terminal: term, shell, pid: term.pid };
-}
-
-export const autoResumeToken = entry => `${entry.key}|${entry.pid}|${entry.lastSeen}`;
-
-export function autoResumeState(value, now = Date.now()) {
-  const tried = value?.tried && typeof value.tried === "object" && !Array.isArray(value.tried) ? value.tried : {};
-  const kept = Object.entries(tried).filter(([token, at]) => typeof token === "string" && token.length <= 600 && Number.isFinite(at) && now - at <= REVIVE_LIMITS.age)
-    .sort(([, a], [, b]) => b - a).slice(0, REVIVE_LIMITS.tried);
-  return { tried: Object.fromEntries(kept) };
-}
-
-/** Records attempts before anything is typed, so one interruption is never auto-resumed twice. */
-export function markTried(state, entries, now = Date.now()) {
-  const tried = { ...autoResumeState(state, now).tried };
-  for (const entry of entries) tried[autoResumeToken(entry)] = now;
-  return autoResumeState({ tried }, now);
-}
-
-/**
- * Interrupted entries that auto-resume may type into now. An entry waits `settle` ms after it first
- * qualifies so the new shell can finish starting. `seen` (token → first time) is kept in memory.
- */
-export function autoResumeCandidates(entries, state, { terminals = [], agents = [], seen = new Map(), now = Date.now(), settle = REVIVE_LIMITS.settle } = {}) {
-  const tried = autoResumeState(state, now).tried, ready = [], live = new Set();
-  for (const entry of entries) {
-    const token = autoResumeToken(entry);
-    if (Object.hasOwn(tried, token) || !hereTarget(entry, { terminals, agents }).terminal) continue;
-    live.add(token);
-    if (!seen.has(token)) seen.set(token, now);
-    if (now - seen.get(token) >= settle) ready.push(entry);
-  }
-  for (const token of [...seen.keys()]) if (!live.has(token)) seen.delete(token);
-  return { ready, waiting: live.size - ready.length };
 }

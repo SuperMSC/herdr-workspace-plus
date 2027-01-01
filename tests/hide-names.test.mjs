@@ -235,7 +235,7 @@ test("Tools lists Hide names after Screenshot mode, shows its state and toggles 
   const names = namesFixture(false, HOME), overlays = [];
   const Tools = load("sessions-plus/tools", { globalThis: { window: { viewport_size: () => ({ width: 1200, height: 900 }) } }, div: element, h_flex: element, v_flex: element, theme: () => ({}),
     openOverlay: spec => overlays.push(spec), closeOverlay() {}, settings: () => ({ zoom: 1 }), privacyToggle() {}, shared: () => undefined, setShared() {},
-    namesHidden: names.namesHidden, namesToggle: names.namesToggle, AUTO_TITLES_ENABLED: "titles", AUTO_RESUME_ENABLED: "resume" });
+    namesHidden: names.namesHidden, namesToggle: names.namesToggle, AUTO_TITLES_ENABLED: "titles" });
   const view = new Tools(); view.init({}, { focus_handle: () => ({ focus() {} }) });
   let tree = view.render();
   const row = find(tree, "tool-hide-names");

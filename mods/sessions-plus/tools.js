@@ -7,7 +7,7 @@ import { theme, closeOverlay, settings, shared, setShared } from "herdr";
 import { privacyToggle } from "./privacy.js";
 import { namesHidden, namesToggle } from "./names.js";
 import { DOCK_BADGE_KEY, KEEP_AWAKE_KEY } from "./desk-model.js";
-import { AUTO_TITLES_ENABLED, AUTO_RESUME_ENABLED, AUTO_RESUME_KEY, TERMINAL_SESSIONS_KEY, interruptedSessions, markTried } from "./live-model.js";
+import { AUTO_TITLES_ENABLED } from "./live-model.js";
 
 const TERMINAL_LINKS_KEY = "agent-workspace.terminal-links.v1"; // Read by Files Plus.
 // Plain on/off settings: the role, its key, whether it starts on, its name and its tooltip.
@@ -24,13 +24,6 @@ export default class WorkspaceTools {
     if (role === "hide-names") { namesToggle(); return; }
     if (role === "auto-titles") {
       setShared(AUTO_TITLES_ENABLED, shared(AUTO_TITLES_ENABLED) === false);
-      return;
-    }
-    if (role === "auto-resume") {
-      const enable = shared(AUTO_RESUME_ENABLED) !== true;
-      // Only interruptions detected after turning it on are resumed automatically.
-      if (enable) setShared(AUTO_RESUME_KEY, markTried(shared(AUTO_RESUME_KEY), interruptedSessions(shared(TERMINAL_SESSIONS_KEY))));
-      setShared(AUTO_RESUME_ENABLED, enable);
       return;
     }
     const toggle = SWITCHES.find(([id]) => id === role);
@@ -66,8 +59,6 @@ export default class WorkspaceTools {
       .child(div().flex_none().text_size(TYPE.lg).font_semibold().child("Workspace tools"))
       .child(h_flex().id("tool-switches").flex_none().flex_wrap().gap(4)
         .child(chip("auto-titles", "Toggle naming eligible tabs from their session titles.", `Auto tab titles · ${shared(AUTO_TITLES_ENABLED) === false ? "Off" : "On"}`))
-        .child(chip("auto-resume", "After a reboot or herdr-core restart, type each interrupted agent's resume command into the idle shell that replaced it in its own pane, once. Flags that lift approvals or the sandbox are left out; use Interrupted → Here to keep them.",
-          `Auto-resume after restart · ${shared(AUTO_RESUME_ENABLED) === true ? "On" : "Off"}`))
         .children(SWITCHES.map(([id, key, initial, name, tooltip]) => chip(id, tooltip, `${name} · ${shared(key) ?? initial ? "On" : "Off"}`))))
       .child(div().flex_none().text_color(t.muted).child("Timeline and Images are in each session’s ⋯ menu."))
       .child(dialogScroll(v_flex().flex_1().min_h(0), v_flex().flex_1().min_h(0).gap(9).children(rows.map(([id, name, detail, disabled]) => hoverHint(t, "tool-" + id, v_flex().id("tool-" + id).flex_none().p(11).gap(4).rounded(7).border_1().border_color(t.border)

@@ -6,7 +6,7 @@ import * as live from "../mods/sessions-plus/live-model.js";
 import * as model from "../mods/sessions-plus/model.js";
 import { uiFunction } from "./helpers/ui-function.mjs";
 
-const { launchFlags, resumeFlags, observedFlags, storedFlags, promptState, shellQuote, shellLine, hereTarget, autoResumeCandidates, autoResumeState, markTried, autoResumeToken } = revive;
+const { launchFlags, observedFlags, storedFlags, shellQuote, shellLine, hereTarget } = revive;
 const ID = "aaaaaaaa-aaaa-4aaa-8aaa-000000000001", NOW = 1800000000000;
 
 test("launch flags keep model, permission and directory options and drop prompts and session selection", () => {
@@ -80,34 +80,14 @@ test("values that may hold secrets are never stored", () => {
   assert.equal(Object.hasOwn(fresh.registry["t1@101"], "flags"), false);
 });
 
-test("an unattended resume leaves out flags that lift approvals or the sandbox", () => {
+test("manual resume revalidates flags and excludes prompts and session selection", () => {
   const stored = ["--model", "opus", "--permission-mode", "bypassPermissions", "--allowed-tools", "Bash", "--dangerously-skip-permissions", "--add-dir", "/a"];
-  assert.deepEqual(resumeFlags("claude", stored), { flags: stored, dropped: [] });
-  assert.deepEqual(resumeFlags("claude", stored, { auto: true }), {
-    flags: ["--model", "opus", "--add-dir", "/a", "--permission-mode", "default"],
-    dropped: ["--permission-mode", "bypassPermissions", "--allowed-tools", "Bash", "--dangerously-skip-permissions"],
-  });
-  assert.deepEqual(resumeFlags("claude", ["--permission-mode=plan"], { auto: true }), { flags: ["--permission-mode=plan"], dropped: [] });
-  assert.deepEqual(resumeFlags("claude", ["--model", "x"], { auto: true }), { flags: ["--model", "x", "--permission-mode", "default"], dropped: [] },
-    "always an explicit safe mode, so a settings default cannot apply");
-  assert.deepEqual(resumeFlags("claude", ["--permission-mode", "acceptEdits", "--model", "x"], { auto: true }),
-    { flags: ["--model", "x", "--permission-mode", "default"], dropped: ["--permission-mode", "acceptEdits"] });
-  // Indirect: settings files, agent definitions, plugins and setting sources can lift approvals.
+  assert.deepEqual(storedFlags("claude", stored), stored);
   const indirect = ["--settings", "/s.json", "--agent", "reviewer", "--plugin-dir", "/p", "--setting-sources", "user", "--model", "x"];
-  assert.deepEqual(resumeFlags("claude", indirect), { flags: indirect, dropped: [] }, "Here keeps them");
-  assert.deepEqual(resumeFlags("claude", indirect, { auto: true }),
-    { flags: ["--model", "x", "--permission-mode", "default"], dropped: ["--settings", "/s.json", "--agent", "reviewer", "--plugin-dir", "/p", "--setting-sources", "user"] });
-  assert.deepEqual(resumeFlags("claude", ["--settings=/s.json", "--permission-mode", "plan"], { auto: true }), { flags: ["--permission-mode", "plan"], dropped: ["--settings=/s.json"] });
-  assert.deepEqual(resumeFlags("codex", ["-p", "yolo", "--profile=fast", "-c", "profile=x", "-c", "projects.\"/x\".trust_level=trusted", "--add-dir", "/y", "-m", "m"], { auto: true }),
-    { flags: ["-m", "m"], dropped: ["-p", "yolo", "--profile=fast", "-c", "profile=x", "-c", "projects.\"/x\".trust_level=trusted", "--add-dir", "/y"] });
-  assert.deepEqual(resumeFlags("codex", ["-p", "yolo", "-m", "m"]), { flags: ["-p", "yolo", "-m", "m"], dropped: [] });
-  assert.deepEqual(resumeFlags("codex", ["-m", "x", "-a", "never", "-s", "danger-full-access", "-c", "approval_policy=never", "-c", "model=x", "--yolo", "-s", "read-only"], { auto: true }),
-    { flags: ["-m", "x", "-c", "model=x", "-s", "read-only"], dropped: ["-a", "never", "-s", "danger-full-access", "-c", "approval_policy=never", "--yolo"] });
-  assert.deepEqual(resumeFlags("agy", ["--mode", "accept-edits", "--model", "m", "--dangerously-skip-permissions"], { auto: true }),
-    { flags: ["--model", "m"], dropped: ["--mode", "accept-edits", "--dangerously-skip-permissions"] });
-  assert.deepEqual(resumeFlags("claude", ["--resume", ID, "prompt", "--model", "x"]), { flags: ["--model", "x"], dropped: [] }, "stored flags are filtered again");
-  assert.deepEqual(resumeFlags("claude", "--model x"), { flags: [], dropped: [] });
-  assert.deepEqual(resumeFlags("claude", undefined), { flags: [], dropped: [] });
+  assert.deepEqual(storedFlags("claude", indirect), indirect);
+  assert.deepEqual(storedFlags("codex", ["-p", "work", "-m", "m"]), ["-p", "work", "-m", "m"]);
+  assert.deepEqual(storedFlags("claude", ["--resume", ID, "prompt", "--model", "x"]), ["--model", "x"]);
+  assert.equal(storedFlags("claude", undefined), undefined);
 });
 
 test("resume argv keeps exact flags around the session selection for each provider", () => {
@@ -161,29 +141,6 @@ test("Resume here needs an idle replacement shell in the recorded folder of the 
   assert.match(hereTarget(entry(), { terminals: [shell()], agents: [{ address: "t1" }] }).reason, /Another agent/);
 });
 
-test("auto-resume waits for the shell to settle, then offers each interruption once", () => {
-  const seen = new Map(), terminals = [shell()];
-  let state = autoResumeState(undefined, NOW);
-  assert.deepEqual(autoResumeCandidates([entry()], state, { terminals, seen, now: NOW }), { ready: [], waiting: 1 });
-  assert.deepEqual(autoResumeCandidates([entry()], state, { terminals, seen, now: NOW + 3999 }).ready, []);
-  const { ready } = autoResumeCandidates([entry()], state, { terminals, seen, now: NOW + 4000 });
-  assert.equal(ready.length, 1);
-  state = markTried(state, ready, NOW + 4000);
-  assert.deepEqual(state.tried, { [autoResumeToken(entry())]: NOW + 4000 });
-  assert.deepEqual(autoResumeCandidates([entry()], state, { terminals, seen, now: NOW + 60000 }), { ready: [], waiting: 0 });
-  // A later interruption of the same terminal is a new record.
-  const next = entry({ pid: 70, lastSeen: NOW + 70000 });
-  assert.equal(autoResumeCandidates([next], state, { terminals: [shell({ pid: 80, foreground: { pid: 80, argv: ["zsh"], cwd: "/work" } })], seen, now: NOW + 80000, settle: 0 }).ready.length, 1);
-  // A pane that stops qualifying forgets its first sighting.
-  const other = new Map();
-  autoResumeCandidates([entry()], {}, { terminals, seen: other, now: NOW });
-  autoResumeCandidates([entry()], {}, { terminals: [], seen: other, now: NOW + 1 });
-  assert.equal(other.size, 0);
-  const many = Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`k${i}`, NOW - i]));
-  assert.equal(Object.keys(autoResumeState({ tried: { ...many, old: NOW - revive.REVIVE_LIMITS.age - 1 } }, NOW).tried).length, 100);
-  assert.deepEqual(autoResumeState({ tried: [] }, NOW), { tried: {} });
-});
-
 test("the terminal registry records launch flags from the running agent and keeps them through an interruption", () => {
   const identity = { provider: "claude", id: ID, store: "/store" };
   const agent = { address: "t1", created_ms: 101, pid: 9, state: "live", keep: true, parent: null, identity, cwd: "/work", space: "s1", tab: "b1",
@@ -216,8 +173,7 @@ function element() {
 }
 const find = (node, id) => !node || typeof node !== "object" ? null : node.attrs.id === id ? node : node.items.map(item => find(item, id)).find(Boolean);
 
-const PROMPT = { code: 0, stdout: JSON.stringify({ text: "Last login: today\nme@host work % \n\n", complete: true, how: "screen" }) };
-function panel({ running = [], send = async () => ({ code: 0, stdout: "{\"ok\":true}" }), screen = async () => PROMPT } = {}) {
+function panel({ running = [], send = async () => ({ code: 0, stdout: "{\"ok\":true}" }) } = {}) {
   const record = entry({ flags: ["--model", "opus", "--dangerously-skip-permissions"], space: "s1", tab: "b1" }), registry = { "t1@101": record };
   const store = new Map([[live.TERMINAL_SESSIONS_KEY, registry]]), commands = [], sends = [], tasks = [];
   const cx = { spawn: fn => tasks.push(fn(cx)), notify() {}, timer: { after() {} } };
@@ -225,7 +181,7 @@ function panel({ running = [], send = async () => ({ code: 0, stdout: "{\"ok\":t
   const deps = { ...model, ...live, View: class {}, div: element, h_flex: element, v_flex: element, panes: () => [], agents: () => [],
     shared: name => store.get(name), setShared: (name, value) => store.set(name, value), machines: () => [{ name: null, layout: "ready" }],
     spaces: () => [{ id: "s1", machine: null, folder: "/work" }], terminals: () => running, run: (...args) => commands.push(args),
-    hc: async args => { sends.push(args); return args[0] === "read" ? screen(args) : send(args); } };
+    hc: async args => { sends.push(args); return send(args); } };
   const Panel = uiFunction(...Object.keys(deps), source)(...Object.values(deps));
   const view = new Panel(); view.p = { stores: {} };
   view.read = async () => ({ row: { provider: "claude", id: ID, store: "/store", cwd: "/work", title: "Original", key: model.sessionKey(record) }, command: "/bin/claude" });
@@ -235,6 +191,8 @@ function panel({ running = [], send = async () => ({ code: 0, stdout: "{\"ok\":t
 test("Resume here types the exact command with the original flags into the original pane", async () => {
   const f = panel({ running: [shell()] });
   const strip = f.view.interruptedStrip(live.interruptedSessions(f.store.get(live.TERMINAL_SESSIONS_KEY)), {});
+  assert.deepEqual(f.sends, [], "showing the interruption must wait for a click");
+  assert.deepEqual(f.commands, []);
   find(strip, "sessions-interrupted-here-t1@101").events.on_click({}, f.cx);
   await Promise.all(f.tasks);
   assert.deepEqual(f.sends, [["send", "--json", "t1", `/usr/bin/env CLAUDE_CONFIG_DIR=/store /bin/claude --model opus --dangerously-skip-permissions --resume ${ID}`]]);
@@ -254,60 +212,10 @@ test("Resume here falls back to a new tab with an explanation when the pane is n
   assert.match(f.view.notice, /running another program\. Opened a new tab instead\./);
 });
 
-test("auto-resume never opens a tab and drops elevated flags", async () => {
-  const fallback = panel({ running: [] });
-  let result;
-  fallback.view.resumeInterrupted([live.interruptedSessions(fallback.store.get(live.TERMINAL_SESSIONS_KEY))[0]], fallback.cx,
-    { here: true, auto: true, background: true, finished: (...args) => { result = args; } });
-  await Promise.all(fallback.tasks);
-  assert.deepEqual(fallback.commands, []);
-  assert.equal(result[3], 0);
-  assert.match(result[1], /gone/);
-  const typed = panel({ running: [shell()] });
-  typed.view.resumeInterrupted([live.interruptedSessions(typed.store.get(live.TERMINAL_SESSIONS_KEY))[0]], typed.cx,
-    { here: true, auto: true, background: true, finished: (...args) => { result = args; } });
-  await Promise.all(typed.tasks);
-  assert.deepEqual(typed.sends[0], ["read", "--json", "--lines", "0", "t1"], "the screen is checked right before typing");
-  assert.equal(typed.sends[1].at(-1), `/usr/bin/env CLAUDE_CONFIG_DIR=/store /bin/claude --model opus --permission-mode default --resume ${ID}`);
-  assert.deepEqual(typed.commands, [], "background typing keeps focus");
-  assert.equal(result[3], 1);
-  assert.match(result[4], /without --dangerously-skip-permissions/);
+test("a failed manual send never launches a second copy", async () => {
   const failed = panel({ running: [shell()], send: async () => ({ code: 1, stdout: "" }) });
   failed.view.resumeInterrupted([live.interruptedSessions(failed.store.get(live.TERMINAL_SESSIONS_KEY))[0]], failed.cx, { here: true });
   await Promise.all(failed.tasks);
   assert.match(failed.view.error, /not confirmed/);
   assert.deepEqual(failed.commands, [], "a failed send does not open a second copy");
-});
-
-test("a shell prompt counts as empty only when nothing follows the prompt character", () => {
-  for (const text of ["me@host work % ", "bash-5.2$ ", "~/work ❯", "me@host ~> \n\n", "root@box:/# ", "➜ ", "out\r\n$ \r\n"]) assert.equal(promptState(text), "empty", text);
-  // starship powerline prompt whose last line ends with a rounded separator, cursor on the next empty line
-  assert.equal(promptState("\n \u{E0B0} roger \u{E0B0} /tmp \u{E0B0}\u{E0B4}\n"), "empty");
-  assert.equal(promptState("\n \u{E0B0} /tmp \u{E0B4}\ngit pus"), "unknown");
-  for (const text of ["me@host work % git sta", "me@host work % claude --resume", "➜  work git:(main) ✗ ", "%   ~/work 12:00", "", "\n\n", null, undefined])
-    assert.equal(promptState(text), "unknown", String(text));
-});
-
-test("auto-resume types nothing when the pane shows a half-typed line or its screen cannot be read; Here does not read", async () => {
-  const cases = [
-    { code: 0, stdout: JSON.stringify({ text: "me@host work % git sta", complete: true, how: "screen" }) },
-    { code: 0, stdout: JSON.stringify({ text: "➜  work git:(main) ", complete: true, how: "screen" }) },
-    { code: 1, stdout: "" },
-    { code: 0, stdout: "not json" },
-  ];
-  for (const reply of cases) {
-    let result;
-    const f = panel({ running: [shell()], screen: async () => reply });
-    f.view.resumeInterrupted([live.interruptedSessions(f.store.get(live.TERMINAL_SESSIONS_KEY))[0]], f.cx,
-      { here: true, auto: true, background: true, finished: (...args) => { result = args; } });
-    await Promise.all(f.tasks);
-    assert.deepEqual(f.sends.map(args => args[0]), ["read"], reply.stdout);
-    assert.deepEqual(f.commands, [], "no tab either");
-    assert.equal(result[3], 0);
-    assert.match(result[1], /empty shell prompt/);
-  }
-  const manual = panel({ running: [shell()], screen: async () => cases[0] });
-  manual.view.resumeInterrupted([live.interruptedSessions(manual.store.get(live.TERMINAL_SESSIONS_KEY))[0]], manual.cx, { here: true });
-  await Promise.all(manual.tasks);
-  assert.deepEqual(manual.sends.map(args => args[0]), ["send"], "Here relies on hc send holding for a draft");
 });

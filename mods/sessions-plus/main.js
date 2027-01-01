@@ -5,7 +5,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Popover } from "gpui-base";
 import { closeOverlay, appHome, checking, exec, hc, spaces, panes, terminals, agents, machines, focused, theme, run, props, window, settings, shared, setShared, layout } from "herdr";
 import { NAMES, PENDING, OPERATIONS, CHANGE_KEY, OPERATION_TTL, LIVE_KEY, FORK_REQUEST, TERMINAL_SESSIONS_KEY, interruptedSessions, canFork, operationPending, PROVIDERS, ORIGINS, historyGroup, historyTime, sessionRows, filterRows, launchCommand, resumeArgv, liveIdentity, sessionKey, actionsHeight } from "./model.js";
-import { RECENT_KEY, recentEntries, currentInterruption, interruptionTitle, localLayoutReady, sameSession, hereTarget, resumeFlags, shellLine, promptState } from "./live-model.js";
+import { RECENT_KEY, recentEntries, currentInterruption, interruptionTitle, localLayoutReady, sameSession, hereTarget, storedFlags, shellLine } from "./live-model.js";
 import Rename from "./rename.js";
 import Quota from "./quota.js";
 import Toolbar from "./toolbar.js";
@@ -68,8 +68,6 @@ export default class SessionsPlus extends View {
         this.role.resumeInterrupted = (entry, cx, finished) => this.resumeInterrupted([entry], cx, { finished });
         this.role.zenLayout = () => zenFooter(layout()) ? shared("layout") : null;
       }
-      // The footer runs the opt-in auto-resume: in place only, in the background, never a new tab.
-      if (this.p.role === "footer") this.role.resumeHere = (entries, cx, finished) => this.resumeInterrupted(entries, cx, { here: true, auto: true, background: true, finished });
       this.role.init(this.p, cx); return;
     }
     this.history = []; this.warnings = []; this.error = ""; this.query = ""; this.provider = "all"; this.source = "all";
@@ -171,7 +169,7 @@ export default class SessionsPlus extends View {
     } });
   }
 
-  prepareLaunch(row, cx, { fork = false, recovery = null, background = false, here = false, auto = false } = {}) {
+  prepareLaunch(row, cx, { fork = false, recovery = null, background = false, here = false } = {}) {
     if (recovery) {
       if (!this.currentRecovery(recovery) || !localLayoutReady(machines())) {
         this.error = "The interrupted session or local layout is unavailable."; cx.notify(); return;
@@ -192,31 +190,22 @@ export default class SessionsPlus extends View {
     const stamp = `${now}-${Math.random()}`;
     setShared(OPERATIONS, { ...(shared(OPERATIONS) ?? {}), [row.key]: { stamp, expires: now + OPERATION_TTL, action: fork ? "fork" : "resume" } });
     this.busy.add(row.key); setShared(PENDING, { ...pending, [row.key]: now }); this.error = ""; cx.notify();
-    return { row, fork, recovery, background, here: Boolean(recovery && here), auto, now, stamp };
+    return { row, fork, recovery, background, here: Boolean(recovery && here), now, stamp };
   }
 
   // Types the resume command into the replacement shell of the interrupted record's own pane.
-  // `hc send` holds while someone is typing there; unattended, the screen must also show an empty
-  // prompt right before sending, so the command never lands after a half-typed line.
-  async typeHere(spot, target, executable, recovery, auto) {
-    const { flags, dropped } = resumeFlags(target.provider, recovery.flags, { auto });
+  async typeHere(spot, target, executable, recovery) {
+    const flags = storedFlags(target.provider, recovery.flags) ?? [];
     const line = shellLine(resumeArgv(target, executable, { flags }), spot.shell);
-    if (auto) {
-      const screen = await hc(["read", "--json", "--lines", "0", spot.terminal.address]);
-      let body = null;
-      try { body = screen?.code === 0 && screen.stdout?.trim() ? JSON.parse(screen.stdout) : null; } catch { body = null; }
-      if (promptState(body?.text) !== "empty") throw new Error("Its original pane does not show an empty shell prompt, so nothing was typed.");
-    }
     const again = hereTarget(recovery, { terminals: terminals(), agents: agents() });
     if (again.pid !== spot.pid || again.shell !== spot.shell) throw new Error(again.reason || "Its original pane changed.");
     const reply = await hc(["send", "--json", spot.terminal.address, line]);
     let body = null;
     try { body = reply?.stdout?.trim() ? JSON.parse(reply.stdout) : null; } catch { body = null; }
     if (!reply || reply.code !== 0 || body?.error || body?.ok === false) throw new Error(String(body?.error || "Typing the resume command was not confirmed. Check the pane before retrying."));
-    return dropped;
   }
 
-  async launchSession({ row, fork, recovery, background, here, auto, now, stamp }, cx) {
+  async launchSession({ row, fork, recovery, background, here, now, stamp }, cx) {
     let launched = false;
     try {
       const stores = fork || recovery ? { ...this.p.stores, [row.provider]: row.store } : undefined;
@@ -235,14 +224,12 @@ export default class SessionsPlus extends View {
       const spot = here ? hereTarget(recovery, { terminals: terminals(), agents: agents() }) : null;
       if (active) run("agent.focus", { terminal: active.address });
       else if (spot?.terminal) {
-        const dropped = await this.typeHere(spot, target, result.command, recovery, auto);
-        if (dropped.length) (this.notices ??= []).push(`${hn.title(target.title) || PROVIDERS[target.provider]}: resumed without ${dropped.filter(flag => flag.startsWith("-")).join(", ")}. Use Here to keep them.`);
+        await this.typeHere(spot, target, result.command, recovery);
         if (!background) run("pane.focus", { terminal: spot.terminal.address });
         launched = true;
-      } else if (auto) throw new Error(spot?.reason || "Its original pane is unavailable.");
-      else {
+      } else {
         if (spot) (this.notices ??= []).push(`${hn.title(target.title) || PROVIDERS[target.provider]}: ${spot.reason} Opened a new tab instead.`);
-        const localSpaces = spaces(), flags = recovery ? resumeFlags(target.provider, recovery.flags).flags : [];
+        const localSpaces = spaces(), flags = recovery ? storedFlags(target.provider, recovery.flags) ?? [] : [];
         let [command, args] = launchCommand(target, result.command, localSpaces, { fork, flags });
         const preferred = recovery && localSpaces.find(space => space.machine == null && !space.id.includes("/") && space.id === recovery.space);
         if (preferred) {
@@ -264,7 +251,7 @@ export default class SessionsPlus extends View {
     return launched;
   }
 
-  resumeInterrupted(entries, cx, { background = false, here = false, auto = false, finished } = {}) {
+  resumeInterrupted(entries, cx, { background = false, here = false, finished } = {}) {
     if (this.restoring || !entries.length) return;
     this.busy ??= new Set();
     this.restoring = true; this.notices = []; cx.notify();
@@ -275,7 +262,7 @@ export default class SessionsPlus extends View {
         for (const recovery of captured) {
           if (this.closed) break;
           const row = { ...recovery, key: sessionKey(recovery) };
-          const launch = this.prepareLaunch(row, cx, { recovery, background, here, auto });
+          const launch = this.prepareLaunch(row, cx, { recovery, background, here });
           if (launch && await this.launchSession(launch, cx)) opened++;
           else errors.push(this.error);
         }

@@ -1,7 +1,7 @@
 import { observedFlags, storedFlags } from "./revive-model.js";
 import { clip } from "./text-safe.js";
 import { cacheNote, contextUse } from "./cache-note.js";
-export { AUTO_RESUME_ENABLED, AUTO_RESUME_KEY, REVIVE_LIMITS, launchFlags, resumeFlags, observedFlags, storedFlags, promptState, shellName, shellQuote, shellLine, hereTarget, autoResumeToken, autoResumeState, markTried, autoResumeCandidates } from "./revive-model.js";
+export { REVIVE_LIMITS, launchFlags, observedFlags, storedFlags, shellName, shellQuote, shellLine, hereTarget } from "./revive-model.js";
 export const LIVE_KEY = "sessions-plus.live.v1";
 export const COMPACT_KEY = "sessions-plus.compact-points.v1";
 export const WINDOW_TABLE_DATE = "2026-11-03";

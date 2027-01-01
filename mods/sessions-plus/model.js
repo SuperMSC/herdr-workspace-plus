@@ -101,7 +101,7 @@ export function canFork(row) {
     typeof row.store === "string" && row.store.startsWith("/") && row.key === sessionKey(row));
 }
 
-// `flags`: launch flags already filtered by resumeFlags(); they never select a session.
+// `flags`: launch flags already filtered by storedFlags(); they never select a session.
 export function resumeArgv(row, executable, { fork = false, flags = [] } = {}) {
   if (!Object.hasOwn(PROVIDERS, row.provider) || !UUID.test(row.id) || !row.cwd?.startsWith("/") || !row.store?.startsWith("/") || !executable?.startsWith("/")) throw new Error("Invalid session metadata.");
   if (fork && row.provider === "agy") throw new Error("Antigravity does not support forking sessions.");

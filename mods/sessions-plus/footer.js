@@ -2,7 +2,7 @@ import { hoverHint, workspaceDialog, hasCompanion, popoverSurface, aboveFooter, 
 import { TYPE } from "./type-scale.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Popover } from "gpui-base";
-import { appHome, home, checking, exec, notify, shared, setShared, focused, spaces, agents, terminals, panes, machines, theme, run, window, keys, nextCommand, closeOverlay, layout } from "herdr";
+import { appHome, home, checking, exec, shared, setShared, focused, spaces, agents, terminals, panes, machines, theme, run, window, keys, nextCommand, closeOverlay, layout } from "herdr";
 import { VisitHistory, UNREAD_KEY, reconcileUnread, markedAgents } from "./workspace-model.js";
 import { INBOX_SETTLED, settledAgent } from "./inbox-model.js";
 import { requestClose } from "./close-guard.js";
@@ -14,7 +14,7 @@ import { argvIdentity, liveKey, NAMES } from "./model.js";
 import { privacyEnabled } from "./privacy.js";
 import { hn, namesHidden, namesToggle } from "./names.js";
 import { LIVE_KEY, LIVE_LIMITS, COMPACT_KEY, updateCompactPoints, updateLive } from "./live-model.js";
-import { trackClosed, recentEntries, RECENT_KEY, TERMINAL_SESSIONS_KEY, AUTO_TITLES_KEY, AUTO_TITLES_ENABLED, AUTO_TITLE_INTERVAL, workspaceTerminals, localLayoutReady, updateTerminalSessions, planAutoTitles, writtenAlias, interruptedSessions, AUTO_RESUME_ENABLED, AUTO_RESUME_KEY, autoResumeState, autoResumeCandidates, markTried } from "./live-model.js";
+import { trackClosed, recentEntries, RECENT_KEY, TERMINAL_SESSIONS_KEY, AUTO_TITLES_KEY, AUTO_TITLES_ENABLED, AUTO_TITLE_INTERVAL, workspaceTerminals, localLayoutReady, updateTerminalSessions, planAutoTitles, writtenAlias } from "./live-model.js";
 import { reconcileZen, ZEN_INTERVAL } from "./zen-model.js";
 import { projectContext } from "./project-context.js";
 import Desk from "./desk.js";
@@ -161,7 +161,6 @@ export default class Footer {
           if ([...this.tracked.keys()].some(key => !ids.has(key))) this.live.tick(cx);
         }
         this.wasActive = active;
-        this.autoResume(cx);
         this.checkRecent(cx);
         reconcileZen({ checking, layout, shared, setShared, run });
         const marks = shared(UNREAD_KEY);
@@ -232,29 +231,6 @@ export default class Footer {
         if (left.length !== recent.length) setShared(RECENT_KEY, left);
       } catch { /* The next check tries again. */ }
       finally { this.recentBusy = false; }
-    });
-  }
-
-  /** Opt-in: once per interruption, type the resume command into each eligible replacement shell. */
-  autoResume(cx) {
-    // Only the footer copy wired by main.js resumes; check it first so other hosts never touch the shared settings.
-    if (!this.resumeHere || this.autoBusy || shared(AUTO_RESUME_ENABLED) !== true || !localLayoutReady(machines())) return;
-    const entries = interruptedSessions(shared(TERMINAL_SESSIONS_KEY)), seen = this.autoSeen ??= new Map();
-    if (!entries.length) { seen.clear(); return; }
-    const now = Date.now(), state = autoResumeState(shared(AUTO_RESUME_KEY), now);
-    const { ready } = autoResumeCandidates(entries, state, { terminals: terminals(), agents: agents(), seen, now });
-    if (!ready.length) return;
-    // Record the attempt first: a failure stays in Interrupted for a manual resume and is never retried here.
-    setShared(AUTO_RESUME_KEY, markTried(state, ready, now));
-    this.autoBusy = true;
-    this.resumeHere(ready, cx, (_all, error, _cx, opened = 0, notice = "") => {
-      this.autoBusy = false;
-      const failed = ready.length - opened, plural = count => count === 1 ? "session" : "sessions";
-      notify({
-        title: opened ? `Auto-resumed ${opened} interrupted ${plural(opened)}` : `Auto-resume could not resume ${failed} ${plural(failed)}`,
-        body: [opened ? "Typed into the shells that replaced them in their own panes." : "", failed ? `${failed} remain under Sessions → Interrupted. ${error}` : "", privacyEnabled() ? "" : notice].filter(Boolean).join(" "),
-        level: failed ? "warning" : "success", timeout: 10000,
-      });
     });
   }
 
